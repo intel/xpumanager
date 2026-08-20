@@ -13,6 +13,7 @@
 #include "../level-zero/loader/ze_loader.h"
 #include "../include/intel/zes_intel_gpu_sysman.h"
 #include <assert.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -914,5 +915,10 @@ extern sysman_state_t g_sysman_state;
 // concurrent API calls and reloads.
 void sysman_state_lock(void);
 void sysman_state_unlock(void);
+
+// Replace g_sysman_state with parsed, freeing the old state. Takes ownership
+// of parsed and its malloc()ed tree, freeing them also on failure. Call with
+// sysman_state_lock() held. Returns false if the new state fails to resolve.
+bool sysman_state_set_locked(sysman_state_t *parsed);
 
 #endif // SYSMAN_STATE_H

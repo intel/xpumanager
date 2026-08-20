@@ -736,22 +736,8 @@ static int sysman_state_load_locked(const char *path)
 		return 0;
 	}
 
-	if (!resolve_parsed_state(parsed) || !resolve_intel_info_log_records(parsed) || !resolve_info_log_records(parsed)) {
-		free_system_state(&parsed->system);
-		free(parsed);
+	if (!sysman_state_set_locked(parsed))
 		return -1;
-	}
-
-	// We have a successfully parsed new state; free the old state before
-	// replacing it with the new one.
-	sysman_state_reset_locked();
-
-	// Donate the parsed tree: take ownership of all cyaml-allocated memory
-	// by copying the top-level struct and NOT calling cyaml_free().
-	// The free(parsed) below releases only the top-level shell; all inner
-	// allocations are now owned by g_sysman_state and freed by free_device().
-	g_sysman_state = *parsed;
-	free(parsed);
 
 	LOG_INFO("successfully loaded state from '%s'", resolved);
 
@@ -765,6 +751,26 @@ static int sysman_state_load_locked(const char *path)
 void sysman_state_lock(void) { pthread_mutex_lock(&g_state_lock); }
 
 void sysman_state_unlock(void) { pthread_mutex_unlock(&g_state_lock); }
+
+// Must be called with g_state_lock held.
+bool sysman_state_set_locked(sysman_state_t *parsed)
+{
+	if (!resolve_parsed_state(parsed) || !resolve_intel_info_log_records(parsed) || !resolve_info_log_records(parsed)) {
+		free_system_state(&parsed->system);
+		free(parsed);
+		return false;
+	}
+
+	// The new state is valid. Free the old one before replacing it.
+	sysman_state_reset_locked();
+
+	// Donate the parsed tree: copy the top-level struct and free only that.
+	// Inner allocations are now owned by g_sysman_state and freed by
+	// sysman_state_reset_locked().
+	g_sysman_state = *parsed;
+	free(parsed);
+	return true;
+}
 
 int sysman_state_load(const char *path)
 {
