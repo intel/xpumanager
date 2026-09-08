@@ -27,10 +27,8 @@
 #include "utility/watchdog/watchdog.h"
 
 static std::unordered_map<psCmdType, psCmdStruct> psCmds = {
-	{psCmdType::PS_HELP, {}},
-	{psCmdType::PS_JSON, {}},
-	{psCmdType::PS_DEVICE, {}},
-	{psCmdType::PS_ALL, {}},
+	{psCmdType::PS_HELP, {}}, {psCmdType::PS_JSON, {}},		 {psCmdType::PS_DEVICE, {}},
+	{psCmdType::PS_ALL, {}},  {psCmdType::PS_TIMESTAMP, {}},
 };
 
 // Measurement window for fdinfo engine-utilisation deltas.
@@ -61,6 +59,7 @@ void cmdPs::help(HELP helpType)
 	helpList.push_back(helpCmd(HEADING, "%s ps", progName.c_str()));
 	helpList.push_back(helpCmd(HEADING, "%s ps -d [deviceId]", progName.c_str()));
 	helpList.push_back(helpCmd(HEADING, "%s ps -d [deviceId] -j", progName.c_str()));
+	helpList.push_back(helpCmd(HEADING, "%s ps --timestamp [-j]", progName.c_str()));
 	helpList.push_back(helpCmd(BLANK));
 	helpList.push_back(helpCmd(TITLE, "PID:      Process ID"));
 	helpList.push_back(helpCmd(TITLE, "Command:  Process command name"));
@@ -86,6 +85,7 @@ void cmdPs::help(HELP helpType)
 							   "holds on GPUs it is not using"));
 	helpList.push_back(helpCmd(BLANK));
 	helpList.push_back(helpCmd(HEADING, "--device,--id               The device ID or PCI BDF address"));
+	helpList.push_back(helpCmd(HEADING, "--timestamp                 Prepend ISO-8601 UTC timestamp to the output"));
 
 	printHelp(helpList, helpType);
 	helpList.clear();
@@ -633,6 +633,7 @@ void declareOptions(CLI::App &sub, PsCmdMap &cmds)
 	sub.add_option("-d,--device,--id", cmds[psCmdType::PS_DEVICE].val,
 				   "Device index or BDF address, comma-separated for multiple (e.g. 0,1)")
 		->each([&cmds](const std::string &) { cmds[psCmdType::PS_DEVICE].enabled = true; });
+	sub.add_flag("--timestamp", cmds[psCmdType::PS_TIMESTAMP].enabled, "Prepend ISO-8601 UTC timestamp to the output");
 }
 
 } // namespace
@@ -665,7 +666,6 @@ int cmdPs::run(arg_struct *args)
 {
 	TRACING();
 	std::vector<devInfo> deviceList;
-	std::unique_ptr<Printer> printer;
 
 	CLI::App sub{"List running GPU processes", "ps"};
 	declareOptions(sub, psCmds);
@@ -685,6 +685,13 @@ int cmdPs::run(arg_struct *args)
 	if (result != ZE_RESULT_SUCCESS) {
 		ERR("Error: Device handle not found for device ID '{}'.\n", psCmds[psCmdType::PS_DEVICE].val.c_str());
 		return result;
+	}
+
+	// Captured before the first fdinfo walk, so it marks when sampling started, not the end of
+	// the 200 ms window.
+	std::optional<std::string> ts;
+	if (psCmds[psCmdType::PS_TIMESTAMP].enabled) {
+		ts = formatTimestamp(std::chrono::system_clock::now());
 	}
 
 	std::vector<psInfo> psInfoList;
@@ -787,13 +794,52 @@ int cmdPs::run(arg_struct *args)
 		(*jsonObj)["errno"] = ZE_RESULT_ERROR_UNINITIALIZED;
 	}
 
-	if (psCmds[psCmdType::PS_JSON].enabled) {
+	printOutput(*jsonObj, psCmds[psCmdType::PS_JSON].enabled, ts);
+
+	return result;
+}
+
+/**
+ * @brief Formats a time point as an ISO-8601 UTC timestamp with millisecond precision.
+ *
+ * @param[in] timePoint Time to format.
+ *
+ * @retval std::string Timestamp such as "2026-09-10T14:32:01.123Z".
+ */
+std::string cmdPs::formatTimestamp(std::chrono::system_clock::time_point timePoint)
+{
+	return xpum::compat::format("{:%Y-%m-%dT%H:%M:%S}Z", std::chrono::floor<std::chrono::milliseconds>(timePoint));
+}
+
+/**
+ * @brief Prints the ps result, optionally prefixed with a timestamp.
+ *
+ * In text mode the timestamp is a standalone line before the table; in JSON
+ * mode it is the leading "timestamp" key and no text line is printed.
+ *
+ * @param[in] jsonObj   Collected process list or error object.
+ * @param[in] json      Print JSON instead of the text table.
+ * @param[in] timestamp Timestamp to emit, or std::nullopt for none.
+ */
+void cmdPs::printOutput(const nlohmann::ordered_json &jsonObj, bool json, const std::optional<std::string> &timestamp)
+{
+	nlohmann::ordered_json out;
+	if (timestamp && json) {
+		out["timestamp"] = *timestamp;
+		out.update(jsonObj);
+	} else {
+		out = jsonObj;
+	}
+
+	if (timestamp && !json) {
+		PRINT("{}\n", *timestamp);
+	}
+
+	std::unique_ptr<Printer> printer;
+	if (json) {
 		printer = std::make_unique<JsonPrinter>();
 	} else {
 		printer = std::make_unique<PsTextPrinter>();
 	}
-
-	printer->print(jsonObj.get());
-
-	return result;
+	printer->print(&out);
 }

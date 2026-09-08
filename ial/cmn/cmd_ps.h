@@ -12,6 +12,7 @@
 #include "proc_fdinfo.h"
 #include <metric.h>
 #include <os.h>
+#include <chrono>
 #include <cstdint>
 #include <mutex>
 #include <optional>
@@ -35,6 +36,7 @@ enum psCmdType
 	PS_JSON,
 	PS_DEVICE,
 	PS_ALL,
+	PS_TIMESTAMP,
 };
 
 struct psInfo;
@@ -75,6 +77,9 @@ public:
 										const std::vector<fdinfo::ProcessSnapshot> &after,
 										const ProcessFacts &processFacts, uint64_t deviceMemKiB);
 	[[nodiscard]] static uint64_t deviceMemKiB(const devInfo *dev);
+	[[nodiscard]] static std::string formatTimestamp(std::chrono::system_clock::time_point timePoint);
+	static void printOutput(const nlohmann::ordered_json &jsonObj, bool json,
+							const std::optional<std::string> &timestamp);
 
 protected:
 	[[nodiscard]] CommandPlan needs(std::span<char *const> cmdArgs) const override;

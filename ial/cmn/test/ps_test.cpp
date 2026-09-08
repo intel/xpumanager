@@ -16,11 +16,17 @@ std::string progName = "test";
 
 #include "cmd_ps.h"
 #include "os.h"
+#include "utility/logger/log_record.h"
+#include "utility/logger/logger.h"
+#include "utility/logger/sink_base.h"
+#include <chrono>
 #include <nlohmann/json.hpp>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <optional>
+#include <regex>
 #include <span>
 #include <unistd.h>
 #include <unordered_set>
@@ -643,4 +649,96 @@ TEST_SUITE("processTypeFromEngines")
 	TEST_CASE("an engine takes precedence over memory") { CHECK(processTypeFromEngines(MEDIA, 4096, 4096) == "M"); }
 
 	TEST_CASE("no engine and no memory is not available") { CHECK(processTypeFromEngines(0, 0, 0) == "N/A"); }
+}
+
+namespace {
+
+/// In-memory sink; installing it via Logger::setSink() also redirects PRINT().
+class CaptureSink final : public Sink
+{
+	std::string captured;
+
+public:
+	void emit(const LogRecord &record) override
+	{
+		captured += std::string(record.prefix);
+		captured += std::string(record.msg);
+	}
+
+	void sync() noexcept override {}
+
+	[[nodiscard]] const std::string &str() const noexcept { return captured; }
+};
+
+std::string render(const nlohmann::ordered_json &json, bool asJson, const std::optional<std::string> &timestamp)
+{
+	auto sink = std::make_shared<CaptureSink>();
+	Logger::instance().setSink(sink);
+	cmdPs::printOutput(json, asJson, timestamp);
+	Logger::instance().setSink(nullptr);
+	return sink->str();
+}
+
+nlohmann::ordered_json sampleResult()
+{
+	psInfo p{};
+	p.processId = 4242;
+	p.commandName = "workload";
+	nlohmann::ordered_json j;
+	j["device_util_by_proc_list"] = std::vector<psInfo>{p};
+	return j;
+}
+
+constexpr std::string_view SAMPLE_TS = "2026-09-10T14:32:01.123Z";
+
+} // namespace
+
+TEST_SUITE("cmd_ps timestamp")
+{
+	TEST_CASE("formatTimestamp emits ISO-8601 UTC with milliseconds")
+	{
+		using namespace std::chrono;
+		const sys_days day = year{2026} / September / 10;
+		const auto tp = day + hours{14} + minutes{32} + seconds{1} + milliseconds{123} + microseconds{456};
+
+		CHECK(cmdPs::formatTimestamp(time_point_cast<system_clock::duration>(tp)) == SAMPLE_TS);
+
+		const std::regex iso{R"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)"};
+		CHECK(std::regex_match(cmdPs::formatTimestamp(system_clock::now()), iso));
+	}
+
+	TEST_CASE("text mode prints the timestamp as a standalone first line")
+	{
+		const std::string ts{SAMPLE_TS};
+		const std::string out = render(sampleResult(), false, ts);
+
+		CHECK(out.starts_with(ts + "\n"));
+		CHECK(out.substr(ts.size() + 1) == render(sampleResult(), false, std::nullopt));
+	}
+
+	TEST_CASE("JSON mode makes timestamp the leading key without a text prefix")
+	{
+		const std::string ts{SAMPLE_TS};
+		const std::string out = render(sampleResult(), true, ts);
+
+		CHECK(out.starts_with("{"));
+		const auto j = nlohmann::ordered_json::parse(out);
+		REQUIRE(j.size() == 2);
+		CHECK(j.begin().key() == "timestamp");
+		CHECK(j["timestamp"] == ts);
+		CHECK(j["device_util_by_proc_list"] == sampleResult()["device_util_by_proc_list"]);
+	}
+
+	TEST_CASE("output is unchanged when no timestamp is requested")
+	{
+		const nlohmann::ordered_json input = sampleResult();
+
+		const auto j = nlohmann::ordered_json::parse(render(input, true, std::nullopt));
+		CHECK(j == input);
+		CHECK_FALSE(j.contains("timestamp"));
+
+		const std::string text = render(input, false, std::nullopt);
+		CHECK(text.find("4242") != std::string::npos);
+		CHECK(text.find(SAMPLE_TS.substr(0, 4)) == std::string::npos);
+	}
 }
