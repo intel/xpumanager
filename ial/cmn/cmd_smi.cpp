@@ -251,9 +251,9 @@ void cmdSmi::collectTemperature(SmiDeviceStats &stats, devInfo *di)
 	if (tempHandler->getTempPerTile(ZES_TEMP_SENSORS_GPU, temps) == ZE_RESULT_SUCCESS && !temps.empty()) {
 		double sum = 0.0;
 		int count = 0;
-		for (const auto &[tid, t] : temps) {
-			if (t > 0.0 && t < MAX_REASONABLE_TEMP_CELSIUS) {
-				sum += t;
+		for (const auto &[tileId, temp] : temps) {
+			if (temp > 0.0 && temp < MAX_REASONABLE_TEMP_CELSIUS) {
+				sum += temp;
 				++count;
 			}
 		}

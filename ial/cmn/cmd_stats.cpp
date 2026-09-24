@@ -501,7 +501,9 @@ cmdStats::collectFrequencyMetricsPerTile(frequency *frequencyHandler,
  * @param [in] tempHandler The HAL temperature instance
  * @param [out] gpuCoreTempPerTile Map of tile_id -> vector of GPU core temp samples in Celsius
  * @param [out] memoryTempPerTile Map of tile_id -> vector of memory temp samples in Celsius
- * @param [out] vrTempPerTile Map of tile_id -> vector of voltage regulator temp samples in Celsius
+ * @param [out] vrTempPerTile Map of tile_id -> vector of VR temp samples (max across the tile's VR sensors)
+ * @param [out] vrTempPerSensor Map of sensor_index -> vector of individual VR sensor temp samples in Celsius
+ * @param [out] vrSensorTileIds Map of sensor_index -> tile_id
  * @param [out] compositeTempPerTile Map of tile_id -> vector of composite temp samples in Celsius
  * @return ze_result_t ZE_RESULT_SUCCESS if collection successful
  */
@@ -509,6 +511,8 @@ ze_result_t cmdStats::collectTemperatureMetricsPerTile(temperature *tempHandler,
 													   std::map<uint32_t, std::vector<double>> &gpuCoreTempPerTile,
 													   std::map<uint32_t, std::vector<double>> &memoryTempPerTile,
 													   std::map<uint32_t, std::vector<double>> &vrTempPerTile,
+													   std::map<uint32_t, std::vector<double>> &vrTempPerSensor,
+													   std::map<uint32_t, uint32_t> &vrSensorTileIds,
 													   std::map<uint32_t, std::vector<double>> &compositeTempPerTile)
 {
 	TRACING();
@@ -517,39 +521,74 @@ ze_result_t cmdStats::collectTemperatureMetricsPerTile(temperature *tempHandler,
 		return ZE_RESULT_SUCCESS; // Not an error, just not supported
 	}
 
-	std::map<uint32_t, double> gpuTileTemps;
-	ze_result_t result = tempHandler->getTempPerTile(ZES_TEMP_SENSORS_GPU, gpuTileTemps);
+	std::vector<TemperatureSensorReading> gpuTileTemps;
+	ze_result_t result = tempHandler->getTempReadingsPerTile(ZES_TEMP_SENSORS_GPU, gpuTileTemps);
 	if (result == ZE_RESULT_SUCCESS) {
-		for (const auto &[tileId, temp] : gpuTileTemps) {
-			gpuCoreTempPerTile[tileId].push_back(temp);
-			DBG("Tile {} GPU core temperature sample: {:.2f} C\n", tileId, temp);
+		for (const auto &reading : gpuTileTemps) {
+			gpuCoreTempPerTile[reading.tileId].push_back(reading.value);
+			DBG("Sensor {} tile {} GPU core temperature sample: {:.2f} C\n", reading.sensorIndex, reading.tileId,
+				reading.value);
 		}
 	}
 
-	std::map<uint32_t, double> memoryTileTemps;
-	result = tempHandler->getTempPerTile(ZES_TEMP_SENSORS_MEMORY, memoryTileTemps);
+	std::vector<TemperatureSensorReading> memoryTileTemps;
+	result = tempHandler->getTempReadingsPerTile(ZES_TEMP_SENSORS_MEMORY, memoryTileTemps);
 	if (result == ZE_RESULT_SUCCESS) {
-		for (const auto &[tileId, temp] : memoryTileTemps) {
-			memoryTempPerTile[tileId].push_back(temp);
-			DBG("Tile {} memory temperature sample: {:.2f} C\n", tileId, temp);
+		for (const auto &reading : memoryTileTemps) {
+			memoryTempPerTile[reading.tileId].push_back(reading.value);
+			DBG("Sensor {} tile {} memory temperature sample: {:.2f} C\n", reading.sensorIndex, reading.tileId,
+				reading.value);
 		}
 	}
 
-	std::map<uint32_t, double> vrTileTemps;
-	result = tempHandler->getTempPerTile(ZES_TEMP_SENSORS_VOLTAGE_REGULATOR, vrTileTemps);
+	// Tile-level VR temperature: the VOLTAGE_REGULATOR sensor reports the maximum across the
+	// tile's VR sensors. A pre-v1.19 driver may report several of them on one tile; the tile
+	// value is then the maximum of those readings, which keeps the meaning of the field.
+	std::vector<TemperatureSensorReading> vrMaxTemps;
+	result = tempHandler->getTempReadingsPerTile(ZES_TEMP_SENSORS_VOLTAGE_REGULATOR, vrMaxTemps);
 	if (result == ZE_RESULT_SUCCESS) {
-		for (const auto &[tileId, temp] : vrTileTemps) {
+		std::map<uint32_t, double> tileMax;
+		std::map<uint32_t, size_t> sensorsOnTile;
+		for (const auto &reading : vrMaxTemps) {
+			auto [it, inserted] = tileMax.emplace(reading.tileId, reading.value);
+			if (!inserted) {
+				it->second = std::max(it->second, reading.value);
+			}
+			++sensorsOnTile[reading.tileId];
+			DBG("Sensor {} tile {} voltage regulator temperature sample: {:.2f} C\n", reading.sensorIndex,
+				reading.tileId, reading.value);
+		}
+		for (const auto &[tileId, temp] : tileMax) {
 			vrTempPerTile[tileId].push_back(temp);
-			DBG("Tile {} voltage regulator temperature sample: {:.2f} C\n", tileId, temp);
+		}
+		// Several VOLTAGE_REGULATOR sensors on one tile are individual sensors: show each of them.
+		for (const auto &reading : vrMaxTemps) {
+			if (sensorsOnTile[reading.tileId] > 1) {
+				vrTempPerSensor[reading.sensorIndex].push_back(reading.value);
+				vrSensorTileIds[reading.sensorIndex] = reading.tileId;
+			}
 		}
 	}
 
-	std::map<uint32_t, double> compositeTileTemps;
-	result = tempHandler->getTempPerTile(ZES_TEMP_SENSORS_COMPOSITE, compositeTileTemps);
+	// Individual VR sensors (Level Zero spec v1.19+).
+	std::vector<TemperatureSensorReading> vrSingleTemps;
+	result = tempHandler->getTempReadingsPerTile(XPUM_TEMP_SENSORS_VOLTAGE_REGULATOR_SINGLE, vrSingleTemps);
 	if (result == ZE_RESULT_SUCCESS) {
-		for (const auto &[tileId, temp] : compositeTileTemps) {
-			compositeTempPerTile[tileId].push_back(temp);
-			DBG("Tile {} composite temperature sample: {:.2f} C\n", tileId, temp);
+		for (const auto &reading : vrSingleTemps) {
+			vrTempPerSensor[reading.sensorIndex].push_back(reading.value);
+			vrSensorTileIds[reading.sensorIndex] = reading.tileId;
+			DBG("Sensor {} tile {} single voltage regulator temperature sample: {:.2f} C\n", reading.sensorIndex,
+				reading.tileId, reading.value);
+		}
+	}
+
+	std::vector<TemperatureSensorReading> compositeTileTemps;
+	result = tempHandler->getTempReadingsPerTile(ZES_TEMP_SENSORS_COMPOSITE, compositeTileTemps);
+	if (result == ZE_RESULT_SUCCESS) {
+		for (const auto &reading : compositeTileTemps) {
+			compositeTempPerTile[reading.tileId].push_back(reading.value);
+			DBG("Sensor {} tile {} composite temperature sample: {:.2f} C\n", reading.sensorIndex, reading.tileId,
+				reading.value);
 		}
 	}
 	return ZE_RESULT_SUCCESS;
@@ -1362,6 +1401,57 @@ void cmdStats::deriveEngineTrackersFromFdinfo(const fdinfo::PidUtilMap &utilMap,
 }
 
 /**
+ * @brief Writes the voltage-regulator temperature stats of a device into its JSON.
+ *
+ * The tile-level fields temperature.vr_celsius.tile_N.{avg,min,max,current} keep their
+ * historical meaning: the stats of the VOLTAGE_REGULATOR (maximum) sensor. Individual VR
+ * sensors are added as temperature.vr_celsius.tile_N.sensor_M, M counting from 1 in sensor
+ * order on the tile.
+ *
+ * @param [in]     metrics    Collected samples (vrTempPerTile, vrTempPerSensor, vrSensorTileIds)
+ * @param [in,out] deviceJson JSON object of the device to add the fields to
+ */
+void cmdStats::addVrTemperatureJson(const DeviceMetrics &metrics, nlohmann::ordered_json &deviceJson)
+{
+	// Tile-level fields keep their historical meaning: stats of the VR max sensor.
+	for (const auto &[tileId, samples] : metrics.vrTempPerTile) {
+		SummaryStats stats = computeSummaryStats(samples);
+		if (stats.valid) {
+			auto &tileTempJson = deviceJson["temperature"]["vr_celsius"][makeTileKey(tileId)];
+			tileTempJson["avg"] = stats.avg;
+			tileTempJson["min"] = stats.min;
+			tileTempJson["max"] = stats.max;
+			tileTempJson["current"] = stats.current;
+		}
+	}
+
+	// Individual VR sensors, as tile_N.sensor_M (M counts from 1 in sensor order on the tile).
+	std::map<uint32_t, std::vector<uint32_t>> vrSensorsByTile;
+	for (const auto &[sensorIndex, tileId] : metrics.vrSensorTileIds) {
+		vrSensorsByTile[tileId].push_back(sensorIndex); // std::map iteration: already sorted
+	}
+	for (const auto &[tileId, sensorIds] : vrSensorsByTile) {
+		uint32_t sensorNumber = 0;
+		for (uint32_t sensorIndex : sensorIds) {
+			const auto samplesIt = metrics.vrTempPerSensor.find(sensorIndex);
+			if (samplesIt == metrics.vrTempPerSensor.end()) {
+				continue;
+			}
+			SummaryStats stats = computeSummaryStats(samplesIt->second);
+			if (!stats.valid) {
+				continue;
+			}
+			std::string sensorKey = xpum::compat::format("sensor_{}", ++sensorNumber);
+			auto &sensorJson = deviceJson["temperature"]["vr_celsius"][makeTileKey(tileId)][sensorKey];
+			sensorJson["avg"] = stats.avg;
+			sensorJson["min"] = stats.min;
+			sensorJson["max"] = stats.max;
+			sensorJson["current"] = stats.current;
+		}
+	}
+}
+
+/**
  * @brief Collect device statistics (engine utilizations + static memory)
  *
  * This function orchestrates the complete statistics collection process for a single
@@ -1531,7 +1621,8 @@ ze_result_t cmdStats::collectDeviceStats(devInfo *device, size_t sampleCount, st
 		collectFrequencyMetricsPerTile(frequencyHandler, metrics.gpuFrequencyPerTile, metrics.mediaFrequencyPerTile,
 									   metrics.memoryFrequencyPerTile, metrics.memoryVoltagePerTile);
 		collectTemperatureMetricsPerTile(tempHandler, metrics.gpuCoreTempPerTile, metrics.memoryTempPerTile,
-										 metrics.vrTempPerTile, metrics.compositeTempPerTile);
+										 metrics.vrTempPerTile, metrics.vrTempPerSensor, metrics.vrSensorTileIds,
+										 metrics.compositeTempPerTile);
 		collectFanMetrics(fanHandler, metrics.fanSpeedPercentSamplesPerFan);
 		collectMemoryMetricsPerTile(memoryHandler, dev->isIGPU(), memoryBaseline, metrics.memoryReadKBpsPerTile,
 									metrics.memoryWriteKBpsPerTile, metrics.memoryBandwidthPercentPerTile,
@@ -1711,17 +1802,7 @@ ze_result_t cmdStats::collectDeviceStats(devInfo *device, size_t sampleCount, st
 		}
 	}
 
-	for (const auto &[tileId, samples] : metrics.vrTempPerTile) {
-		SummaryStats stats = computeSummaryStats(samples);
-		if (stats.valid) {
-			std::string tileKey = makeTileKey(tileId);
-			auto &tileTempJson = deviceJson["temperature"]["vr_celsius"][tileKey];
-			tileTempJson["avg"] = stats.avg;
-			tileTempJson["min"] = stats.min;
-			tileTempJson["max"] = stats.max;
-			tileTempJson["current"] = stats.current;
-		}
-	}
+	addVrTemperatureJson(metrics, deviceJson);
 
 	for (const auto &[tileId, samples] : metrics.compositeTempPerTile) {
 		SummaryStats stats = computeSummaryStats(samples);
@@ -2109,7 +2190,7 @@ void StatsTextPrinter::printDeviceTable(const nlohmann::ordered_json &deviceJson
 	addPerTileMetricRows(table, deviceJson, "GPU Memory Temperature", {"temperature", "memory_celsius"}, 0);
 	table.addRow("(Degrees Celsius)", "");
 
-	addPerTileMetricRows(table, deviceJson, "GPU VR Temperature", {"temperature", "vr_celsius"}, 0);
+	addPerTileSensorMetricRows(table, deviceJson, "GPU VR Temperature", {"temperature", "vr_celsius"}, 0);
 	table.addRow("(Degrees Celsius)", "");
 
 	addPerTileMetricRows(table, deviceJson, "GPU Composite Temperature", {"temperature", "composite_celsius"}, 0);
@@ -2237,6 +2318,69 @@ void StatsTextPrinter::addPerTileMetricRows(TableBuilder &table, const nlohmann:
 		} else {
 			table.addRow("", oss.str());
 		}
+	}
+}
+
+/**
+ * @brief Add per-tile rows, each followed by the rows of the tile's individual sensors.
+ *
+ * The metric JSON is organized as tile_N.{avg,min,max,current} for the tile-level value
+ * and tile_N.sensor_M.{avg,min,max,current} for the individual sensors on that tile.
+ */
+void StatsTextPrinter::addPerTileSensorMetricRows(TableBuilder &table, const nlohmann::ordered_json &json,
+												  const std::string &label, const std::vector<std::string> &path,
+												  int precision)
+{
+	const nlohmann::ordered_json *metricPtr = getNestedJson(json, path);
+	if (metricPtr == nullptr || !metricPtr->is_object() || metricPtr->empty()) {
+		table.addRow(label, "N/A");
+		return;
+	}
+
+	// Parses "<prefix><number>" keys of an object into sorted (number, key) pairs.
+	auto numberedKeys = [](const nlohmann::ordered_json &obj, const std::string &prefix) {
+		std::vector<std::pair<uint32_t, std::string>> keys;
+		for (auto it = obj.begin(); it != obj.end(); ++it) {
+			if (it.key().rfind(prefix, 0) != 0 || !it.value().is_object()) {
+				continue;
+			}
+			try {
+				keys.emplace_back(static_cast<uint32_t>(std::stoul(it.key().substr(prefix.size()))), it.key());
+			} catch (...) {
+				continue;
+			}
+		}
+		std::sort(keys.begin(), keys.end());
+		return keys;
+	};
+
+	auto formatStats = [precision](const std::string &name, const nlohmann::ordered_json &stats) {
+		std::ostringstream oss;
+		oss << std::fixed << std::setprecision(precision) << name << ": avg: " << stats.value("avg", 0.0)
+			<< ", min: " << stats.value("min", 0.0) << ", max: " << stats.value("max", 0.0)
+			<< ", current: " << stats.value("current", 0.0);
+		return oss.str();
+	};
+
+	bool firstRow = true;
+	auto addRow = [&](const std::string &value) {
+		table.addRow(firstRow ? label : "", value);
+		firstRow = false;
+	};
+
+	for (const auto &[tileId, tileKey] : numberedKeys(*metricPtr, "tile_")) {
+		const auto &tileMetric = (*metricPtr)[tileKey];
+		const std::string tileName = "Tile " + std::to_string(tileId);
+		if (tileMetric.contains("avg")) {
+			addRow(formatStats(tileName, tileMetric));
+		}
+		for (const auto &[sensorNumber, sensorKey] : numberedKeys(tileMetric, "sensor_")) {
+			addRow(formatStats(tileName + " Sensor " + std::to_string(sensorNumber), tileMetric[sensorKey]));
+		}
+	}
+
+	if (firstRow) {
+		table.addRow(label, "N/A");
 	}
 }
 

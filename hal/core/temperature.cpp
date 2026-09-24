@@ -417,20 +417,48 @@ ze_result_t temperature::getMaxTemp(zes_temp_sensors_t type, double *maxTemp)
 }
 
 /**
- * @brief Gets temperature for a specific sensor type per tile/subdevice
+ * @brief Compatibility shim for the legacy per-tile temperature API.
  *
- * This function enumerates all temperature sensors and returns the current
- * temperature for each subdevice/tile that matches the specified sensor type.
- * Used for per-tile temperature monitoring on multi-tile GPUs.
- *
- * @param [in] type The temperature sensor type to query (GPU, Memory, etc.)
- * @param [out] tileTemperatures Map of tile_id -> current temperature in Celsius
- * @return ze_result_t ZE_RESULT_SUCCESS on successful temperature retrieval
+ * The exported ABI historically returned at most one temperature value per tile.
+ * New code that needs to preserve multiple sensors on the same tile (for example,
+ * multiple VR sensors on one tile) should use getTempReadingsPerTile() instead.
+ * This wrapper keeps the old contract by storing the last valid reading for each
+ * tile.
  */
 ze_result_t temperature::getTempPerTile(zes_temp_sensors_t type, std::map<uint32_t, double> &tileTemperatures)
 {
 	TRACING();
 	tileTemperatures.clear();
+
+	std::vector<TemperatureSensorReading> readings;
+	ze_result_t result = getTempReadingsPerTile(type, readings);
+	if (result != ZE_RESULT_SUCCESS) {
+		return result;
+	}
+
+	for (const auto &reading : readings) {
+		tileTemperatures[reading.tileId] = reading.value;
+	}
+
+	return ZE_RESULT_SUCCESS;
+}
+
+/**
+ * @brief Gets temperature readings for a specific sensor type per tile/subdevice.
+ *
+ * This function enumerates all matching temperature sensors and returns the exact
+ * reading for each sensor, preserving multiple readings from the same tile.
+ * Used for per-tile and per-sensor temperature monitoring on multi-tile GPUs.
+ *
+ * @param [in] type The temperature sensor type to query (GPU, Memory, etc.)
+ * @param [out] temperatureReadings Current temperature readings, including sensor and tile IDs
+ * @return ze_result_t ZE_RESULT_SUCCESS on successful temperature retrieval
+ */
+ze_result_t temperature::getTempReadingsPerTile(zes_temp_sensors_t type,
+												std::vector<TemperatureSensorReading> &temperatureReadings)
+{
+	TRACING();
+	temperatureReadings.clear();
 
 	for (uint32_t i = 0; i < temperatureCount; ++i) {
 		zes_temp_properties_t properties = {};
@@ -464,8 +492,8 @@ ze_result_t temperature::getTempPerTile(zes_temp_sensors_t type, std::map<uint32
 
 		// Filter abnormal temperatures
 		if (temp < MAX_REASONABLE_TEMP_CELSIUS) {
-			tileTemperatures[tileId] = temp;
-			DBG("Tile {} {} temperature: {:.2f} C\n", tileId,
+			temperatureReadings.push_back({i, tileId, temp});
+			DBG("Sensor {} tile {} {} temperature: {:.2f} C\n", i, tileId,
 				type == ZES_TEMP_SENSORS_GPU ? "GPU" : (type == ZES_TEMP_SENSORS_MEMORY ? "Memory" : "Other"), temp);
 		}
 	}

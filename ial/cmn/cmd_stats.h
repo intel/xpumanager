@@ -199,7 +199,9 @@ struct DeviceMetrics
 	std::map<uint32_t, std::vector<double>> memoryVoltagePerTile;	// tile_id -> memory voltage samples in V
 	std::map<uint32_t, std::vector<double>> gpuCoreTempPerTile;		// tile_id -> GPU core temp samples in Celsius
 	std::map<uint32_t, std::vector<double>> memoryTempPerTile;		// tile_id -> memory temp samples in Celsius
-	std::map<uint32_t, std::vector<double>> vrTempPerTile; // tile_id -> voltage regulator temp samples in Celsius
+	std::map<uint32_t, std::vector<double>> vrTempPerTile;			// tile_id -> VR (max) temp samples in Celsius
+	std::map<uint32_t, std::vector<double>> vrTempPerSensor;	  // sensor_index -> single VR sensor samples in Celsius
+	std::map<uint32_t, uint32_t> vrSensorTileIds;				  // sensor_index -> tile_id
 	std::map<uint32_t, std::vector<double>> compositeTempPerTile; // tile_id -> composite temp samples in Celsius
 	std::map<uint32_t, std::vector<double>> fanSpeedPercentSamplesPerFan; // fan_id -> fan speed samples in percent
 
@@ -268,6 +270,9 @@ private:
 	void printDeviceTable(const nlohmann::ordered_json &deviceJson);
 	static void addPerTileMetricRows(TableBuilder &table, const nlohmann::ordered_json &json, const std::string &label,
 									 const std::vector<std::string> &path, int precision = 0);
+	static void addPerTileSensorMetricRows(TableBuilder &table, const nlohmann::ordered_json &json,
+										   const std::string &label, const std::vector<std::string> &path,
+										   int precision = 0);
 	static void addPerFanMetricRows(TableBuilder &table, const nlohmann::ordered_json &json, const std::string &label,
 									const std::vector<std::string> &path, int precision = 0);
 	static void addMetricRow(TableBuilder &table, const nlohmann::ordered_json &deviceJson, const std::string &label,
@@ -348,6 +353,10 @@ public:
 	// without RAS error sets needs no Level Zero handle.
 	static ze_result_t collectRasCounters(devInfo *device, DeviceMetrics &metrics);
 
+	// VR temperature JSON for stats. Public so it can be unit tested without a GPU: it only
+	// reads the samples already collected in DeviceMetrics.
+	static void addVrTemperatureJson(const DeviceMetrics &metrics, nlohmann::ordered_json &deviceJson);
+
 protected:
 	[[nodiscard]] CommandPlan needs(std::span<char *const> cmdArgs) const override;
 
@@ -376,6 +385,8 @@ private:
 														std::map<uint32_t, std::vector<double>> &gpuCoreTempPerTile,
 														std::map<uint32_t, std::vector<double>> &memoryTempPerTile,
 														std::map<uint32_t, std::vector<double>> &vrTempPerTile,
+														std::map<uint32_t, std::vector<double>> &vrTempPerSensor,
+														std::map<uint32_t, uint32_t> &vrSensorTileIds,
 														std::map<uint32_t, std::vector<double>> &compositeTempPerTile);
 	static ze_result_t collectFanMetrics(fan *fanHandler,
 										 std::map<uint32_t, std::vector<double>> &fanSpeedPercentSamplesPerFan);

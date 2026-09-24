@@ -15,6 +15,7 @@
 #include <fstream>
 #include <memory>
 #include <functional>
+#include <vector>
 
 #define CORE_THROTTLE_THRESHOLD_DEFAULT 105
 #define CORE_SHUTDOWN_THRESHOLD_DEFAULT 130
@@ -48,6 +49,24 @@ public:
 // LPDDR5 MR4 code is a 3-bit value (OP[2:0]); valid raw readings are 0..7.
 #define LPDDR5_MR4_MAX_CODE 7
 
+// ZES_TEMP_SENSORS_VOLTAGE_REGULATOR_SINGLE was added in Level Zero spec v1.19: one physical
+// VR sensor, where ZES_TEMP_SENSORS_VOLTAGE_REGULATOR is the maximum across them. The headers
+// we build against predate it, so use the spec value directly.
+#define XPUM_TEMP_SENSORS_VOLTAGE_REGULATOR_SINGLE static_cast<zes_temp_sensors_t>(11)
+
+/**
+ * @brief Single temperature reading reported by a specific sensor on a tile.
+ *
+ * This preserves the exact sensor identity and tile association for multi-sensor
+ * devices such as GPUs with multiple VR temperature sensors on the same tile.
+ */
+struct TemperatureSensorReading
+{
+	uint32_t sensorIndex;
+	uint32_t tileId;
+	double value;
+};
+
 class LIBXPUM_API temperature : public sysman
 {
 private:
@@ -77,7 +96,31 @@ public:
 	ze_result_t getState(zes_temp_handle_t temperatureHandle, double *temp);
 	ze_result_t getTemp(zes_temp_sensors_t type, double *temp);
 	[[nodiscard]] ze_result_t getMaxTemp(zes_temp_sensors_t type, double *maxTemp);
+	/**
+	 * @brief Legacy compatibility API for one temperature value per tile.
+	 *
+	 * Retained for exported ABI compatibility. New callers that need to preserve
+	 * multiple temperature sensors on the same tile should use
+	 * getTempReadingsPerTile() instead.
+	 *
+	 * @param [in] type Temperature sensor type to query.
+	 * @param [out] tileTemperatures Map of tile ID to the last valid temperature reading.
+	 * @return ZE_RESULT_SUCCESS on successful retrieval, or a Level Zero error code otherwise.
+	 */
 	ze_result_t getTempPerTile(zes_temp_sensors_t type, std::map<uint32_t, double> &tileTemperatures);
+	/**
+	 * @brief Returns all matching temperature readings while preserving sensor identity.
+	 *
+	 * This API keeps each reading tagged with its tile and sensor index so callers
+	 * can retain multiple readings from the same tile, such as multiple
+	 * voltage-regulator sensors on one GPU tile.
+	 *
+	 * @param [in] type Temperature sensor type to query.
+	 * @param [out] temperatureReadings Vector of sensor readings with tile and sensor metadata.
+	 * @return ZE_RESULT_SUCCESS on successful retrieval, or a Level Zero error code otherwise.
+	 */
+	ze_result_t getTempReadingsPerTile(zes_temp_sensors_t type,
+									   std::vector<TemperatureSensorReading> &temperatureReadings);
 	ze_result_t getCoreTemp(double *coreTemp);
 	ze_result_t getMemoryTemp(double *memTemp);
 	ze_result_t getCompositeTemp(double *compositeTemp);
