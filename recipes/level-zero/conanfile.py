@@ -55,6 +55,12 @@ class LevelZeroConan(ConanFile):
         tc.variables["LZ_BUILD_SAMPLES"] = self.options.build_samples
         tc.variables["LZ_BUILD_TOOLS"] = False
         tc.variables["CMAKE_POSITION_INDEPENDENT_CODE"] = self.options.get_safe("fPIC", True)
+        # The loader dlopen()s its layers (libze_tracing_layer.so.1, ...) by soname. With no
+        # RUNPATH of its own, that resolves to whatever the SYSTEM provides -- the distro libze1's
+        # older layer, not the one built alongside it -- and the mismatched pair fails
+        # zeInit/zesInit with ZE_RESULT_ERROR_UNSUPPORTED_VERSION. An executable's RUNPATH does
+        # not cover a library's dlopen(), so this has to be on the loader itself.
+        tc.variables["CMAKE_INSTALL_RPATH"] = "$ORIGIN"
         
         tc.generate()
     
