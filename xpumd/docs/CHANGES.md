@@ -14,10 +14,26 @@ Contents:
       * [Missing metrics](#missing-metrics)
     * [XPUM 1.x](#xpum-1x)
 
+Changes are listed in the following order:
+
+* Breaking changes
+  * Changes required from users
+* OTel metrics updates
+* OTel logs updates
+* Fixes / workarounds
+* configuration updates
+* Other code changes
+* Required privileges
+* Level-Zero (Sysman) Go bindings updates
+* Other Go dependency updates
+* Image content updates
+* Helm chart updates
+* Dashboard updates
+
 
 ## XPUM 2.x.x
 
-* Metric updates:
+* OTel metric updates:
   * Disabling metrics skips also the GPU driver queries needed only by them,
     and the frequency sampling when no enabled metric needs it
 * GPU event log records include `hw.serial_number` attribute, for more reliable device identification (when available)
@@ -40,20 +56,20 @@ Contents:
   * Proto package renamed from `deviceinfo` to `deviceinfo.v1alpha2`
   * `SeverityLevel` enum values of `SEVERITY_LEVEL_OK` and `SEVERITY_LEVEL_UNKNOWN` swapped (`OK=0`, `UNKNOWN=1`), so that the numeric value increases with severity
   * **Action required:** gRPC clients need to be regenerated from the updated `deviceinfo.proto`
-* Workarounds (for L0 Sysman metrics functionality):
-  * Report also disabled power limits (part of [#184](https://github.com/intel/xpumanager/issues/184) fix)
-  * SR-IOV virtual functions are skipped, as they provide duplicate or bogus metrics of their PF
-  * OEM serial ID is used as `hw.gpu.info` serial number fallback (like `xpu-smi` does)
-* Metric updates:
+* OTel metric updates:
   * Fan metrics support
   * Log output includes all relevant metric (differentiation) attributes
   * New internal telemetry metrics: `otelcol_sysman_sampler_missed_deadlines`,
     `otelcol_sysman_sampler_interval_usage` and `otelcol_crashlogs_dropped`
-* Metric output fixes:
+* Fixes:
   * `intel_xpu_info` exporter reported an empty subdevice ID, and aggregated
     memory modules of the same type on different subdevices
   * `intel_xpu_info` exporter event `message` was empty for non-string log record bodies
   * `intel_xpu_status` processor and `intel_xpu_info` exporter attribute filters did not match non-string attributes
+* Workarounds (for L0 Sysman metrics functionality):
+  * Report also disabled power limits (part of [#184](https://github.com/intel/xpumanager/issues/184) fix)
+  * SR-IOV virtual functions are skipped, as they provide duplicate or bogus metrics of their PF
+  * OEM serial ID is used as `hw.gpu.info` serial number fallback (like `xpu-smi` does)
 * Config updates:
   * `intel_xpu` receiver:
     * `subsystems` option, to disable scraping of whole metric subsystems
@@ -68,96 +84,118 @@ Contents:
   * `health_check` extension, enabled by default in the example config and in the Helm chart,
      for checking the collector status over HTTP (port 13133)
   * `basicauth` and `bearertokenauth` extensions for authenticating the OTLP exporters and the Prometheus exporter endpoint
-* Helm chart:
-  * Readiness probe for the xpumd container (`readinessProbe`), using the `health_check` extension
-  * Liveness probe (`livenessProbe`), disabled by default
-  * `intel_xpu_status` temperature and power warning threshold rules synced with `xpu-smi`
-    (also in the example config), including new `critical` states for the core and memory
-    temperatures (memory temperature `warning` state replaced by `critical` one)
 * XPUMD binary reports the actual XPUMD version (instead of `0.0.0`)
-* XPUMD privileges: NET_ADMIN capability is required by an upcoming GPU driver
-  release for the RAS error events, and is added to the Helm chart
+* XPUMD privileges:
+  * `NET_ADMIN` capability is required by an upcoming GPU driver
+    release for the RAS error events, and is added to the Helm chart
+* Sysman Go bindings:
+  * Update to L0 API spec v1.19.12 (in loader 1.34.0), adding
+    new extensions for driver properties, driver-scoped events and info logs
+* Go dependencies:
+  * OTel collector update to v0.163.0 + other version updates
 * XPUMD image:
   * Base image digest pinned
   * The `xpumd` image now only contains the daemon, the stub Level-Zero driver and `xpuinfo-cli`
     moved to the new `xpumd-devel` image variant
   * The `xpumd-devel` image now includes also the `list-sysman` and `events-sysman` example apps from the level-zero-go bindings
   * L0 driver stack update to 26.40.40196.8 + loader 1.34.0
-* Go dependencies: OTel collector update to v0.163.0 + other version updates
-* Sysman Go bindings: Update to L0 API spec v1.19.12 (in loader 1.34.0), adding
-  new extensions for driver properties, driver-scoped events and info logs
+* Helm chart:
+  * Readiness probe for the xpumd container (`readinessProbe`), using the `health_check` extension
+  * Liveness probe (`livenessProbe`), disabled by default
+  * `intel_xpu_status` temperature and power warning threshold rules synced with `xpu-smi`
+    (also in the example config), including new `critical` states for the core and memory
+    temperatures (memory temperature `warning` state replaced by `critical` one)
 
 
 ## XPUM 2.3.0
 
-* Breaking changes (for the XPUMD metrics):
+* Breaking (metric) changes:
   * New `hw.gpu.ecc.state` metric replaces the `ecc_*` ECC configuration states for the `hw.status` metric (to reserve the `hw.status` metric for `ok` and issue states)
     * **Action required:** `hw_status{hw_type="gpu",hw_state="ecc_<state>"}` queries need to be updated to `hw_gpu_ecc_state{hw_state="<state>"}`
   * `hw.memory.ecc` attribute of the `hw.gpu.info` metric renamed to `hw.gpu.ecc.support` (to match the new ECC state metric)
     * **Action required:** `hw_gpu_info{hw_memory_ecc=...}` queries need to be updated to `hw_gpu_info{hw_gpu_ecc_support=...}`
-* XPUMD metrics:
+* OTel metric updates:
   * New `ok` state for the GPU device in the `hw.status` metric
     * `hw_status{hw_type="gpu",hw_state="ok"}` aggregates the device level GPU states
   *  `hw.memory.free` is reported regardless of whether `hw.memory.size` (+ derived metrics) are available
-* New (experimental) `intel_device_watch` extension that logs device changes and
-  can exit XPUMD so that a restarted container gets updated device files
-* XPUMD fixes:
+* Fixes:
   * Device re-initialization on attach is done once per device bind
-* Sysman Go bindings: Update to L0 API spec v1.18.31 (in loader 1.33)
-* Go dependencies: OTel collector update to v0.161.0 / v1.67 + security updates
-* XPUMD image: L0 driver stack update to 26.35.39758.10 + loader 1.34.0
+* Other changes:
+  * New (experimental) `intel_device_watch` extension that logs device changes and
+    can exit XPUMD so that a restarted container gets updated device files
+* L0 Go bindings:
+  * Update to L0 API spec v1.18.31 (in loader 1.33)
+* Go dependencies:
+  * OTel collector update to v0.161.0 / v1.67 + security updates
+* XPUMD image:
+  * L0 driver stack update to 26.35.39758.10 + loader 1.34.0
 
 
 ## XPUM 2.2.0
 
-* XPUMD metrics: New GPU `hw.status` states from the L0 device state extension:
-  `wedged`, `survivability` and `flash_override`
-* Metric output fixes:
+* OTel metric updates:
+  * New GPU `hw.status` states from the L0 device state extension:
+    `wedged`, `survivability` and `flash_override`
+* Fixes:
   * `hw.power.limit` was reported million times too large (mW -> W conversion error)
-* XPUMD fixes: Crash on zero `sampling_interval`, and on missing parent metric
-  in the `intel_xpu_status` processor
-* XPUMD dashboard: new metrics and usability improvements. Requires Grafana 13.x (or newer)
-* XPUMD privileges: Helm chart uses now PERFMON capability instead of SYS_ADMIN one
-  * This improves security, but there may still be some (typically very old) setups
-    that require much wider SYS_ADMIN capability for GPU utilization metrics access
+  * Crash on zero `sampling_interval`, and on missing parent metric in the `intel_xpu_status` processor
+* L0 Go bindings:
+  * Update to L0 API spec v1.18.31 (loader v1.33.0)
+* Go dependencies:
+  * OTel collector update to v0.159.0 / v1.65 + other version updates
 * XPUMD image:
   * L0 driver stack update to 26.31.39395.13 + loader 1.33.1
   * Libraries needed by the RAS metrics (libnl) and the info logs (libtracefs) added
-* Go dependencies: OTel collector update to v0.159.0 / v1.65 + other version updates
+* Helm chart:
+  * PERFMON capability used by default instead of SYS_ADMIN one
+    * This improves security, but there may still be some (typically very old) setups
+      that require much wider SYS_ADMIN capability for GPU utilization metrics access
+* Dashboard:
+  * New metrics and usability improvements. Requires Grafana 13.x (or newer)
 
 
 ## XPUM 2.1.0
 
-* XPUMD config: Module name changes for readability / consistency
-  * `intelxpu` => `intel_xpu`
-  * `intelxpuinfo` => `intel_xpu_info` (also default name for gRPC local socket changed)
-  * `intelxpustatus` => `intel_xpu_status`
-* XPUMD init: Do not fail if `intel_xpu` L0 Sysman init fails (fixes [#129](https://github.com/intel/xpumanager/issues/129))
-  * Avoids DRA driver exit when it's configured to use XPUMD for GPU health info
-  * Allows `intel_crashlog` module to be used even when L0 driver stack finds no GPUs
-  * Re-initializes Sysman after getting device detach / attach event
-  * (`fail_on_sysman_init_error` config option restores earlier behavior)
-* Sysman Go bindings: Update to L0 API spec v1.16.24 (in loader 1.32.0)
-* XPUMD image: L0 driver stack update to 26.27.39122.11 + loader 1.32.0
-* Go dependencies: Security enhancements + other version updates (to gRPC, OTel etc modules)
+* Breaking (config) changes:
+  * Module names changed for readability / consistency
+    * `intelxpu` => `intel_xpu`
+    * `intelxpuinfo` => `intel_xpu_info` (also default name for gRPC local socket changed)
+    * `intelxpustatus` => `intel_xpu_status`
+* Fixes:
+  * Do not fail if `intel_xpu` L0 Sysman init fails ([#129](https://github.com/intel/xpumanager/issues/129))
+    * Avoids DRA driver exit when it's configured to use XPUMD for GPU health info
+    * Allows `intel_crashlog` module to be used even when L0 driver stack finds no GPUs
+    * (`fail_on_sysman_init_error` config option restores earlier behavior)
+* Other (XPUMD init) changes:
+  * Re-initialize Sysman after getting device detach / attach event
+* L0 Go bindings:
+  * Update to L0 API spec v1.16.24 (in loader 1.32.0)
+* Go dependencies:
+  * Security updates + other version updates (to gRPC, OTel etc modules)
+* XPUMD image:
+  * L0 driver stack update to 26.27.39122.11 + loader 1.32.0
 
 
 ## XPUM 2.0.1
 
-* Default config changes:
-  * Filter out / avoid `hw.status` warnings for ECC states that are not indicative of health
-  * Disable backtraces for error / warning logs (as they seem to be interpreted as crashes)
-* Metric output fixes:
+* Fixes:
   * Filter out bogus power values caused by Sysman energy counter value wraparounds
-    (fixes [#130](https://github.com/intel/xpumanager/issues/130))
-* XPUMD API: New `intelxpuinfo/api` Go module for the GPU info gRPC endpoint
-* XPUMD image: L0 driver stack update to 26.22.38646.4 + loader 1.30.0
-* XPUMD code / Go dependencies: Security enhancements
+    ([#130](https://github.com/intel/xpumanager/issues/130))
+  * Filter out / avoid `hw.status` warnings for ECC states that are not indicative of health
+* Other changes:
+  * XPUMD API: New `intelxpuinfo/api` Go module for the GPU info gRPC endpoint
+  * Disable backtraces for error / warning logs (as they seem to be interpreted as crashes)
+* Other changes:
+  * Security enhancements
+* Go dependencies:
+  * Security updates
+* XPUMD image:
+  * L0 driver stack update to 26.22.38646.4 + loader 1.30.0
 
-XPUMD integration with other Kubernetes GPU components:
+XPUMD integration with the other Kubernetes GPU components:
 
 * DRA GPU driver can use XPUMD for node GPU health information, and to
-  avoid needing privileged mode itself
+  avoid needing `privileged` mode itself
 * GPU operator supports installing XPUMD along with the DRA driver
 
 
@@ -175,12 +213,13 @@ Below is an overview of the major differences between the XPUM 1.x and
 
 * Daemon and exporter in the same process
   * Implemented in Go on top of OpenTelemetry (OTel) packages and Level-Zero Go bindings
-* Provides OpenTelemetry and Prometheus metrics exporting endpoints
-  * Prometheus metric names (`hw_*`) and attributes follow OTel conventions
+* Provides OTLP (OTel protocol) and Prometheus endpoints for the metrics
+  * Metric names and attributes follow OTel conventions
+    (OTel `hw.*` metric names translate to `hw_*` for Prometheus)
   * No "destructive" GPU operations supported, only GPU metric / status queries
-  * OpenTelemetry endpoint also provides events and logs in addition to metrics
+  * OTLP (gRPC/HTTP/S) endpoint provides also events and logs in addition to metrics
 * Separate endpoint to provide GPU state information for Kubernetes DRA Intel GPU driver
-* Extensive configuration support through YAML configuration file
+* Extensive configuration support through YAML configuration file(s)
 * Kubernetes deployment via GHCR Helm repository `xpumd` chart
 
 ##### Missing metrics
