@@ -11,3 +11,9 @@
 bool hasCapability(UNUSED Capability cap) noexcept { return true; }
 
 bool canReadWrite(UNUSED const std::string &path) noexcept { return true; }
+
+Privilege currentPrivileges()
+{
+	// Matches the historical PRIVILEGECHECK() == true on Windows.
+	return Privilege::ALL;
+}

@@ -22,6 +22,7 @@ if is_windows
     'win/process_exit.cpp',
     'win/module_info.cpp',
     'win/path_lookup_win.cpp',
+    'win/privilege.cpp',
     'win/proc_fdinfo.cpp',
     'win/process_platform.cpp',
     'win/board_cache.cpp',
