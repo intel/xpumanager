@@ -110,7 +110,6 @@ struct option
 #define optional_argument 2
 #define GETGFXFWSTATUS(meiPath) GfxFwStatus::NORMAL
 #define GETPCHPRODSTATE(meiPath) (UNUSED_VAR(meiPath), std::string{})
-#define PRIVILEGECHECK() true
 #define SETENV(name, value) _putenv_s(name, value)
 #define UNSETENV(name) _putenv_s(name, "")
 #define MSLEEP(ms) Sleep(ms)

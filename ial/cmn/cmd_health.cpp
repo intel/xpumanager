@@ -55,7 +55,7 @@ void setTemperatureFailureJson(nlohmann::ordered_json *jsonObj, const std::strin
 }
 
 // A bare `health` prints help without touching a device;
-// run() and driverMode() both use this so they cannot disagree.
+// run() and needs() both use this so they cannot disagree.
 [[nodiscard]] bool printsHelpOnly(std::span<char *const> cmdArgs) { return cmdArgs.empty(); }
 } // namespace
 
@@ -103,7 +103,7 @@ using healthOptions = std::unordered_map<healthCmdType, healthCmdStruct>;
 /**
  * @brief Declares the health options on @p sub, binding each to its entry in @p opts
  *
- * run() and driverMode() both parse through this so they accept the same command line.
+ * run() and needs() both parse through this so they accept the same command line.
  *
  * @param [in,out] sub  The CLI11 app to add the options to
  * @param [in,out] opts The option table the parsed values are written to
@@ -123,7 +123,7 @@ static void addHealthOptions(CLI::App &sub, healthOptions &opts)
 /**
  * @brief Checks the parsed options for errors that run() reports before opening a device
  *
- * run() prints the returned message; driverMode() skips driver initialization when
+ * run() prints the returned message; needs() skips driver initialization when
  * there is one, so the error is reported even where Level Zero cannot initialize.
  *
  * @param [in] opts The parsed option table
@@ -780,13 +780,13 @@ ze_result_t cmdHealth::frequency(UNUSED devInfo *d, nlohmann::ordered_json *json
  *
  * @param[in] cmdArgs  argv tokens after the subcommand name.
  *
- * @retval DriverMode::None  @p cmdArgs is empty, fails to parse, or is rejected by argumentError().
- * @retval DriverMode::Full  Otherwise.
+ * @retval {.driver = DriverMode::None}  @p cmdArgs is empty, fails to parse, or is rejected by argumentError().
+ * @retval {.driver = DriverMode::Full}  Otherwise.
  */
-DriverMode cmdHealth::driverMode(std::span<char *const> cmdArgs) const
+CommandPlan cmdHealth::needs(std::span<char *const> cmdArgs) const
 {
 	if (printsHelpOnly(cmdArgs)) {
-		return DriverMode::None;
+		return {.driver = DriverMode::None};
 	}
 	healthOptions opts = {{healthCmdType::HEALTH_JSON, {}},
 						  {healthCmdType::HEALTH_LIST, {}},
@@ -794,14 +794,10 @@ DriverMode cmdHealth::driverMode(std::span<char *const> cmdArgs) const
 						  {healthCmdType::HEALTH_COMPONENT, {}}};
 	CLI::App sub{"Check GPU component health", "health"};
 	addHealthOptions(sub, opts);
-	// CLI11 takes a token vector in reverse order.
-	std::vector<std::string> tokens(cmdArgs.rbegin(), cmdArgs.rend());
-	try {
-		sub.parse(std::move(tokens));
-	} catch (const CLI::Error &) {
-		return DriverMode::None;
+	if (!parsesCleanly(sub, cmdArgs) || argumentError(opts)) {
+		return {.driver = DriverMode::None};
 	}
-	return argumentError(opts) ? DriverMode::None : DriverMode::Full;
+	return {};
 }
 
 /**
@@ -857,7 +853,7 @@ int cmdHealth::run(arg_struct *args)
 	}
 	auto jsonObj = std::make_unique<nlohmann::ordered_json>();
 	// A missing -d/-l or an unknown component ID is rejected before any device is
-	// opened; driverMode() skips driver init for these, so this runs without Level Zero.
+	// opened; needs() skips driver init for these, so this runs without Level Zero.
 	if (const auto err = argumentError(healthCmds)) {
 		result = ZE_RESULT_ERROR_INVALID_ARGUMENT;
 		DBG("Error: {}\n", err->c_str());

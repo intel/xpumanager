@@ -10,6 +10,7 @@
 #include "gfx_firmware_status.h"
 #include <CLI/CLI.hpp>
 #include "printer.h"
+#include "privilege.h"
 #include "proc_fdinfo.h"
 #include "table_builder.h"
 #include "amclib.h"
@@ -1631,7 +1632,7 @@ ze_result_t cmdDiscovery::mediaEngines(devInfo *d, std::string *outputLine)
 
 	// Sysman exposes no engine at all when the engine PMU cannot be opened (non-root):
 	// the count is unknown, not zero.
-	if (engineGroup->getEngineGroupCount() == 0 && !PRIVILEGECHECK()) {
+	if (engineGroup->getEngineGroupCount() == 0 && !hasAll(currentPrivileges(), Privilege::Admin)) {
 		*outputLine = NA_REQUIRES_ROOT;
 		return ZE_RESULT_SUCCESS;
 	}
@@ -1672,7 +1673,7 @@ ze_result_t cmdDiscovery::mediaEnhancementEngines(devInfo *d, std::string *outpu
 
 	// Sysman exposes no engine at all when the engine PMU cannot be opened (non-root):
 	// the count is unknown, not zero.
-	if (engineGroup->getEngineGroupCount() == 0 && !PRIVILEGECHECK()) {
+	if (engineGroup->getEngineGroupCount() == 0 && !hasAll(currentPrivileges(), Privilege::Admin)) {
 		*outputLine = NA_REQUIRES_ROOT;
 		return ZE_RESULT_SUCCESS;
 	}
