@@ -32,6 +32,7 @@ ial_cmn_sources = files(
   'frame_loop.cpp',
   'metrics_registry.cpp',
   'printer.cpp',
+  'requirements.cpp',
   'version_report.cpp',
   'metrics/eu_array.cpp',
   'metrics/fan.cpp',
