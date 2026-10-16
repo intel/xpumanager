@@ -1306,7 +1306,7 @@ CommandPlan cmdDump::queryPlan(std::span<const metrics::QueryMetric *const> fiel
 	if (fields.empty()) {
 		return {.driver = DriverMode::None};
 	}
-	CommandPlan plan{.driver = DriverMode::SysmanOnly};
+	CommandPlan plan;
 	if (metrics::hasInput(metrics::inputsOf(fields), metrics::MetricInput::EU)) {
 		plan.optional = EU_FIELD_FEATURES;
 	}

@@ -781,7 +781,7 @@ ze_result_t cmdHealth::frequency(UNUSED devInfo *d, nlohmann::ordered_json *json
  * @param[in] cmdArgs  argv tokens after the subcommand name.
  *
  * @retval {.driver = DriverMode::None}  @p cmdArgs is empty, fails to parse, or is rejected by argumentError().
- * @retval {.driver = DriverMode::Full}  Otherwise.
+ * @retval {}                           Otherwise.
  */
 CommandPlan cmdHealth::needs(std::span<char *const> cmdArgs) const
 {
