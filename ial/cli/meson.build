@@ -5,6 +5,7 @@
 cli_sources = files(
   '../../hal/core/debug.cpp',
   'parser/default_parser.cpp',
+  'parser/pre_args.cpp',
   'cli.cpp',
 )
 

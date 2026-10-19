@@ -4,6 +4,7 @@
  */
 
 #include "default_parser.h"
+#include "pre_args.h"
 #include "../version.h"
 #include "utility/logger/logger.h"
 #include "utility/logger/filestream_sink.h"
@@ -37,170 +38,6 @@
 // ---- Implementation helpers -----------------------------------------------
 
 namespace {
-
-// Pre-extracted top-level arguments (stripped before CLI11 parsing).
-struct PreArgs
-{
-	bool queryGpuFlag = false;
-	std::string queryGpu;
-	std::string deviceSpec;
-	std::string displayType;
-	// Which of --display / --metrics supplied displayType, so a rejection can name the flag the
-	// user actually typed. Points at a FlagSpec::longName literal, or empty if neither was given.
-	std::string_view displayFlag;
-	std::string loopStr;
-	std::string countStr;
-	std::string logFilePath;
-	bool loopInMs = false;
-	bool showAll = false; // --all: keep idle runtime contexts in the default view's process table
-};
-
-// Declarative flag specification for pre-extraction.
-struct FlagSpec
-{
-	std::string_view longName;	// "--flag"; equals form ("--flag=value") is derived at match time
-	std::string_view shortFlag; // "-f" short alias, or empty to disable
-	std::string *value;			// receives the extracted value (always non-null)
-	std::optional<std::reference_wrapper<bool>> matchedFlag; // set to true when matched; nullopt = unused
-	std::string_view defaultIfBare; // stored when flag has no trailing argument; empty = disallow bare
-	// Receives longName when this flag matches, so aliases writing one `value` can be told apart.
-	// Assigned on every match, so it always agrees with whichever flag wrote `value` last.
-	std::string_view *matchedName = nullptr;
-};
-
-// Try to extract one flag from argv[i], advancing i if the value is space-separated.
-bool tryExtractFlag(const FlagSpec &spec, std::string_view a, int &i, int argc, char **argv)
-{
-	// --flag=value inline form (equals sign immediately after the flag name)
-	if (a.size() > spec.longName.size() && a.starts_with(spec.longName) && a[spec.longName.size()] == '=') {
-		*spec.value = a.substr(spec.longName.size() + 1);
-		if (spec.matchedFlag) {
-			spec.matchedFlag->get() = true;
-		}
-		return true;
-	}
-	// -fVALUE or -f=VALUE short-flag inline form
-	if (!spec.shortFlag.empty() && a.starts_with(spec.shortFlag) && a.size() > spec.shortFlag.size()) {
-		auto val = a.substr(spec.shortFlag.size());
-		if (val.starts_with('=')) {
-			val.remove_prefix(1);
-		}
-		*spec.value = std::string{val};
-		if (spec.matchedFlag) {
-			spec.matchedFlag->get() = true;
-		}
-		return true;
-	}
-	// --flag value or -f value (space-separated next token), or bare --flag
-	if (a == spec.longName || (!spec.shortFlag.empty() && a == spec.shortFlag)) {
-		if (i + 1 < argc && (spec.defaultIfBare.empty() || argv[i + 1][0] != '-')) {
-			*spec.value = argv[++i];
-		} else if (!spec.defaultIfBare.empty()) {
-			*spec.value = std::string{spec.defaultIfBare};
-		} else {
-			return false;
-		}
-		if (spec.matchedFlag) {
-			spec.matchedFlag->get() = true;
-		}
-		return true;
-	}
-	return false;
-}
-
-// Scan argv and extract flags that CLI11 can't handle cleanly, returning the
-// remaining arguments for CLI11 to parse.
-//
-// Pre-extraction is needed for:
-//   - --loop-ms: multi-char short flag that CLI11 rejects
-//   - --query-gpu: optional-value flag (bare --query-gpu + -d POWER is valid)
-//   - top-level flags that share names with subcommand flags (--id, --display, --all, etc.)
-//
-// Only long-form options are supported in v2.0 (short aliases removed except -f).
-std::pair<PreArgs, std::vector<std::string>> extractPreArgs(arg_struct *args)
-{
-	PreArgs pre;
-	const auto flagSpecs = std::to_array<FlagSpec>({
-		{.longName = "--id",
-		 .shortFlag = "",
-		 .value = &pre.deviceSpec,
-		 .matchedFlag = std::nullopt,
-		 .defaultIfBare = ""},
-		{.longName = "--device",
-		 .shortFlag = "",
-		 .value = &pre.deviceSpec,
-		 .matchedFlag = std::nullopt,
-		 .defaultIfBare = ""},
-		{.longName = "--display",
-		 .shortFlag = "",
-		 .value = &pre.displayType,
-		 .matchedFlag = std::nullopt,
-		 .defaultIfBare = "",
-		 .matchedName = &pre.displayFlag},
-		{.longName = "--metrics",
-		 .shortFlag = "",
-		 .value = &pre.displayType,
-		 .matchedFlag = std::nullopt,
-		 .defaultIfBare = "",
-		 .matchedName = &pre.displayFlag},
-		{.longName = "--loop-ms",
-		 .shortFlag = "",
-		 .value = &pre.loopStr,
-		 .matchedFlag = std::ref(pre.loopInMs),
-		 .defaultIfBare = ""},
-		{.longName = "--loop",
-		 .shortFlag = "",
-		 .value = &pre.loopStr,
-		 .matchedFlag = std::nullopt,
-		 .defaultIfBare = "1"},
-		{.longName = "--count",
-		 .shortFlag = "",
-		 .value = &pre.countStr,
-		 .matchedFlag = std::nullopt,
-		 .defaultIfBare = ""},
-		{.longName = "--file",
-		 .shortFlag = "-f",
-		 .value = &pre.logFilePath,
-		 .matchedFlag = std::nullopt,
-		 .defaultIfBare = ""},
-	});
-
-	std::vector<std::string> argvVec;
-	constexpr std::string_view queryGpuEqPrefix = "--query-gpu=";
-	for (int i = 1; i < args->argc; ++i) {
-		const std::string_view a{args->argv[i]};
-		if (a.starts_with(queryGpuEqPrefix)) {
-			pre.queryGpuFlag = true;
-			pre.queryGpu = std::string{a.substr(queryGpuEqPrefix.size())};
-			continue;
-		}
-		if (a == "--query-gpu") {
-			pre.queryGpuFlag = true;
-			if (i + 1 < args->argc && args->argv[i + 1][0] != '-') {
-				pre.queryGpu = args->argv[++i];
-			}
-			continue;
-		}
-		// After a subcommand name, --all belongs to that subcommand (ps --all).
-		if (a == "--all" && std::ranges::none_of(argvVec, [](const std::string &s) { return !s.starts_with('-'); })) {
-			pre.showAll = true;
-			continue;
-		}
-		if (std::ranges::any_of(flagSpecs, [&](const FlagSpec &spec) {
-				if (!tryExtractFlag(spec, a, i, args->argc, args->argv)) {
-					return false;
-				}
-				if (spec.matchedName != nullptr) {
-					*spec.matchedName = spec.longName;
-				}
-				return true;
-			})) {
-			continue;
-		}
-		argvVec.emplace_back(a);
-	}
-	return {pre, argvVec};
-}
 
 // Configure file logging from the given path. Noop if path is empty.
 void configureFileLogging(const std::string &logFilePath)
@@ -400,7 +237,7 @@ std::optional<int> DefaultParser::handleTopLevel(arg_struct *args, const std::ve
 			return value.empty() ? std::string{"1 required TEXT missing"} : std::string{};
 		});
 
-	auto [pre, argvVec] = extractPreArgs(args);
+	auto [pre, argvVec] = extractPreArgs({args->argv, static_cast<std::size_t>(args->argc)});
 	configureFileLogging(pre.logFilePath);
 
 	// CLI11 consumes this vector from the back, so hand it over reversed. In typed order,

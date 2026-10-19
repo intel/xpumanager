@@ -9,7 +9,7 @@ doctest_dep = dependency('doctest', required: true)
 # parser calls, so no Level Zero driver is initialized.
 default_parser_test = executable(
   'default_parser_test',
-  ['default_parser_test.cpp', '../parser/default_parser.cpp'],
+  ['default_parser_test.cpp', '../parser/default_parser.cpp', '../parser/pre_args.cpp'],
   include_directories: [
     global_inc,
     cli_inc,
@@ -25,3 +25,16 @@ default_parser_test = executable(
 )
 
 test('default_parser_test', default_parser_test)
+
+pre_args_test = executable(
+  'pre_args_test',
+  'pre_args_test.cpp',
+  '../parser/pre_args.cpp',
+  include_directories: [include_directories('../parser')],
+  dependencies: [doctest_dep],
+  link_args: is_linux ? ['-pie'] : [],
+  build_by_default: true,
+  install: false,
+)
+
+test('pre_args_test', pre_args_test)
