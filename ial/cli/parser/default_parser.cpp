@@ -405,9 +405,12 @@ std::optional<int> DefaultParser::handleTopLevel(arg_struct *args, const std::ve
 
 	// CLI11 consumes this vector from the back, so hand it over reversed. In typed order,
 	// "--format csv" reaches "csv" before "--format" and fails to parse (XPUM-1626).
-	std::ranges::reverse(argvVec);
+	// Parse a reversed copy so argvVec still holds the subcommand tokens, in typed
+	// order, if CLI11 rejects them.
+	std::vector<std::string> reversed{argvVec.rbegin(), argvVec.rend()};
 	try {
-		topApp.parse(argvVec);
+		topApp.parse(reversed);
+		argvVec.assign(reversed.rbegin(), reversed.rend());
 	} catch (const CLI::CallForHelp &) {
 		if (pre.queryGpuFlag) {
 			cmdDump::printQueryHelp();
@@ -416,8 +419,8 @@ std::optional<int> DefaultParser::handleTopLevel(arg_struct *args, const std::ve
 		}
 		return 0;
 	} catch (const CLI::ParseError &e) {
-		// If argvVec is not empty, it contains unparsed tokens for a subcommand.
-		if (!argvVec.empty()) {
+		// A subcommand name after the top-level options: hand it and its arguments over.
+		if (!argvVec.empty() && !argvVec.front().starts_with('-')) {
 			// Rebuild args->argv/argc so subcommand dispatch sees the stripped tokens.
 			// Storage is kept alive in ownedArgv_ (a member of DefaultParser) which
 			// outlives the entire runCli() call, so args->argv remains valid until

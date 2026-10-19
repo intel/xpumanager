@@ -115,9 +115,10 @@ public:
 /** @brief What one DefaultParser::handleTopLevel() call returned and wrote. */
 struct TopLevelResult
 {
-	std::optional<int> rc; /**< Return value of handleTopLevel() */
-	std::string output;	   /**< What it wrote to stdout (PRINT) */
-	std::string errors;	   /**< What it wrote to stderr (ERR) */
+	std::optional<int> rc;		   /**< Return value of handleTopLevel() */
+	std::string output;			   /**< What it wrote to stdout (PRINT) */
+	std::string errors;			   /**< What it wrote to stderr (ERR) */
+	std::vector<std::string> argv; /**< The command line left for subcommand dispatch, program name first */
 };
 
 /**
@@ -143,6 +144,7 @@ struct TopLevelResult
 	result.rc = parser.handleTopLevel(&args, cmdList);
 	result.output = capture.stdoutText();
 	result.errors = capture.stderrText();
+	result.argv.assign(args.argv, args.argv + args.argc);
 	return result;
 }
 
@@ -276,5 +278,23 @@ TEST_CASE("\"--\" ends the options")
 		const auto run = runTopLevel({"xpu-smi", "--", "-v"});
 		CHECK(run.rc == 1);
 		CHECK(firstLine(run.output) == "The following argument was not expected: '-v'.");
+	}
+}
+
+TEST_CASE("A subcommand after a top-level option keeps its arguments")
+{
+	SUBCASE("-f before ps")
+	{
+		const auto run = runTopLevel({"xpu-smi", "-f", "out.txt", "ps", "--json"});
+		CHECK_FALSE(run.rc.has_value());
+		CHECK(run.argv == std::vector<std::string>{"xpu-smi", "ps", "--json"});
+		CHECK(run.output.empty());
+	}
+	SUBCASE("a subcommand's --format is not taken as the top-level one")
+	{
+		const auto run = runTopLevel({"xpu-smi", "-f", "out.txt", "dump", "--format", "csv"});
+		CHECK_FALSE(run.rc.has_value());
+		CHECK(run.argv == std::vector<std::string>{"xpu-smi", "dump", "--format", "csv"});
+		CHECK(run.output.empty());
 	}
 }
