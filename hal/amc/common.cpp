@@ -5,11 +5,14 @@
  */
 
 #include "common.h"
+#include <atomic>
+#include <algorithm>
 #include <array>
 #include <fwupd.h>
 #include <debug.h>
 #include <sstream>
 #include <iomanip>
+#include <random>
 
 /**
  * @brief Common progress callback function for firmware update operations
@@ -146,4 +149,140 @@ unsigned int bytesToInt(uint8_t byte1, uint8_t byte2, uint8_t byte3, uint8_t byt
 	result |= byte3 << 8;
 	result |= byte4;
 	return result;
+}
+
+/**
+ * @brief Gives the full budget again once the current AMC_COLLISION_WINDOW has passed
+ */
+void AmcCollisionBudget::refillIfDue() noexcept
+{
+	const std::lock_guard<std::mutex> lock(mutex);
+	const auto now = std::chrono::steady_clock::now();
+	if (now - windowStart >= AMC_COLLISION_WINDOW) {
+		windowStart = now;
+		remaining = AMC_COLLISION_BUDGET;
+	}
+}
+
+/**
+ * @brief Charges time spent on a collided attempt and takes a pause out of what is left
+ *
+ * @param[in] spent  Time the collided attempt took
+ * @param[in] wanted Pause the caller would like before retrying
+ *
+ * @retval The pause to take, shortened to what the budget has left; zero when less than
+ *         AMC_RETRY_DELAY_MIN is left, and then nothing is taken for it
+ */
+std::chrono::milliseconds AmcCollisionBudget::take(std::chrono::milliseconds spent,
+												   std::chrono::milliseconds wanted) noexcept
+{
+	const std::lock_guard<std::mutex> lock(mutex);
+	remaining -= spent;
+	const auto pause = std::min(wanted, remaining);
+	// Callers do not sleep for less, so such a pause must not use up the budget.
+	if (pause < AMC_RETRY_DELAY_MIN) {
+		return std::chrono::milliseconds{0};
+	}
+	remaining -= pause;
+	return pause;
+}
+
+/**
+ * @brief Reports what the budget has left
+ *
+ * @retval The time left; zero or less when it is spent
+ */
+std::chrono::milliseconds AmcCollisionBudget::left() noexcept
+{
+	const std::lock_guard<std::mutex> lock(mutex);
+	return remaining;
+}
+
+/**
+ * @brief Gives the full budget again and starts a new window; for tests
+ */
+void AmcCollisionBudget::reset() noexcept
+{
+	const std::lock_guard<std::mutex> lock(mutex);
+	remaining = AMC_COLLISION_BUDGET;
+	windowStart = std::chrono::steady_clock::now();
+}
+
+/**
+ * @brief Returns the process-wide AMC collision budget
+ *
+ * @retval The budget
+ */
+AmcCollisionBudget &amcCollisionBudget() noexcept
+{
+	// Only AMC requests use it, and none run during exit-time teardown.
+	static AmcCollisionBudget budget;
+	return budget;
+}
+
+namespace {
+
+/**
+ * @brief Returns this thread's random generator for AMC retry pauses and instance IDs
+ *
+ * @retval The generator, seeded once per thread
+ */
+std::mt19937 &amcRandomGenerator()
+{
+	thread_local std::mt19937 generator{std::random_device{}()};
+	return generator;
+}
+
+} // namespace
+
+/**
+ * @brief Picks the pause before sending a collided AMC request again
+ *
+ * @param[in] attempt 1-based number of the attempt that just failed
+ *
+ * @retval A random duration between AMC_RETRY_DELAY_MIN and AMC_RETRY_DELAY_MAX * 2^(attempt - 1),
+ *         and at most AMC_RETRY_DELAY_CAP
+ */
+std::chrono::milliseconds amcRetryDelay(int attempt)
+{
+	std::mt19937 &generator = amcRandomGenerator();
+	const auto upper =
+		std::min(AMC_RETRY_DELAY_MAX * (1 << std::clamp(attempt - 1, 0, AMC_TRANSIENT_ATTEMPTS)), AMC_RETRY_DELAY_CAP);
+	std::uniform_int_distribution<std::chrono::milliseconds::rep> pause{AMC_RETRY_DELAY_MIN.count(), upper.count()};
+	return std::chrono::milliseconds{pause(generator)};
+}
+
+/**
+ * @brief Picks a random first MCTP/PLDM instance ID for a card
+ *
+ * @retval A random instance ID between 1 and 31
+ */
+uint8_t amcRandomInstanceId()
+{
+	constexpr int lastInstanceId = 31;
+	std::uniform_int_distribution<int> id{1, lastInstanceId};
+	return static_cast<uint8_t>(id(amcRandomGenerator()));
+}
+
+namespace {
+
+std::atomic<void (*)() noexcept> progressHook{nullptr};
+
+} // namespace
+
+/**
+ * @brief Sets what an AMC request that got its response calls, to show the hang watchdog progress
+ *
+ * @param[in] hook The function, or nullptr for none
+ */
+void amcSetProgressHook(void (*hook)() noexcept) noexcept { progressHook.store(hook); }
+
+/**
+ * @brief Calls the hook set by amcSetProgressHook(), if any
+ */
+void amcNoteProgress() noexcept
+{
+	if (const auto hook = progressHook.load()) {
+		hook();
+	}
 }

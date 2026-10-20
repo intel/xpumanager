@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <span>
+#include <thread>
 #include <utility>
 
 /**
@@ -328,8 +329,34 @@ uint8_t mctp::mctpReceiveMessage(std::vector<uint8_t> &msg, mctpMsgInfo &info, s
 	}
 }
 
+namespace {
+
 /**
- * @brief Send a request to the AMC and wait for its response, sending it again on a timeout or a lost response
+ * @brief Whether a response answers another request than @p request: another message type or Instance ID
+ *
+ * The Instance ID is the low 5 bits of byte 1 of an MCTP control message (DSP0236) and of a PLDM message
+ * (DSP0240) alike. A response with this request's type and Instance ID that is still not its response
+ * (e.g. one cut short) is not counted: it is this request's, damaged.
+ *
+ * @param request The request, starting with the message type byte
+ * @param msg A response that did not pass the request's own check
+ *
+ * @return bool True when @p msg answers a different request
+ */
+bool answersAnotherRequest(const std::vector<uint8_t> &request, const std::vector<uint8_t> &msg)
+{
+	constexpr uint8_t msgTypeMask = 0x7F;
+	constexpr uint8_t instanceIdMask = 0x1F;
+	if (msg.empty() || request.size() < 2 || (msg[0] & msgTypeMask) != (request[0] & msgTypeMask)) {
+		return !msg.empty();
+	}
+	return msg.size() >= 2 && (msg[1] & instanceIdMask) != (request[1] & instanceIdMask);
+}
+
+} // namespace
+
+/**
+ * @brief Send a request to the AMC and wait for its response, sending it again on a timeout or a collision
  *
  * The one request/response loop of the AMC transport, for MCTP control and PLDM alike. The request goes
  * out with mctpRequestInfo(): TO set and the fixed message tag, which is enough because a card only ever
@@ -339,26 +366,33 @@ uint8_t mctp::mctpReceiveMessage(std::vector<uint8_t> &msg, mctpMsgInfo &info, s
  *   an earlier request, is skipped.
  * - a message with TO set is a request from the AMC. onRequest() may answer it; it is skipped otherwise.
  *
- * The request is sent again, unchanged (so with the same Instance ID):
- * - when no response began within timing.waitPerTry, timing.retries times (DSP0237 MN1, DSP0240 PN1);
- * - at once when a response began but was lost on the way (MCTP_DROPPED: a packet failed its PEC or was cut
- *   off), timing.lostResponseRetries times. The AMC loses the rest of a packet a read cuts off, and waiting
- *   out a whole MT2/PT2 for each would only delay the retry that recovers it.
- * Every try goes out within timing.window of the first (DSP0237 MT4, DSP0240 PT3), so the responder can
- * still tell it is a retry.
+ * A request without a response within timing.waitPerTry is sent again, unchanged (so with the same
+ * Instance ID), timing.retries times (DSP0237 MN1, DSP0240 PN1).
+ *
+ * A response that answers another request means another process reached the AMC without sharing this
+ * process's bus lock (e.g. a container given its own copy of the device node): the AMC answers the last
+ * request it saw, so this request's response will not come. After AMC_FOREIGN_REPLY_WAIT for it, the
+ * request is sent again, unchanged, after a random pause (see amcRetryDelay()), within
+ * AMC_EXCHANGE_RETRY_BUDGET of pauses and the process's AMC collision budget. Such a resend is not one of
+ * the timing.retries. While the process has seen collisions in the current budget window, a try waits
+ * only AMC_CONTENDED_WAIT, and one without a response is handled the same way: the other process most
+ * likely read it. A resend still comes at least AMC_RESEND_GAP_MIN after the send before it.
  *
  * @param request Message body, starting with the message type byte
- * @param timing Wait per try, retries after a timeout and after a lost response, and the window for them all
+ * @param timing Wait per try and number of retries
  * @param isResponse Whether a response candidate answers this request
  * @param response Output: the response message body
  * @param responseInfo Output: the response's transport header fields
  * @param onRequest Optional; offered every request from the AMC that arrives while waiting
  *
- * @return uint8_t
- * @retval MCTP_SUCCESS response and responseInfo hold the response
- * @retval MCTP_TIMEOUT no try was answered, or the window ran out
- * @retval MCTP_DROPPED the last response was lost on the way and no further try was allowed
- * @retval MCTP_FAILURE the request could not be sent, or a read from the AMC failed
+ * A response that began to arrive but was lost (a damaged or cut-off packet, see mctpReceiveMessage()) is
+ * asked for again at once, timing.lostResponseRetries times. No resend goes out after timing.window from
+ * the first try, as the Instance ID may have expired.
+ *
+ * @return uint8_t MCTP_SUCCESS with response filled in, MCTP_DROPPED when the response was lost every time,
+ *                 MCTP_TIMEOUT when no try was answered or another
+ *                 process kept using the AMC, MCTP_FAILURE when no lease holds the card's bus, the request
+ *                 could not be sent or a read from the AMC failed
  */
 uint8_t mctp::mctpTransact(const std::vector<uint8_t> &request, const MctpRetryTiming &timing,
 						   const MctpMessageFilter &isResponse, std::vector<uint8_t> &response,
@@ -369,14 +403,25 @@ uint8_t mctp::mctpTransact(const std::vector<uint8_t> &request, const MctpRetryT
 	const auto expiry = std::chrono::steady_clock::now() + timing.window;
 	int timeouts = 0;
 	int losses = 0;
+	int collisions = 0;
+	std::chrono::milliseconds paused{0};
 
 	while (true) {
+		if (!mLeaseLimits.held()) {
+			DBG("MCTP: no lease holds the card's bus; not sending message type 0x{:02x}\n", request[0]);
+			return MCTP_FAILURE;
+		}
 		if (mctpSendMessage(reqInfo, request) != MCTP_SUCCESS) {
 			return MCTP_FAILURE;
 		}
 
+		const auto started = std::chrono::steady_clock::now();
+		// While another process uses the AMC, every read can take its response (the AMC holds one), so a
+		// try reads once: a response that has not come by then was most likely read by the other process.
+		const bool contended = amcCollisionBudget().left() < AMC_COLLISION_BUDGET && timing.retries > 0;
+		auto deadline = started + (contended ? std::min(timing.waitPerTry, AMC_CONTENDED_WAIT) : timing.waitPerTry);
+		bool foreign = false;
 		bool lost = false;
-		const auto deadline = std::chrono::steady_clock::now() + timing.waitPerTry;
 		while (true) {
 			const auto remaining =
 				std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
@@ -408,32 +453,76 @@ uint8_t mctp::mctpTransact(const std::vector<uint8_t> &request, const MctpRetryT
 			if (info.msgTag != reqInfo.msgTag || !isResponse(msg, info)) {
 				DBG("MCTP: Ignoring a message (type 0x{:02x}, tag {}) that does not answer the request\n", msg[0],
 					info.msgTag);
+				// A stale response is followed by this request's at once; another process's means it will not come.
+				if (!foreign && answersAnotherRequest(request, msg)) {
+					foreign = true;
+					deadline = std::min(deadline, std::chrono::steady_clock::now() + AMC_FOREIGN_REPLY_WAIT);
+				}
 				continue;
 			}
 
 			response = std::move(msg);
 			responseInfo = info;
+			amcNoteProgress();
 			return MCTP_SUCCESS;
 		}
 
-		if (lost && ++losses > timing.lostResponseRetries) {
-			DBG("MCTP: the response to message type 0x{:02x} was lost {} times\n", request[0], losses);
-			return MCTP_DROPPED;
+		// Every resend keeps the Instance ID, so none goes out once it may have expired (DSP0240 PT3, DSP0236 MT4)
+		const bool expired = std::chrono::steady_clock::now() >= expiry;
+		// The AMC did answer this request, but a packet of the response was damaged or cut off
+		if (lost) {
+			if (++losses > timing.lostResponseRetries) {
+				DBG("MCTP: the response to message type 0x{:02x} was lost {} times\n", request[0], losses);
+				return MCTP_DROPPED;
+			}
+			if (expired) {
+				DBG("MCTP: no response to message type 0x{:02x} within {} ms of the first try\n", request[0],
+					timing.window.count());
+				return MCTP_TIMEOUT;
+			}
+			DBG("MCTP: the response to message type 0x{:02x} was lost, asking again ({}/{})\n", request[0], losses,
+				timing.lostResponseRetries);
+			continue;
 		}
-		if (!lost && ++timeouts > timing.retries) {
+
+		// A request that must not be sent twice (timing.retries is 0, e.g. a GPU reset) is not resent here either.
+		if ((foreign || contended) && timing.retries > 0 && !expired) {
+			mLeaseLimits.noteCollision();
+			++collisions;
+			const auto spent =
+				std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started);
+			// Late in the request's budget the pause is cut to what is left, so the resend still happens; a
+			// pause shorter than AMC_RETRY_DELAY_MIN would only collide again.
+			// At least AMC_RESEND_GAP_MIN after the last send, as DSP0240 asks of a retry
+			const auto wanted = collisions < AMC_TRANSIENT_ATTEMPTS
+									? std::min(std::max(amcRetryDelay(collisions), AMC_RESEND_GAP_MIN - spent),
+											   AMC_EXCHANGE_RETRY_BUDGET - paused)
+									: std::chrono::milliseconds{0};
+			const auto pause = amcCollisionBudget().take(spent, wanted);
+			if (pause < AMC_RETRY_DELAY_MIN) {
+				// Not an error of this process: the caller reports the AMC data as unavailable.
+				DBG("MCTP: another process kept using the AMC; giving up on message type 0x{:02x} after {} "
+					"collisions\n",
+					request[0], collisions);
+				return MCTP_TIMEOUT;
+			}
+			paused += pause;
+			DBG("MCTP: the response to message type 0x{:02x} {} (collision {}), sending it again in {} ms\n",
+				request[0], foreign ? "answered another request" : "did not come while another process uses the AMC",
+				collisions, pause.count());
+			std::this_thread::sleep_for(pause);
+			continue;
+		}
+
+		if (++timeouts > timing.retries) {
 			return MCTP_TIMEOUT;
 		}
-		if (std::chrono::steady_clock::now() >= expiry) {
+		if (expired) {
 			DBG("MCTP: no response to message type 0x{:02x} within {} ms of the first try\n", request[0],
 				timing.window.count());
 			return MCTP_TIMEOUT;
 		}
-		if (lost) {
-			DBG("MCTP: the response to message type 0x{:02x} was lost, asking again ({}/{})\n", request[0], losses,
-				timing.lostResponseRetries);
-		} else {
-			DBG("MCTP: no response to message type 0x{:02x} within {} ms, retrying ({}/{})\n", request[0],
-				timing.waitPerTry.count(), timeouts, timing.retries);
-		}
+		DBG("MCTP: no response to message type 0x{:02x} within {} ms, retrying ({}/{})\n", request[0],
+			timing.waitPerTry.count(), timeouts, timing.retries);
 	}
 }

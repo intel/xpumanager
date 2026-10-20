@@ -7,6 +7,8 @@
 #include "amc_update_interrupt.h"
 #include "pldm.h"
 
+#include <algorithm>
+
 /**
  * @brief Initialize pldm (Platform Level Data Model) subsystem
  *
@@ -108,6 +110,10 @@ int pldm::initialize()
 		ERR("Failed to initialize I2C interface\n");
 		return PLDM_ERROR;
 	}
+
+	// A retry or a re-probe must not see what an earlier, failed discovery left behind.
+	mPldmRespInfo = {};
+	std::ranges::fill(versionInfo, pldmVersionInfo{});
 
 	if (mctp::initialize() != MCTP_SUCCESS) {
 		ERR("Failed to initialization mctp init sequence\n");

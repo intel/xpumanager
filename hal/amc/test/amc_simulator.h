@@ -59,6 +59,10 @@ public:
 	// Stage a stale reply with the wrong Instance ID before the real one, for the next such request
 	void staleReplyFirst(uint8_t msgType, uint8_t cmd) { mStale[key(msgType, cmd)] = true; }
 
+	// Answer the next count requests with this message type and command only with the response to another
+	// request (another Instance ID), as when another process's request reached the AMC after this one
+	void collideNext(uint8_t msgType, uint8_t cmd, int count) { mCollide[key(msgType, cmd)] = count; }
+
 	// Before the reply to the next such request, send a request of the AMC's own (TO set), as an AMC
 	// raising a PLDM event would
 	void amcRequestFirst(uint8_t msgType, uint8_t cmd) { mAmcRequest[key(msgType, cmd)] = true; }
@@ -158,6 +162,7 @@ private:
 	std::vector<std::string> mProblems;
 	std::map<uint16_t, int> mDrop;
 	std::map<uint16_t, bool> mStale;
+	std::map<uint16_t, int> mCollide;
 	std::map<uint16_t, bool> mAmcRequest;
 	std::map<uint16_t, int> mTruncate;
 	std::map<uint16_t, int> mDamage;
@@ -286,6 +291,14 @@ private:
 		if (drop > 0) {
 			drop--;
 			return; // the reply is lost
+		}
+		int &collide = mCollide[key(r.msgType, r.cmd)];
+		if (collide > 0) {
+			collide--;
+			Request other = r;
+			other.hdr = static_cast<uint8_t>((r.hdr & 0xE0) | ((r.hdr + 7) & 0x1F));
+			stage(reply(other), r.tag);
+			return;
 		}
 		if (mStale[key(r.msgType, r.cmd)]) {
 			mStale[key(r.msgType, r.cmd)] = false;

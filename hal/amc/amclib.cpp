@@ -13,10 +13,13 @@
 
 namespace {
 
-// Covers the longest AMC operation of a discovery, first-use MCTP/PLDM init plus the FRU read
-// (about 2.4 s on CRI); a firmware update holds the bus far longer and is not waited out.
-constexpr auto AMC_BUS_WAIT = std::chrono::seconds{5};
 constexpr auto AMC_BUS_POLL = std::chrono::milliseconds{50};
+// How long a card whose initialization failed is skipped before it is initialized again.
+constexpr auto AMC_REPROBE_INTERVAL = std::chrono::seconds{30};
+// Another process using the AMC without sharing the bus lock can make initialization fail; it is
+// then retried twice before the card is given up on. The bus is released between attempts, and the
+// pauses come out of the collision budget.
+constexpr int AMC_INIT_ATTEMPTS = 3;
 
 } // namespace
 
@@ -151,6 +154,13 @@ int amclib::amcInitialize()
 }
 
 /**
+ * @brief Sets what each AMC request that got its response calls, so a long but healthy read shows progress
+ *
+ * @param[in] hook The function, or nullptr for none
+ */
+void amclib::setProgressHook(void (*hook)() noexcept) noexcept { amcSetProgressHook(hook); }
+
+/**
  * @brief Take a card for one AMC operation, initializing it on first use
  *
  * Locks the card's in-process mutex, then its I2C bus, and runs the MCTP/PLDM init
@@ -159,8 +169,9 @@ int amclib::amcInitialize()
  *
  * When another process holds the bus, waits up to AMC_BUS_WAIT for it. If that wait
  * times out, the card stays uninitialized so a later call can retry, but later calls
- * do not wait again until the bus has been acquired. Any other init failure is remembered, so a broken card is not
- * re-probed on every call.
+ * do not wait again until the bus has been acquired. Init is tried AMC_INIT_ATTEMPTS times;
+ * a card that still fails is remembered for AMC_REPROBE_INTERVAL, so a broken card is not re-probed on every call but a
+ * long-running process still recovers a card that failed for a transient reason.
  *
  * @param cardNum Zero-based index of the AMC card
  *
@@ -181,19 +192,38 @@ amclib::CardLease amclib::acquireCard(uint32_t cardNum)
 
 	std::unique_lock<std::mutex> lock(cardMutex[cardNum]);
 	if (cardState[cardNum].load(std::memory_order_relaxed) == CARD_FAILED) {
-		DBG("AMC card {} failed to initialize earlier\n", cardNum);
-		return {};
+		// Within AMC_REPROBE_INTERVAL of the failure the card is skipped, so each call does not pay
+		// for another initialization that just failed; after that it is tried again, as an AMC that
+		// was busy or reset may answer now. A failed card always keeps its pldm object, which records
+		// when it failed.
+		const bool failedRecently =
+			std::chrono::steady_clock::now() - pldmobj[cardNum]->mInitFailedAt < AMC_REPROBE_INTERVAL;
+		if (failedRecently) {
+			DBG("AMC of GPU {} failed to initialize less than {} s ago; not trying again yet\n", cardLabel(cardNum),
+				AMC_REPROBE_INTERVAL.count());
+			return {};
+		}
+		DBG("AMC of GPU {}: initializing again after an earlier failure\n", cardLabel(cardNum));
+		cardState[cardNum].store(CARD_UNINIT, std::memory_order_relaxed);
+		if (!pldmobj[cardNum]->isI2cOpen()) {
+			// The device could not even be opened; open it again with a new object.
+			const std::unique_ptr<pldm> unopened{std::exchange(pldmobj[cardNum], nullptr)};
+		}
 	}
 
 	if (pldmobj[cardNum] == nullptr) {
 		DBG("############ CARD : {:02} ############\n", cardNum);
 		auto card = std::make_unique<pldm>(amcDeviceList->at(cardNum).amcDevicePath, cardLabel(cardNum));
-		if (!card->isI2cOpen()) {
+		const bool opened = card->isI2cOpen();
+		if (!opened) {
+			card->mInitFailedAt = std::chrono::steady_clock::now();
+		}
+		pldmobj[cardNum] = card.release();
+		if (!opened) {
 			ERR("Failed to open the I2C device for the AMC of GPU {}\n", cardLabel(cardNum));
 			cardState[cardNum].store(CARD_FAILED, std::memory_order_relaxed);
 			return {};
 		}
-		pldmobj[cardNum] = card.release();
 	}
 	pldm *card = pldmobj[cardNum];
 
@@ -201,12 +231,43 @@ amclib::CardLease amclib::acquireCard(uint32_t cardNum)
 		return {};
 	}
 	CardLease lease{lock.release(), card};
+	card->mLeaseLimits.start();
+	amcCollisionBudget().refillIfDue();
 
 	if (cardState[cardNum].load(std::memory_order_relaxed) == CARD_UNINIT) {
-		if (card->initialize() != PLDM_SUCCESS) {
-			ERR("Failed to initialize the AMC of GPU {}\n", cardLabel(cardNum));
-			cardState[cardNum].store(CARD_FAILED, std::memory_order_relaxed);
-			return {};
+		for (int attempt = 1;; ++attempt) {
+			card->mLeaseLimits.clearCollisions();
+			if (card->initialize() == PLDM_SUCCESS) {
+				break;
+			}
+			// Only another process using the AMC is worth another init: any other failure (the
+			// device, or the AMC rejecting a command) would just repeat.
+			if (attempt >= AMC_INIT_ATTEMPTS || !card->mLeaseLimits.collided()) {
+				ERR("Failed to initialize the AMC of GPU {}\n", cardLabel(cardNum));
+				card->mInitFailedAt = std::chrono::steady_clock::now();
+				cardState[cardNum].store(CARD_FAILED, std::memory_order_relaxed);
+				return {};
+			}
+			// Starts higher than a request's pause, to shift this process's next init sequence
+			// (about 1.6 s) against the other's; at most AMC_RETRY_DELAY_CAP.
+			const auto pause = amcCollisionBudget().take(std::chrono::milliseconds{0}, amcRetryDelay(attempt + 2));
+			if (pause < AMC_RETRY_DELAY_MIN) {
+				// Other processes kept using the AMCs until this process's collision budget was spent.
+				// That says nothing about the card, so it is not remembered as a failure.
+				DBG("AMC of GPU {}: initialization attempt {} failed; no collision time left to retry\n",
+					cardLabel(cardNum), attempt);
+				return {};
+			}
+			DBG("AMC of GPU {}: initialization attempt {} of {} failed, retrying in {} ms\n", cardLabel(cardNum),
+				attempt, AMC_INIT_ATTEMPTS, pause.count());
+			// A failed init starts again from the beginning, so nothing is left half done: the bus is
+			// released for the pause, and a process sharing the lock can use the card meanwhile.
+			lease.releaseBus();
+			std::this_thread::sleep_for(pause);
+			if (!lockBus(cardNum, card)) {
+				return {};
+			}
+			lease.busRelocked();
 		}
 		cardState[cardNum].store(CARD_READY, std::memory_order_release);
 		DBG("#####################################\n");

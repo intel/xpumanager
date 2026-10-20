@@ -37,6 +37,7 @@ xpu_smi_exe = executable(
     include_directories('../cmn'),
     include_directories('../../hal/core'),
     include_directories('../../hal/fwupd'),
+    include_directories('../../hal/amc'),
   ],
   dependencies: cli_deps + windows_deps,
   link_args: is_linux ? ['-pie'] : [],

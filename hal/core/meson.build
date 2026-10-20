@@ -203,6 +203,18 @@ if get_option('with_tests')
   test('enginegroup_tests', enginegroup_test)
   message('Engine group unit tests enabled')
 
+  amc_lease_test = executable(
+    'amc_lease_test',
+    files('../amc/test/amc_lease_test.cpp'),
+    include_directories: [global_inc, hal_core_inc, oal_inc_dirs, include_directories('../amc')],
+    link_with: libxpum_static,
+    dependencies: [doctest_dep, levelzero_dep, igsc_dep, nlohmann_json_dep],
+    link_args: is_linux ? ['-pie'] : [],
+    build_by_default: true,
+    install: false,
+  )
+  test('amc_lease_tests', amc_lease_test, timeout: 60)
+
   if is_linux
     gscupd_test = executable(
       'gscupd_test',

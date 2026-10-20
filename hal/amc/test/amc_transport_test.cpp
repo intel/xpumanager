@@ -11,6 +11,7 @@
 #include <chrono>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <vector>
 
 // debug.h (through pldm.h) defines INFO for logging, and doctest defines its own INFO(expr); the tests
@@ -34,7 +35,12 @@ struct Card
 	pldm card;
 
 private:
-	explicit Card(std::unique_ptr<AmcSimulator> sim) : amc(sim.get()), card(std::move(sim), "0000:03:00.0") {}
+	explicit Card(std::unique_ptr<AmcSimulator> sim) : amc(sim.get()), card(std::move(sim), "0000:03:00.0")
+	{
+		// amclib's card lease starts this when it locks the bus; requests are refused without it
+		card.mLeaseLimits.start();
+		amcCollisionBudget().reset();
+	}
 };
 
 /**
@@ -363,16 +369,94 @@ TEST_CASE("A request that got no response does not hand its Instance ID to the n
 	CHECK((c.amc->requests()[1 + PLDM_PN1_RETRIES].hdr & 0x1F) != lostId);
 }
 
-TEST_CASE("PLDM Instance IDs cover 0 to 31 and wrap around")
+TEST_CASE("PLDM Instance IDs cover 0 to 31 and wrap around, from a random first one")
 {
 	Card c;
 	for (int i = 0; i < 40; i++) {
 		REQUIRE(c.card.oemVrsyncCmd(PLDM_OEM_VR_SYNC_PAUSE) == PLDM_SUCCESS);
 	}
 	REQUIRE(c.amc->requests().size() == 40);
+	const size_t first = c.amc->requests()[0].hdr & 0x1F;
 	for (size_t i = 0; i < 40; i++) {
-		CHECK((c.amc->requests()[i].hdr & 0x1F) == i % 32);
+		CHECK((c.amc->requests()[i].hdr & 0x1F) == (first + i) % 32);
 	}
+}
+
+TEST_CASE("Two cards do not number their requests the same")
+{
+	// Each pool starts at a random Instance ID; with 32 values, 8 cards starting alike is a 1 in 32^7 chance
+	std::vector<std::unique_ptr<Card>> cards;
+	for (int i = 0; i < 8; i++) {
+		cards.push_back(std::make_unique<Card>());
+		REQUIRE(cards.back()->card.oemVrsyncCmd(PLDM_OEM_VR_SYNC_PAUSE) == PLDM_SUCCESS);
+	}
+	bool differ = false;
+	for (const auto &c : cards) {
+		differ = differ || (c->amc->requests()[0].hdr & 0x1F) != (cards[0]->amc->requests()[0].hdr & 0x1F);
+	}
+	CHECK(differ);
+}
+
+TEST_CASE("A response to another process's request makes the request go again after a short random pause")
+{
+	Card c;
+	c.amc->collideNext(MCTP_CONTROL, MCTP_GET_VERSION, 1);
+	c.amc->collideNext(PLDM_OVER_MCTP, PLDM_GETTYPES, 1);
+	REQUIRE(c.card.initialize() == PLDM_SUCCESS);
+
+	REQUIRE(c.amc->count(MCTP_CONTROL, MCTP_GET_VERSION) == 2);
+	CHECK(c.amc->requests()[0].hdr == c.amc->requests()[1].hdr); // the same request, sent again
+	// The foreign-reply wait plus at most the first pause: well before MT2, the wait without a collision
+	CHECK(msBetweenFirstTwo(*c.amc, MCTP_CONTROL, MCTP_GET_VERSION) < MCTP_MT2_MS);
+	CHECK(c.amc->count(PLDM_OVER_MCTP, PLDM_GETTYPES) == 2);
+	CHECK(c.card.mLeaseLimits.collided());
+	CHECK(amcCollisionBudget().left() < AMC_COLLISION_BUDGET);
+}
+
+TEST_CASE("While another process uses the AMC, a request without a response goes again after a short wait")
+{
+	Card c;
+	// A collision earlier in this budget window
+	std::ignore = amcCollisionBudget().take(std::chrono::milliseconds{100}, std::chrono::milliseconds{0});
+	c.amc->dropNext(MCTP_CONTROL, MCTP_GET_VERSION, 1);
+	REQUIRE(c.card.initialize() == PLDM_SUCCESS);
+	REQUIRE(c.amc->count(MCTP_CONTROL, MCTP_GET_VERSION) == 2);
+	CHECK(msBetweenFirstTwo(*c.amc, MCTP_CONTROL, MCTP_GET_VERSION) < MCTP_MT2_MS);
+	CHECK(c.card.mLeaseLimits.collided());
+}
+
+TEST_CASE("Once the process's collision budget is spent, a collided request is not sent again")
+{
+	Card c;
+	std::ignore = amcCollisionBudget().take(AMC_COLLISION_BUDGET, std::chrono::milliseconds{0});
+	c.amc->collideNext(MCTP_CONTROL, MCTP_GET_VERSION, 1);
+	const auto start = Clock::now();
+	CHECK(c.card.initialize() == PLDM_ERROR);
+	const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count();
+	CHECK(c.amc->count(MCTP_CONTROL, MCTP_GET_VERSION) == 1);
+	CHECK(ms < MCTP_MT2_MS);
+}
+
+TEST_CASE("A request that keeps colliding stops within its pause budget")
+{
+	Card c;
+	c.amc->collideNext(MCTP_CONTROL, MCTP_GET_VERSION, 100);
+	const auto start = Clock::now();
+	CHECK(c.card.initialize() == PLDM_ERROR);
+	const auto elapsed = Clock::now() - start;
+	CHECK(c.amc->count(MCTP_CONTROL, MCTP_GET_VERSION) <= AMC_TRANSIENT_ATTEMPTS);
+	// The pauses, plus each try's wait while the AMC is contended
+	CHECK(elapsed < AMC_EXCHANGE_RETRY_BUDGET + AMC_TRANSIENT_ATTEMPTS * AMC_CONTENDED_WAIT + std::chrono::seconds{1});
+}
+
+TEST_CASE("No request is sent while no lease holds the card's bus")
+{
+	Card c;
+	c.card.mLeaseLimits.stop();
+	char serial[16] = {};
+	size_t len = sizeof(serial);
+	CHECK(c.card.getFruSerialNum(serial, len) == PLDM_ERROR);
+	CHECK(c.amc->requests().empty());
 }
 
 TEST_CASE("After closeAmcInterface() the bus is closed, a second close is harmless, and nothing more is sent")

@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cerrno>
+#include <cstring>
 #include <unistd.h>
 #include <debug.h>
 #include <fcntl.h>
@@ -242,6 +243,8 @@ bool I2CInterface::readAmc(void *readBuffer, size_t readSize)
 		return false;
 	}
 
+	// As on Windows: a short read must not leave the previous reply in place to be taken for this one.
+	memset(readBuffer, 0, readSize);
 	ssize_t bytesRead = read(amchandle, readBuffer, readSize);
 	DBG("Number of bytes read from AMC: {}\n", bytesRead);
 	if (bytesRead < 0) {

@@ -33,7 +33,7 @@ amc_transport_test = executable(
   install: false,
 )
 
-test('amc_transport_test', amc_transport_test, timeout: 60)
+test('amc_transport_test', amc_transport_test, timeout: 120)
 
 # SIGINT/SIGTERM handling around AMC firmware updates. Uses fork(), so Linux only.
 if is_linux

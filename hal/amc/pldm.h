@@ -160,8 +160,8 @@ private:
 	i2cdataPldmInfo *mI2cPldmRead, *mI2cPldmWrite;
 	std::mutex *progMutex;
 
-	InstanceIdPool mPldmIds; // PLDM requests, every PLDM Type (DSP0240)
-	std::string mGpuBdf;	 ///< BDF of the GPU this AMC belongs to, used to name it in log messages
+	InstanceIdPool mPldmIds{amcRandomInstanceId()}; // PLDM requests, every PLDM Type (DSP0240)
+	std::string mGpuBdf; ///< BDF of the GPU this AMC belongs to, used to name it in log messages
 
 	// pldm Firmware Update datastructures
 	struct fwuRequestUpdate mReqUpdate = {};
@@ -410,6 +410,8 @@ public:
 	}
 	// True when the last tryLockBus() failed because the AMC's I2C device is held by another process
 	bool isI2cBusy() { return mBus != nullptr && mBus->isBusy(); }
+	// When initialize() last failed; amclib tries the card again once enough time has passed
+	std::chrono::steady_clock::time_point mInitFailedAt{};
 	// Set while a wait for the bus has timed out and the bus has not been acquired since, so
 	// later calls fail fast instead of each waiting again
 	bool mBusWaitExpired = false;

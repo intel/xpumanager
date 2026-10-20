@@ -54,9 +54,7 @@ private:
 		CardLease(std::mutex *lockedMutex, pldm *leasedCard) noexcept : mutex(lockedMutex), card(leasedCard) {}
 		~CardLease()
 		{
-			if (card != nullptr) {
-				card->unlockBus();
-			}
+			releaseBus();
 			if (mutex != nullptr) {
 				mutex->unlock();
 			}
@@ -64,16 +62,40 @@ private:
 		CardLease(const CardLease &) = delete;
 		CardLease &operator=(const CardLease &) = delete;
 		CardLease(CardLease &&other) noexcept
-			: mutex(std::exchange(other.mutex, nullptr)), card(std::exchange(other.card, nullptr))
+			: mutex(std::exchange(other.mutex, nullptr)), card(std::exchange(other.card, nullptr)),
+			  busHeld(std::exchange(other.busHeld, false))
 		{}
 		CardLease &operator=(CardLease &&) = delete;
 
 		[[nodiscard]] explicit operator bool() const noexcept { return card != nullptr; }
 		[[nodiscard]] pldm *operator->() const noexcept { return card; }
 
+		/**
+		 * @brief Releases the card's bus; does nothing if already released
+		 */
+		void releaseBus() noexcept
+		{
+			if (card != nullptr && busHeld) {
+				card->unlockBus();
+				card->mLeaseLimits.stop();
+				busHeld = false;
+			}
+		}
+
+		/**
+		 * @brief Records that lockBus() locked the card's bus again
+		 */
+		void busRelocked() noexcept
+		{
+			busHeld = true;
+			card->mLeaseLimits.start();
+		}
+
 	private:
 		std::mutex *mutex = nullptr;
 		pldm *card = nullptr;
+		// The bus is released once only, whether by releaseBus() or when the lease ends.
+		bool busHeld = true;
 	};
 
 	pldm **pldmobj;
@@ -92,6 +114,16 @@ private:
 public:
 	amclib();
 	~amclib();
+
+	/**
+	 * @brief Sets what each AMC request that got its response calls, so a long but healthy read shows progress
+	 *
+	 * For the executable's hang watchdog, which the library cannot reach itself when it is a
+	 * separate module.
+	 *
+	 * @param[in] hook The function, or nullptr for none
+	 */
+	static void setProgressHook(void (*hook)() noexcept) noexcept;
 	int amcInitialize();
 	int amcEnumFirmwares();
 	int amcFirmwareFlash(uint32_t cardNum, const char *pkgFilePath, uint16_t compIdFilter = 0,

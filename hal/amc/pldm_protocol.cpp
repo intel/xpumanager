@@ -85,7 +85,7 @@ bool pldm::isResponseTo(uint8_t cmdType, uint8_t cmd, uint8_t id) const
 		hdr.instanceID == id) {
 		return true;
 	}
-	ERR("PLDM : Response does not match request type 0x{:02x} cmd 0x{:02x} instance {} (got message type 0x{:02x} "
+	DBG("PLDM : Response does not match request type 0x{:02x} cmd 0x{:02x} instance {} (got message type 0x{:02x} "
 		"type 0x{:02x} cmd 0x{:02x} instance {} request {})\n",
 		cmdType, cmd, id, msgType, static_cast<unsigned>(hdr.cmdType), hdr.cmdCode,
 		static_cast<unsigned>(hdr.instanceID), static_cast<unsigned>(hdr.request));

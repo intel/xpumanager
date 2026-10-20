@@ -107,7 +107,7 @@ class mctp
 private:
 	// mctp command construction member variables
 	i2cdata_mctpinfo *mI2cMctpRead, *mI2cMctpWrite;
-	InstanceIdPool mControlIds; // MCTP control requests (DSP0236)
+	InstanceIdPool mControlIds{amcRandomInstanceId()}; // MCTP control requests (DSP0236)
 	bool init;
 
 	// mctp Base API's
@@ -121,6 +121,11 @@ private:
 	// mctp response parsing API's
 	uint8_t controlResponse(uint8_t cmd, uint8_t id);
 	uint8_t getRespPayload(uint8_t cmd, uint8_t id);
+
+public:
+	// Started and stopped by amclib's card lease as it locks and releases this card's bus; every
+	// request to the AMC runs against them.
+	AmcLeaseLimits mLeaseLimits;
 
 protected:
 	uint8_t mDestEid;

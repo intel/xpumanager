@@ -5,6 +5,7 @@
  */
 
 #include "parser/default_parser.h"
+#include <amclib.h>
 #include <bounded_call.h>
 #include <cmd_amc.h>
 #include <cmd_listpciinfo.h>
@@ -249,6 +250,8 @@ int main(int argc, char *argv[])
 	setCommandLabel(argc > 1 ? std::string_view{argv[1]} : std::string_view{"default view"});
 	xpum::watchdog::Watchdog watchdog{xpum::watchdog::initialTimeout(timeoutOption), onWatchdogExpiry};
 	xpum::watchdog::applyDefaultTimeout(watchdog, timeoutOption, hostGpuCount);
+	// A large AMC FRU table is read in many parts; each one is progress, not a hang.
+	amclib::setProgressHook(&xpum::watchdog::keepalive);
 
 	const ArgvView args{argv, static_cast<std::size_t>(argc)};
 	arg_struct arg;
