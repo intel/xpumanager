@@ -121,22 +121,35 @@ struct EntryFormat
 		   std::string(value) + "\n";
 }
 
-[[nodiscard]] std::optional<std::string> parseEntry(BoardValue kind, std::string_view text, const BoardCacheKey &key)
+/** A value read from the cache, or why there is none. */
+struct EntryResult
+{
+	std::optional<std::string> value;
+	std::string_view whyNot; ///< Empty when @c value is set
+};
+
+[[nodiscard]] EntryResult parseEntry(BoardValue kind, std::string_view text, const BoardCacheKey &key)
 {
 	const std::array<std::string_view, 3> fields{"boot_id=", "device_ino=", entryFormat(kind).field};
 	std::array<std::string_view, 3> values{};
 	for (size_t i = 0; i < fields.size(); ++i) {
 		const size_t eol = text.find('\n');
 		if (eol == std::string_view::npos || !text.starts_with(fields[i])) {
-			return std::nullopt;
+			return {std::nullopt, "the entry is malformed"};
 		}
 		values[i] = text.substr(fields[i].size(), eol - fields[i].size());
 		text.remove_prefix(eol + 1);
 	}
-	if (!text.empty() || values[0] != key.bootId || values[1] != key.deviceIno || !isValidValue(values[2])) {
-		return std::nullopt;
+	if (!text.empty() || !isValidValue(values[2])) {
+		return {std::nullopt, "the entry is malformed"};
 	}
-	return std::string(values[2]);
+	if (values[0] != key.bootId) {
+		return {std::nullopt, "the entry was written in an earlier boot"};
+	}
+	if (values[1] != key.deviceIno) {
+		return {std::nullopt, "the entry was written for a device since removed from this address"};
+	}
+	return {std::string(values[2]), {}};
 }
 
 // Opens the cache directory only if it is a real directory owned by this user that nobody
@@ -150,7 +163,9 @@ struct EntryFormat
 	// NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg,hicpp-vararg) - open() is variadic by POSIX
 	ScopedFd fd{open(dir.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)};
 	if (!fd.valid()) {
-		if (errno != ENOENT) {
+		if (errno == ENOENT) {
+			DBG("board cache: {} does not exist; nothing is cached yet\n", dir.string());
+		} else {
 			DBG("board cache: cannot open {}: {}\n", dir.string(), errnoText(errno));
 		}
 		return {};
@@ -162,14 +177,18 @@ struct EntryFormat
 	return fd;
 }
 
-[[nodiscard]] std::optional<std::string> readEntry(int dirFd, const std::string &name)
+[[nodiscard]] EntryResult readEntry(int dirFd, const std::string &name)
 {
 	// O_NONBLOCK so that a FIFO in place of the entry cannot block open(); it is then
 	// rejected as not a regular file.
 	// NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg,hicpp-vararg) - openat() is variadic by POSIX
 	const ScopedFd fd{openat(dirFd, name.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)};
-	if (!fd.valid() || !isPrivateTo(fd.get(), S_IFREG, geteuid())) {
-		return std::nullopt;
+	if (!fd.valid()) {
+		return {std::nullopt,
+				errno == ENOENT ? "no entry has been written in this boot" : "the entry cannot be opened"};
+	}
+	if (!isPrivateTo(fd.get(), S_IFREG, geteuid())) {
+		return {std::nullopt, "the entry is not a regular file that only this user can write"};
 	}
 	std::string text(MAX_ENTRY_BYTES + 1, '\0');
 	size_t used = 0;
@@ -179,7 +198,7 @@ struct EntryFormat
 			continue;
 		}
 		if (n < 0) {
-			return std::nullopt;
+			return {std::nullopt, "the entry cannot be read"};
 		}
 		if (n == 0) {
 			break;
@@ -187,10 +206,10 @@ struct EntryFormat
 		used += static_cast<size_t>(n);
 	}
 	if (used > MAX_ENTRY_BYTES) {
-		return std::nullopt;
+		return {std::nullopt, "the entry is too large"};
 	}
 	text.resize(used);
-	return text;
+	return {std::move(text), {}};
 }
 
 [[nodiscard]] bool writeAll(int fd, std::string_view data)
@@ -237,6 +256,7 @@ std::optional<BoardCacheKey> currentBoardCacheKey(std::string_view bdf, const Bo
 std::optional<std::string> loadCachedBoardValue(BoardValue kind, std::string_view bdf, const BoardCachePaths &paths)
 {
 	if (!isValidBdf(bdf)) {
+		DBG("board cache: not a valid BDF\n");
 		return std::nullopt;
 	}
 	const auto key = currentKey(bdf, paths);
@@ -247,11 +267,16 @@ std::optional<std::string> loadCachedBoardValue(BoardValue kind, std::string_vie
 	if (!dir.valid()) {
 		return std::nullopt;
 	}
-	const auto text = readEntry(dir.get(), entryName(kind, bdf));
+	auto [text, readFailure] = readEntry(dir.get(), entryName(kind, bdf));
 	if (!text) {
+		DBG("board cache: nothing usable for {}: {}\n", bdf, readFailure);
 		return std::nullopt;
 	}
-	return parseEntry(kind, *text, *key);
+	auto [value, parseFailure] = parseEntry(kind, *text, *key);
+	if (!value) {
+		DBG("board cache: nothing usable for {}: {}\n", bdf, parseFailure);
+	}
+	return value;
 }
 
 /**
@@ -290,7 +315,8 @@ bool storeCachedBoardValue(BoardValue kind, std::string_view bdf, std::string_vi
 		return false;
 	}
 	const std::string name = entryName(kind, bdf);
-	if (const auto text = readEntry(dir.get(), name); text && parseEntry(kind, *text, *key) == value) {
+	if (const auto entry = readEntry(dir.get(), name);
+		entry.value && parseEntry(kind, *entry.value, *key).value == value) {
 		return true;
 	}
 

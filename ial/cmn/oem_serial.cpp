@@ -12,6 +12,7 @@
 #include <pci.h>
 #include <board_cache.h>
 #include "zes_api.h"
+#include "utility/compat/format.h"
 
 #ifdef __GNUC__
 #pragma GCC diagnostic push
@@ -29,6 +30,7 @@
 
 #include <algorithm>
 #include <array>
+#include <optional>
 #include <memory>
 #include <ranges>
 #include <span>
@@ -46,6 +48,14 @@ struct IgscDeviceCloser
 constexpr unsigned char ASCII_PRINTABLE_MIN = 0x20;
 constexpr unsigned char ASCII_PRINTABLE_MAX = 0x7E;
 
+/** A serial number from one source, or why that source has none. */
+struct SerialLookup
+{
+	std::optional<std::string> serial;
+	std::string failure;		   ///< Empty when @c serial is set
+	bool permissionDenied = false; ///< The source could not be read because the caller is not privileged
+};
+
 /**
  * @brief Fetches the serial number of the given device from the AMC FRU data.
  *
@@ -53,30 +63,27 @@ constexpr unsigned char ASCII_PRINTABLE_MAX = 0x7E;
  * without asking the AMC: the serial number of a device instance does not change, and an AMC in use
  * by another process can take many seconds to answer, or not answer at all.
  *
- * @param[in]  d            Device info structure.
- * @param[out] serialNumber Populated with the FRU serial number on success.
- * @param[out] permissionDenied Set to true when the caller cannot access the AMC.
+ * @param[in] d Device info structure.
  *
- * @retval true  A non-empty serial number was retrieved from the AMC or the cache.
- * @retval false The device has no AMC, or nothing is cached and the AMC query failed.
+ * @retval serial  The FRU serial number, read from the AMC or the cache.
+ * @retval failure The device has no AMC, or nothing is cached and the AMC query failed.
  */
-bool querySerialNumberFromAMC(devInfo &d, std::string &serialNumber, bool &permissionDenied)
+[[nodiscard]] SerialLookup querySerialNumberFromAMC(devInfo &d)
 {
 	// hasAmc() returns false when no AMC is present, avoiding any I2C traffic.
 	if (!d.dev->hasAmc()) {
-		return false;
+		return {std::nullopt, "the device has no AMC"};
 	}
 
 	firmware *fw = d.dev->getFirmware();
 	if (fw == nullptr) {
-		return false;
+		return {std::nullopt, "no firmware interface to reach the AMC"};
 	}
 
 	const auto bdf = d.dev->getPCI()->getBDFStr();
 	if (auto cached = loadCachedBoardSerial(bdf)) {
 		DBG("Serial number of {} is from the cache: it was read from the AMC earlier in this boot\n", bdf.c_str());
-		serialNumber = std::move(*cached);
-		return true;
+		return {std::move(cached), {}};
 	}
 
 	std::array<char, 256> serialNum{};
@@ -85,21 +92,68 @@ bool querySerialNumberFromAMC(devInfo &d, std::string &serialNumber, bool &permi
 	const ze_result_t result =
 		fw->getAmcSerialNumber(bdf.c_str(), serialNum.data(), static_cast<uint32_t>(serialNum.size()));
 	if (result == ZE_RESULT_ERROR_INSUFFICIENT_PERMISSIONS) {
-		DBG("Reading the serial number from AMC for device {} requires root privileges\n", bdf.c_str());
-		permissionDenied = true;
-		return false;
+		return {std::nullopt, "nothing is cached for this boot and reading the AMC requires root privileges", true};
 	}
 	if (result != ZE_RESULT_SUCCESS || serialNum[0] == '\0') {
 		DBG("Failed to get serial number from AMC for device {} (result: 0x{:X})\n", bdf.c_str(), result);
-		return false;
+		const std::string_view why =
+			result == ZE_RESULT_SUCCESS ? "the AMC returned an empty serial number" : l0_error_to_string(result);
+		return {std::nullopt, xpum::compat::format("nothing is cached for this boot and the read failed ({})", why)};
 	}
 
-	serialNumber.assign(serialNum.data(), strnlen(serialNum.data(), serialNum.size()));
+	std::string serial(serialNum.data(), strnlen(serialNum.data(), serialNum.size()));
 	DBG("Serial number of {} read live from the AMC\n", bdf.c_str());
 	if (cacheKey) {
-		storeCachedBoardSerial(bdf, serialNumber, *cacheKey);
+		storeCachedBoardSerial(bdf, serial, *cacheKey);
 	}
-	return true;
+	return {std::move(serial), {}};
+}
+
+/**
+ * @brief Queries the OEM serial number via IGSC, keeping its printable ASCII prefix.
+ *
+ * @param[in] meiDevicePath MEI device path used to open the target device.
+ *
+ * @retval serial  The sanitized OEM serial number.
+ * @retval failure The path is empty, the device could not be opened, the query failed,
+ *                 or the resulting serial number is empty.
+ */
+[[nodiscard]] SerialLookup queryOemSerialNumber(const std::string &meiDevicePath)
+{
+	if (meiDevicePath.empty()) {
+		return {std::nullopt, "no MEI device"};
+	}
+
+	igsc_device_handle handle{};
+	const int initRet = igsc_device_init_by_device(&handle, meiDevicePath.c_str());
+	if (initRet != IGSC_SUCCESS) {
+		return {std::nullopt, xpum::compat::format("cannot open {}", meiDevicePath),
+				initRet == IGSC_ERROR_PERMISSION_DENIED};
+	}
+	const std::unique_ptr<igsc_device_handle, IgscDeviceCloser> device{&handle};
+
+	igsc_oem_serial_number serial{};
+	const int snRet = igsc_device_oem_serial_number(device.get(), &serial);
+	if (snRet != IGSC_SUCCESS) {
+		return {std::nullopt, xpum::compat::format("igsc_device_oem_serial_number failed ({})", snRet),
+				snRet == IGSC_ERROR_PERMISSION_DENIED};
+	}
+	if (serial.length == 0) {
+		return {std::nullopt, "the GSC has no OEM serial number"};
+	}
+
+	const size_t maxLen = std::min<size_t>(serial.length, sizeof(serial.sn));
+
+	std::string serialNumber;
+	std::ranges::copy(std::span{serial.sn, maxLen} | std::views::take_while([](unsigned char c) {
+						  return c >= ASCII_PRINTABLE_MIN && c <= ASCII_PRINTABLE_MAX;
+					  }) | std::views::transform([](unsigned char c) { return static_cast<char>(c); }),
+					  std::back_inserter(serialNumber));
+
+	if (serialNumber.empty()) {
+		return {std::nullopt, "the OEM serial number has no printable characters"};
+	}
+	return {std::move(serialNumber), {}};
 }
 
 } // namespace
@@ -120,44 +174,13 @@ bool querySerialNumberFromAMC(devInfo &d, std::string &serialNumber, bool &permi
  */
 int getOemSerialNumberByMeiPath(const std::string &meiDevicePath, std::string &serialNumber)
 {
-	serialNumber.clear();
-
-	if (meiDevicePath.empty()) {
-		DBG("MEI device path is empty\n");
-		return -1;
+	auto [serial, failure, permissionDenied] = queryOemSerialNumber(meiDevicePath);
+	if (!serial) {
+		serialNumber.clear();
+		DBG("No OEM serial number via IGSC: {}\n", failure);
+		return permissionDenied ? OEM_SERIAL_PERMISSION_DENIED : -1;
 	}
-
-	igsc_device_handle handle{};
-	const int initRet = igsc_device_init_by_device(&handle, meiDevicePath.c_str());
-	if (initRet != IGSC_SUCCESS) {
-		DBG("Failed to initialize igsc device for path: {}\n", meiDevicePath.c_str());
-		return (initRet == IGSC_ERROR_PERMISSION_DENIED) ? OEM_SERIAL_PERMISSION_DENIED : -1;
-	}
-	const std::unique_ptr<igsc_device_handle, IgscDeviceCloser> device{&handle};
-
-	igsc_oem_serial_number serial{};
-	const int snRet = igsc_device_oem_serial_number(device.get(), &serial);
-	if (snRet != IGSC_SUCCESS) {
-		DBG("igsc_device_oem_serial_number failed: {}\n", snRet);
-		return (snRet == IGSC_ERROR_PERMISSION_DENIED) ? OEM_SERIAL_PERMISSION_DENIED : -1;
-	}
-	if (serial.length == 0) {
-		DBG("igsc_device_oem_serial_number returned length 0\n");
-		return -1;
-	}
-
-	const size_t maxLen = std::min<size_t>(serial.length, sizeof(serial.sn));
-
-	std::ranges::copy(std::span{serial.sn, maxLen} | std::views::take_while([](unsigned char c) {
-						  return c >= ASCII_PRINTABLE_MIN && c <= ASCII_PRINTABLE_MAX;
-					  }) | std::views::transform([](unsigned char c) { return static_cast<char>(c); }),
-					  std::back_inserter(serialNumber));
-
-	if (serialNumber.empty()) {
-		DBG("OEM serial number is empty after processing\n");
-		return -1;
-	}
-
+	serialNumber = std::move(*serial);
 	return 0;
 }
 
@@ -189,26 +212,26 @@ ze_result_t querySerialNumber(devInfo &d, std::string &serialNumber, bool *permi
 		return ZE_RESULT_SUCCESS;
 	}
 
-	bool denied = false;
-	std::string fallback;
-	if (querySerialNumberFromAMC(d, fallback, denied)) {
-		DBG("Successfully retrieved serial number from AMC: {}\n", fallback.c_str());
-		serialNumber = std::move(fallback);
+	auto amc = querySerialNumberFromAMC(d);
+	if (amc.serial) {
+		DBG("Successfully retrieved serial number from AMC: {}\n", amc.serial->c_str());
+		serialNumber = std::move(*amc.serial);
 		return ZE_RESULT_SUCCESS;
 	}
 
 	auto *pci = d.dev->getPCI();
-	const int oemRet = (pci != nullptr) ? getOemSerialNumberByMeiPath(pci->getMeiDevicePath(), fallback) : -1;
-	if (oemRet == 0) {
-		DBG("Successfully retrieved OEM serial number from IGSC: {}\n", fallback.c_str());
-		serialNumber = std::move(fallback);
-	} else {
-		denied = denied || (oemRet == OEM_SERIAL_PERMISSION_DENIED);
-		DBG("Failed to get OEM serial number from IGSC or No IGSC Available\n");
+	auto oem = pci != nullptr ? queryOemSerialNumber(pci->getMeiDevicePath())
+							  : SerialLookup{std::nullopt, "no PCI information for the device"};
+	if (oem.serial) {
+		DBG("Successfully retrieved OEM serial number from IGSC: {}\n", oem.serial->c_str());
+		serialNumber = std::move(*oem.serial);
+		return ZE_RESULT_SUCCESS;
 	}
 
+	DBG("Serial number of {} is unknown. Sysman: none reported; AMC: {}; IGSC: {}\n",
+		pci != nullptr ? pci->getBDFStr() : std::string("the device"), amc.failure, oem.failure);
 	if (permissionDenied != nullptr) {
-		*permissionDenied = denied;
+		*permissionDenied = amc.permissionDenied || oem.permissionDenied;
 	}
 	return ZE_RESULT_SUCCESS;
 }
