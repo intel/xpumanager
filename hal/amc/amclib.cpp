@@ -304,8 +304,8 @@ bool amclib::lockBus(uint32_t cardNum, pldm *card)
 			if (!card->mBusWaitExpired) {
 				// Expected while another process uses the card, so not an error: its data is just not
 				// available to this command.
-				DBG("AMC card {} (GPU {}) is in use by another process; its serial number and other AMC data are "
-					"unavailable\n",
+				DBG("AMC card {} (GPU {}) is in use by another process; its data is unavailable, apart from a "
+					"serial number cached earlier in this boot\n",
 					cardNum, amcDeviceList->at(cardNum).gpuParentPath);
 				card->mBusWaitExpired = true;
 			}
