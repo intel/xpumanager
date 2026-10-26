@@ -13,6 +13,7 @@
 #include "metrics_registry.h"
 #include "os.h"
 #include "power.h"
+#include "privilege.h"
 #include "temperature.h"
 #include <enginegroup.h>
 #include "table_builder.h"
@@ -709,6 +710,30 @@ TableBuilder cmdSmi::buildProcessTable(const std::vector<devInfo> &deviceList,
 
 // ── cmds interface ───────────────────────────────────────────────────────────
 
+/**
+ * @brief The one line telling an unprivileged user why readings are missing.
+ *
+ * Root-only telemetry sources are unreadable for every device alike, so this is said once
+ * for the whole view rather than once per device. Fan is left out: many cards have none.
+ *
+ * @param devStats   Stats of every device shown.
+ * @param privileged Whether xpu-smi runs with Privilege::Admin (root or the 'xpum' group).
+ * @return The note, newline-terminated; empty when @p privileged or nothing reads N/A.
+ */
+std::string cmdSmi::privilegeNote(const std::vector<SmiDeviceStats> &devStats, bool privileged)
+{
+	if (privileged) {
+		return {};
+	}
+	const bool anyNa = std::ranges::any_of(
+		devStats, [](const SmiDeviceStats &s) { return !s.tempValid || !s.powerValid || !s.memValid || !s.utilValid; });
+	if (!anyNa) {
+		return {};
+	}
+	return "Note: Some readings may be unavailable (N/A) without root privileges. Run xpu-smi as root for full "
+		   "information.\n";
+}
+
 void cmdSmi::help(HELP helpType)
 {
 	// cmdSmi is not listed as a subcommand — it runs automatically when no args are given.
@@ -827,7 +852,8 @@ std::pair<ze_result_t, std::string> cmdSmi::collectAndRender(arg_struct *args)
 	TableBuilder gpuTable = buildGpuTable(devStats, lzVersion);
 	TableBuilder procTable = buildProcessTable(deviceList, procsPerDevice);
 	procTable.padToWidth(gpuTable.getTotalWidth());
-	return {result, gpuTable.toString() + "\n" + procTable.toString() + "\n"};
+	return {result, gpuTable.toString() + "\n" + procTable.toString() + "\n" +
+						privilegeNote(devStats, hasAny(currentPrivileges(), Privilege::Admin))};
 }
 
 /**

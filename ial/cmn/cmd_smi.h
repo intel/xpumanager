@@ -102,6 +102,7 @@ public:
 	[[nodiscard]] static TableBuilder buildGpuTable(const std::vector<SmiDeviceStats> &devStats,
 													const std::string &lzVersion);
 	static void applyFdinfoUtil(SmiDeviceStats &stats, const ProcUtil &util);
+	[[nodiscard]] static std::string privilegeNote(const std::vector<SmiDeviceStats> &devStats, bool privileged);
 
 private:
 	static void collectStaticProps(SmiDeviceStats &stats, devInfo *dev);

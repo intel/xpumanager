@@ -141,6 +141,16 @@ SmiDeviceStats deviceWithKmd(uint32_t devIndex, const std::string &kmdVersion)
 	return s;
 }
 
+/**
+ * @brief Stats of a device whose every reading but the fan is available.
+ */
+SmiDeviceStats fullStats()
+{
+	SmiDeviceStats s;
+	s.tempValid = s.powerValid = s.memValid = s.utilValid = true;
+	return s;
+}
+
 } // namespace
 
 TEST_SUITE("cmd_smi name slot")
@@ -319,5 +329,36 @@ TEST_SUITE("cmd_smi banner KMD version")
 
 		CHECK(cmdSmi::bannerKmdVersion(devStats).empty());
 		CHECK(cmdSmi::bannerKmdVersion({}).empty());
+	}
+}
+
+TEST_SUITE("cmd_smi privilege note")
+{
+	TEST_CASE("an unprivileged user with N/A readings on many devices gets one note")
+	{
+		std::vector<SmiDeviceStats> devStats(16, fullStats());
+		for (auto &s : devStats) {
+			s.powerValid = false;
+		}
+		const std::string note = cmdSmi::privilegeNote(devStats, false);
+		CHECK(note.starts_with("Note: "));
+		CHECK(note.find("root") != std::string::npos);
+		CHECK(std::ranges::count(note, '\n') == 1);
+	}
+
+	TEST_CASE("no note for root, or when every reading is available")
+	{
+		std::vector<SmiDeviceStats> devStats(2, fullStats());
+		CHECK(cmdSmi::privilegeNote(devStats, false).empty());
+		devStats[1].tempValid = false;
+		CHECK(cmdSmi::privilegeNote(devStats, true).empty());
+		CHECK_FALSE(cmdSmi::privilegeNote(devStats, false).empty());
+	}
+
+	TEST_CASE("a missing fan alone does not trigger the note")
+	{
+		std::vector<SmiDeviceStats> devStats(1, fullStats());
+		devStats[0].fanValid = false;
+		CHECK(cmdSmi::privilegeNote(devStats, false).empty());
 	}
 }
