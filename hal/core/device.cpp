@@ -883,8 +883,11 @@ ze_result_t device::getDeviceHealth(zes_device_health_status_ext_t *pHealth)
 
 	ze_result_t result = zesDeviceGetHealthStatusExt(zesDevice, pHealth);
 	if (result != ZE_RESULT_SUCCESS) {
-		if (result == ZE_RESULT_ERROR_UNSUPPORTED_FEATURE) {
-			DBG("Device health status unsupported by driver. 0x{:X} ({})\n", result, l0_error_to_string(result));
+		// UNSUPPORTED_FEATURE comes from a loader without the extension, or from a single driver
+		// without it that the loader calls directly; NOT_AVAILABLE from a runtime that cannot read
+		// the status on this device. Callers report either as no value.
+		if (result == ZE_RESULT_ERROR_UNSUPPORTED_FEATURE || result == ZE_RESULT_ERROR_NOT_AVAILABLE) {
+			DBG("Device health status not available. 0x{:X} ({})\n", result, l0_error_to_string(result));
 		} else {
 			ERR("Failed to get device health status. 0x{:X} ({})\n", result, l0_error_to_string(result));
 		}
