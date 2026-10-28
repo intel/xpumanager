@@ -343,6 +343,10 @@ public:
 																 const std::vector<zes_process_state_t> &processList,
 																 uint32_t selfPid);
 
+	// RAS counter collection for -r. Public so it can be unit tested without a GPU: a device
+	// without RAS error sets needs no Level Zero handle.
+	static ze_result_t collectRasCounters(devInfo *device, DeviceMetrics &metrics);
+
 private:
 	static ze_result_t runListOfflinePages(std::vector<devInfo> &deviceList, Printer *printer, bool jsonMode);
 	static std::string formatIso8601Timestamp(const std::chrono::system_clock::time_point &timePoint);
@@ -356,7 +360,6 @@ private:
 	static void populateEngineStats(const std::vector<EngineInstanceTracker> &trackers, const std::string &jsonKey,
 									nlohmann::ordered_json &deviceJson, std::vector<std::string> &detailsVector);
 
-	static ze_result_t collectRasCounters(devInfo *device, DeviceMetrics &metrics);
 	static ze_result_t collectPowerMetricsPerTile(power *powerHandler, TilePowerSnapshot &baseline,
 												  std::map<uint32_t, std::vector<double>> &powerSamplesPerTile);
 	static ze_result_t

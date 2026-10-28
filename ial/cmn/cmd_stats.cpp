@@ -296,7 +296,8 @@ SummaryStats cmdStats::computeSummaryStats(const std::vector<double> &samples)
  *
  * @param [in] device The device to collect RAS counters from
  * @param [out] metrics Output structure to store RAS counter data
- * @return ze_result_t ZE_RESULT_SUCCESS if collection successful
+ * @return ze_result_t ZE_RESULT_SUCCESS if collection successful, or if the device has no RAS
+ *         support, in which case no counters are added
  */
 ze_result_t cmdStats::collectRasCounters(devInfo *device, DeviceMetrics &metrics)
 {
@@ -315,6 +316,12 @@ ze_result_t cmdStats::collectRasCounters(devInfo *device, DeviceMetrics &metrics
 	DBG("Using RAS Experimental extension for error collection.\n");
 	std::map<zes_ras_error_type_t, std::vector<ras_state_exp_t>> rasErrStates;
 	ze_result_t result = rasHandler->getErrorsPerTileRasExp(rasErrStates);
+	if (result == ZE_RESULT_ERROR_UNSUPPORTED_FEATURE) {
+		// The HAL answers this for a device without RAS error sets, or when the experimental RAS API
+		// is unsupported, and has already logged why.
+		DBG("RAS error state not supported for device {}.\n", device->index);
+		return ZE_RESULT_SUCCESS; // Not an error, just not supported
+	}
 	if (result != ZE_RESULT_SUCCESS) {
 		ERR("Failed to collect experimental RAS error state: 0x{:X} ({})\n", result, l0_error_to_string(result));
 		return result;
