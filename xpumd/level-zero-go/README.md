@@ -104,7 +104,9 @@ make generate-dockerized
    the C types.
 3. Run [./hack/types-mangle](./hack/types-mangle) to adjust the generated
    types. E.g. fix struct field types lost in the cgo bindings generation.
-4. Use [stringer](https://pkg.go.dev/golang.org/x/tools/cmd/stringer) to
+4. Instrument the generated functions for [call tracing](#call-tracing) with the
+   [./hack/generate.sh](./hack/generate.sh) script.
+5. Use [stringer](https://pkg.go.dev/golang.org/x/tools/cmd/stringer) to
    generate stringers for enums.
 
 ### Source backend
@@ -130,6 +132,40 @@ Copies of the required headers are vendored in `include/intel/`. Update them aga
 
 The script also runs `hack/pin-backend-src.sh` (see [Source backend](#source-backend))
 to pin the `BACKEND=src` build to the same commit.
+
+## Call tracing
+
+For development, the bindings can trace the Level-Zero C calls. Tracing is
+only built in with the `l0trace` tag (e.g. `go build -tags l0trace`).
+
+1. Install a tracer with `core.SetCallTracer`. Its `Begin` is called with the
+   context of the object (see 2.) and the C function name before each traced
+   call, and the function it returns (may be nil) with the result after the
+   call. It must be safe for concurrent use.
+2. Bind a driver, device or component (e.g. `*sysman.Device`, `*sysman.Power`)
+   to a context with `WithContext` (in `sysman`, `sysman/exp` and
+   `sysman/exp/intel`). Only the calls made through bound objects are traced.
+
+```go
+type logTracer struct{}
+
+func (logTracer) Begin(ctx context.Context, fn string) func(core.Result) {
+	start := time.Now()
+	return func(ret core.Result) { log.Printf("%s: %v (%v)", fn, ret, time.Since(start)) }
+}
+
+core.SetCallTracer(logTracer{})
+props, err := sysman.WithContext(ctx, dev).GetProperties()
+```
+
+- The objects enumerated through a bound object have no context, i.e. bind
+  them on each use, e.g. `sysman.WithContext(ctx, pwr).GetEnergyCounter()`.
+  The `Device()` of a component is the device it was enumerated from, without
+  a context.
+- `Init` and `DriverGet` are not traced.
+
+Run the tests with tracing with:
+`PKG_CONFIG_PATH=$PWD/level-zero-stub go test -tags test,l0trace ./...`
 
 ## FAQ
 
