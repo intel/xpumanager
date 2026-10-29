@@ -97,10 +97,16 @@ test: test-stub test-go
 test-stub: build-stub
 	$(MAKE) -C level-zero-stub test
 
+# TRACE=1 runs the tests with call tracing (the l0trace build tag).
+GO_TEST_TAGS := test
+ifeq ($(TRACE),1)
+GO_TEST_TAGS := test,l0trace
+endif
+
 .PHONY: test-go
 # Run Go unit tests against the stub driver
 test-go: build-stub
-	$(Q)GO_TEST_FLAGS="-tags test" \
+	$(Q)GO_TEST_FLAGS="-tags $(GO_TEST_TAGS)" \
 	  PKG_CONFIG_PATH=$(CURDIR)/level-zero-stub \
 	  hack/go-test-coverage.sh $(COVERAGE_DIR)/modules/level-zero-go $(GO_MODULES)
 
