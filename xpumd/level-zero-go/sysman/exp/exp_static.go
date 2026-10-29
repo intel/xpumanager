@@ -79,7 +79,7 @@ func (z *Device) EnumEnabledVFExp() ([]*VirtualFunction, error) {
 	handles = internal.TrimToCount(handles, count)
 	vfs := make([]*VirtualFunction, len(handles))
 	for i, h := range handles {
-		vfs[i] = &VirtualFunction{handle: h, device: z}
+		vfs[i] = &VirtualFunction{handle: h, device: z.self}
 	}
 	return vfs, ret.ToError()
 }

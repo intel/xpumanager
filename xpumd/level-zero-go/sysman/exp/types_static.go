@@ -6,6 +6,7 @@
 package exp
 
 import (
+	"github.com/intel/level-zero-go/internal/trace"
 	"github.com/intel/level-zero-go/sysman"
 )
 
@@ -16,6 +17,8 @@ type Device struct {
 	// handle is the Level Zero handle of the embedded sysman.Device, re-typed
 	// for this package (cgo types are package-specific).
 	handle deviceHandle
+	// self wraps the sysman.Device without a trace context, also in the copies made by WithContext
+	self *Device
 }
 
 // NewDevice returns a Device wrapping a sysman.Device instance, giving
@@ -25,7 +28,19 @@ func NewDevice(sysDevice *sysman.Device) *Device {
 	if sysDevice == nil {
 		return nil
 	}
-	return &Device{Device: sysDevice, handle: deviceHandle(sysDevice.Handle())}
+	h := deviceHandle(sysDevice.Handle())
+	// self has no trace context, so neither has the Device() of the enumerated VFs
+	self := &Device{Device: sysDevice.WithoutTraceContext(), handle: h}
+	self.self = self
+	if sysDevice == self.Device {
+		return self
+	}
+	return &Device{Device: sysDevice, handle: h, self: self}
+}
+
+// expWrapper is the set of the wrapper types, see WithContext. It keeps out types that embed a wrapper.
+type expWrapper interface {
+	Device | Ras | VirtualFunction
 }
 
 // Ras provides access to the experimental (Exp) RAS Sysman API functionality.
@@ -51,6 +66,8 @@ func NewRas(sysRas *sysman.Ras) *Ras {
 // There is no stable-API counterpart to embed: VF management is exclusively
 // an experimental API.
 type VirtualFunction struct {
+	// tc is first as a trailing zero-size field (untagged builds) would add padding
+	tc     trace.Ctx
 	handle vfHandle
 	device *Device
 }
