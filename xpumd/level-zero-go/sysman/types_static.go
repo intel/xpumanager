@@ -16,6 +16,7 @@ import (
 	"unsafe"
 
 	"github.com/intel/level-zero-go/internal"
+	"github.com/intel/level-zero-go/internal/trace"
 )
 
 // Wrappers for handles
@@ -31,8 +32,19 @@ type zesHandle interface {
 		rasHandle | diagHandle | overclockHandle | infoLogHandle | infoLogInstanceHandle
 }
 
+// sysmanWrapper is the set of the wrapper types. It keeps WithContext from accepting
+// types that embed a wrapper (e.g. exp.Device), which would modify the embedded original.
+type sysmanWrapper interface {
+	Driver | Device | Scheduler | Performance | Power |
+		Frequency | Engine | Standby | Firmware | Memory |
+		FabricPort | Temperature | Psu | Fan | Led |
+		Ras | Diagnostics | Overclock | InfoLog | InfoLogInstance
+}
+
 // handleWrapper is embedded in the wrapper types to hold the Level Zero handle of the wrapped component.
 type handleWrapper[H zesHandle] struct {
+	// tc is first as a trailing zero-size field (untagged builds) would add padding
+	tc     trace.Ctx
 	handle H
 }
 
@@ -44,6 +56,12 @@ type handleWrapper[H zesHandle] struct {
 // meant for general use.
 func (w *handleWrapper[H]) Handle() unsafe.Pointer {
 	return unsafe.Pointer(w.handle)
+}
+
+// TraceContext returns the trace context that the wrapper is bound to (see
+// WithContext). See Handle for the intended use.
+func (w *handleWrapper[H]) TraceContext() trace.Ctx {
+	return w.tc
 }
 
 func (w *handleWrapper[H]) setHandle(h H) {
@@ -68,8 +86,9 @@ func (w *deviceRef) setDevice(d *Device) {
 	w.device = d
 }
 
-// handlesToWrappers converts a slice of L0 handles to higher-level wrapper types.
-func handlesToWrappers[V any, H zesHandle, W interface {
+// handlesToWrappers converts a slice of L0 handles to higher-level wrapper
+// types. The wrappers and their Device() have no trace context (see WithContext).
+func handlesToWrappers[V sysmanWrapper, H zesHandle, W interface {
 	*V
 	setHandle(H)
 	setDevice(*Device)
@@ -79,7 +98,7 @@ func handlesToWrappers[V any, H zesHandle, W interface {
 		v := new(V)
 		w := W(v)
 		w.setHandle(handle)
-		w.setDevice(device)
+		w.setDevice(device.self)
 		wrappers[i] = w
 	}
 	return wrappers
@@ -144,6 +163,14 @@ type InfoLogRecord struct {
 type Device struct {
 	handleWrapper[deviceHandle]
 	extensions extensionTable
+	// self is the device without a trace context, also in its copies made by WithContext
+	self *Device
+}
+
+// WithoutTraceContext returns the device as enumerated, i.e. without the trace
+// context of WithContext. See Handle for the intended use.
+func (w *Device) WithoutTraceContext() *Device {
+	return w.self
 }
 
 // extensionTable maps the name of each extension to the version advertised.

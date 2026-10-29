@@ -95,10 +95,11 @@ func (z *Driver) DeviceGet() ([]*Device, error) {
 		return nil, ret.ToError()
 	}
 
-	// Create wrappers, passing the driver extensions to the devices
+	// Create the wrappers (without a trace context), passing the driver extensions to the devices
 	devices := make([]*Device, len(handles))
 	for i, handle := range handles {
 		device := &Device{extensions: z.extensions}
+		device.self = device
 		device.setHandle(handle)
 		devices[i] = device
 	}
