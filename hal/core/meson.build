@@ -18,6 +18,7 @@ hal_core_sources = files(
   'memory.cpp',
   'memory_vendor.cpp',
   'metric.cpp',
+  'oem_serial.cpp',
   'pci.cpp',
   'power.cpp',
   'process.cpp',
