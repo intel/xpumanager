@@ -5,9 +5,9 @@
 
 Q := @
 
-IMAGE_REPO_BASE ?= registry.local/level-zero-go
+IMAGE_REPOSITORY ?= registry.local/level-zero-go/examples
 IMAGE_TAG ?= latest
-# Where the images get the Level-Zero GPU backend from: "deb" or "src" (see Dockerfile)
+# Where the image gets the Level-Zero GPU backend from: "deb" or "src" (see Dockerfile)
 BACKEND ?= deb
 EXAMPLE_APPS := list-sysman list-sysman-exp events-sysman events-sysman-exp
 BIN_DIR ?= bin
@@ -62,15 +62,12 @@ build-stub:
 # "label=disable" is needed for container builds with "RUN --mount" on hosts using SELinux + Podman
 DOCKER_SEC_OPT=$(shell docker --version 2>/dev/null | awk '/^podman/{print "--security-opt label=disable"}')
 
-.PHONY: images
-images:
-	$(Q)for app in $(EXAMPLE_APPS); do \
-	    docker build -t $(IMAGE_REPO_BASE)/$$app:$(IMAGE_TAG) \
-	                 --build-arg APP=$$app \
+.PHONY: docker-build
+docker-build:
+	$(Q)docker build -t $(IMAGE_REPOSITORY):$(IMAGE_TAG) \
 	                 --build-arg BACKEND=$(BACKEND) \
 	                 --progress=plain $(DOCKER_SEC_OPT) \
-	                 -f Dockerfile .. || exit 1; \
-	done
+	                 -f Dockerfile ..
 
 .PHONY: clean
 clean:

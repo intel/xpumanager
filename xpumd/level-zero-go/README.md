@@ -46,33 +46,33 @@ programs built on top of the bindings. Build binaries with:
 make -C examples build
 ```
 
-Container images can be built with:
+A container image with all the example apps can be built with:
 
 ```bash
-make -C examples images
+make -C examples docker-build
 ```
 
-By default, the images are built with a released and packaged version of the
-Level-Zero backend GPU driver. However, the container images also support
+By default, the image is built with a released and packaged version of the
+Level-Zero backend GPU driver. However, the container image also supports
 building the backend driver from sources
 ([Intel Graphics Compute Runtime](https://github.com/intel/compute-runtime),
 pinned to the revision that the vendored Intel headers come from):
 
 ```bash
-make -C examples images BACKEND=src
+make -C examples docker-build BACKEND=src
 ```
 
 This is needed for experimental extensions which are not yet in any released
 version of the backend.
 
-Run an image with the GPU devices passed in, and with the tracefs of the host
+Run an example app with the GPU devices passed in, and with the tracefs of the host
 mounted for the info log functionality:
 
 ```bash
 docker run --rm --device /dev/dri --cap-drop ALL --cap-add PERFMON \
            -v /sys/kernel/tracing:/sys/kernel/tracing \
            --security-opt apparmor=unconfined --security-opt label=disable \
-           registry.local/level-zero-go/list-sysman-exp:latest /entrypoint -infolog-dump
+           registry.local/level-zero-go/examples:latest list-sysman-exp -infolog-dump
 ```
 
 > [!NOTE]

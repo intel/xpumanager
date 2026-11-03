@@ -16,8 +16,6 @@ ARG LEVEL_ZERO_VERSION=1.34.0
 
 FROM golang:1.27-trixie AS builder
 
-ARG APP=list-sysman
-
 ARG IGC_CORE_VERSION
 ARG COMPUTE_RUNTIME_RELEASE
 ARG LIBIGDGMM12_VERSION
@@ -86,11 +84,11 @@ RUN mkdir /src && \
     ninja -v -C build && \
     DESTDIR=/igsc-install ninja -C build install
 
-# Build Sysman Go bindings $APP example
+# Build all Sysman Go bindings examples
 RUN --mount=type=cache,target=/go/pkg/mod/ \
     --mount=src=.,target=.,ro \
     cd examples && \
-    make build-${APP} BIN_DIR=/out/usr/local/bin
+    make build BIN_DIR=/out/usr/local/bin
 
 
 # The backend from the released DEB package (BACKEND=deb)
@@ -205,19 +203,16 @@ FROM backend-${BACKEND} AS backend
 # The final image
 FROM ubuntu:24.04 AS final
 
-ARG APP=list-sysman
-
-# Copy $APP example, driver stack and its deps
+# Copy examples, driver stack and its deps
 COPY --from=builder /out/ /
 COPY --from=backend /backend/ /
 COPY --from=builder /igsc-install/usr/local/lib /usr/local/lib
 
-# Install Sysman deps & strace tool from distro & symlink example to entrypoint
+# Install Sysman deps & strace tool from distro
 RUN apt-get update && \
     # Sysman does not link these libs but loads them at runtime: netlink for RAS &
     # fabric metrics, tracefs for reading CPER events/logs from the kernel
     apt-get install -y libnl-genl-3-200 libtracefs1 strace && \
-    apt-get clean && rm -rf /var/lib/apt/lists/* && \
-    ln -s /usr/local/bin/${APP} /entrypoint
+    apt-get clean && rm -rf /var/lib/apt/lists/*
 
-CMD ["/entrypoint"]
+CMD ["list-sysman"]
