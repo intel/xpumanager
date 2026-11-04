@@ -11,6 +11,7 @@
 #include "pldm.h"
 #include <algorithm>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <deque>
@@ -26,7 +27,8 @@
  * source address, single-packet request flags and the DSP0237 PEC over the whole transaction. Any
  * mismatch is recorded in problems(). The request is then answered like a DSP0236/DSP0240 responder:
  * same message tag with TO cleared, same Instance ID with Rq cleared, completion code 0 and canned
- * data for the MCTP control, PLDM discovery, FRU, OEM and platform commands the tests use. Replies
+ * data for the MCTP control, PLDM discovery, FRU, OEM and platform commands the tests use, including a
+ * PDR repository and sensor readings (setPdrs(), setSensorReading()). Replies
  * longer than one baseline transmission unit are split into packets. Each read returns the next
  * packet, then zeros once nothing is staged, as the AMC's I2C target does.
  */
@@ -81,6 +83,18 @@ public:
 
 	// FRU record table the simulator serves (DSP0257 records)
 	void setFruTable(std::vector<uint8_t> table) { mFruTable = std::move(table); }
+
+	// PDR repository the simulator serves (DSP0248), each PDR whole, common header first. Record handles are
+	// 1-based positions, and the last PDR reports no next record. GetPDRRepositoryInfo reports reportedCount
+	// records when it is set, the number of PDRs otherwise.
+	void setPdrs(std::vector<std::vector<uint8_t>> pdrs, uint32_t reportedCount = 0)
+	{
+		mPdrs = std::move(pdrs);
+		mPdrReportedCount = reportedCount;
+	}
+
+	// Raw uint8 reading GetSensorReading returns for a sensor
+	void setSensorReading(uint16_t sensorId, uint8_t raw) { mSensorReadings[sensorId] = raw; }
 
 	[[nodiscard]] const std::vector<Request> &requests() const { return mRequests; }
 	[[nodiscard]] const std::vector<std::string> &problems() const { return mProblems; }
@@ -149,7 +163,56 @@ private:
 	std::map<uint16_t, int> mDamage;
 	int mFailReads = 0;
 	std::vector<uint8_t> mFruTable;
+	std::vector<std::vector<uint8_t>> mPdrs;
+	uint32_t mPdrReportedCount = 0;
+	std::map<uint16_t, uint8_t> mSensorReadings;
 	bool mClosed = false;
+
+	// Append the bytes of a packed response structure, from its first field after the completion code
+	template <typename T> static void appendAfterCode(std::vector<uint8_t> &m, const T &s, size_t len = sizeof(T))
+	{
+		const auto *p = reinterpret_cast<const uint8_t *>(&s);
+		m.insert(m.end(), p + 1, p + len);
+	}
+
+	// GetPDRRepositoryInfo, GetPDR and GetSensorReading data (DSP0248), after the completion code
+	void platformReply(const Request &r, std::vector<uint8_t> &m) const
+	{
+		if (r.cmd == PLDM_GET_PDR_REPOSITORY_INFO) {
+			pdrRepositoryInfoResp info = {};
+			info.repositoryState = PLDM_PDR_REPO_AVAILABLE;
+			info.recordCount = mPdrReportedCount != 0 ? mPdrReportedCount : static_cast<uint32_t>(mPdrs.size());
+			for (const auto &pdr : mPdrs) {
+				info.repositorySize += static_cast<uint32_t>(pdr.size());
+				info.largestRecordSize = std::max(info.largestRecordSize, static_cast<uint32_t>(pdr.size()));
+			}
+			appendAfterCode(m, info);
+		} else if (r.cmd == PLDM_GET_PDR && r.data.size() >= sizeof(uint32_t)) {
+			uint32_t handle = 0;
+			memcpy(&handle, r.data.data(), sizeof(handle));
+			const size_t index = handle == 0 ? 0 : handle - 1; // handle 0 asks for the first PDR
+			if (index >= mPdrs.size()) {
+				m.back() = PLDM_PLATFORM_INVALID_RECORD_HANDLE;
+				return;
+			}
+			const std::vector<uint8_t> &pdr = mPdrs[index];
+			pdrRespPayload resp = {};
+			resp.nextRecordHandle = index + 1 < mPdrs.size() ? static_cast<uint32_t>(index + 2) : 0;
+			resp.transferFlag = PLDM_START_AND_END;
+			resp.responseCount = static_cast<uint16_t>(pdr.size());
+			appendAfterCode(m, resp, offsetof(pdrRespPayload, recordData));
+			m.insert(m.end(), pdr.begin(), pdr.end());
+		} else if (r.cmd == PLDM_GET_SENSOR_READING && r.data.size() >= sizeof(uint16_t)) {
+			uint16_t sensorId = 0;
+			memcpy(&sensorId, r.data.data(), sizeof(sensorId));
+			const auto it = mSensorReadings.find(sensorId);
+			if (it == mSensorReadings.end()) {
+				m.back() = PLDM_PLATFORM_INVALID_SENSOR_ID;
+				return;
+			}
+			m.insert(m.end(), {PLDM_SENSOR_DATA_SIZE_UINT8, PLDM_SENSOR_ENABLED, 0, 0, 0, 0, it->second});
+		}
+	}
 
 	static uint16_t key(uint8_t msgType, uint8_t cmd) { return static_cast<uint16_t>(msgType << 8 | cmd); }
 
@@ -296,6 +359,8 @@ private:
 		} else if (type == PLDM_FRU && r.cmd == PLDM_GET_FRU_RECORD_TABLE) {
 			m.insert(m.end(), {0, 0, 0, 0, PLDM_START_AND_END});
 			m.insert(m.end(), mFruTable.begin(), mFruTable.end());
+		} else if (type == PLDM_PLATFORM_MONITORING) {
+			platformReply(r, m);
 		}
 		return m;
 	}

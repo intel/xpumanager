@@ -401,3 +401,123 @@ TEST_CASE("While a reply is half received, the next packet is polled every MCTP_
 	// packet is held back. Reading without the poll interval would take thousands.
 	CHECK(c.amc->reads() < 40);
 }
+
+namespace {
+
+/**
+ * @brief A DSP0248 Numeric Sensor PDR for a uint8 sensor read as raw * 1.0 + 0
+ */
+std::vector<uint8_t> makeNumericSensorPdr(uint32_t recordHandle, uint16_t sensorId, sensorUnits unit)
+{
+	pldmNumericSensorValuePdr pdr = {};
+	pdr.hdr.recordHandle = recordHandle;
+	pdr.hdr.version = 1;
+	pdr.hdr.type = PLDM_NUMERIC_SENSOR_PDR;
+	pdr.hdr.dataLength = static_cast<uint16_t>(sizeof(pdr) - sizeof(pdr.hdr));
+	pdr.sensorId = sensorId;
+	pdr.baseUnit = unit;
+	pdr.sensorDataSize = PLDM_SENSOR_DATA_SIZE_UINT8;
+	pdr.resolution = 1.0f;
+	const auto *p = reinterpret_cast<const uint8_t *>(&pdr);
+	return {p, p + sizeof(pdr)};
+}
+
+/**
+ * @brief A DSP0248 PDR of a type other than Numeric Sensor, with only a common header and a few data bytes
+ */
+std::vector<uint8_t> makeOtherPdr(uint32_t recordHandle)
+{
+	pdrPayloadHeader hdr = {};
+	hdr.recordHandle = recordHandle;
+	hdr.version = 1;
+	hdr.type = PLDM_TERMINUS_LOCATOR_PDR;
+	hdr.dataLength = 4;
+	const auto *p = reinterpret_cast<const uint8_t *>(&hdr);
+	std::vector<uint8_t> pdr(p, p + sizeof(hdr));
+	pdr.insert(pdr.end(), hdr.dataLength, 0);
+	return pdr;
+}
+
+/**
+ * @brief A card whose AMC serves a five-PDR repository: one other PDR, then sensors 1, 2, 3 and 85
+ */
+struct SensorCard : Card
+{
+	SensorCard()
+	{
+		amc->setPdrs({makeOtherPdr(1), makeNumericSensorPdr(2, 1, PLDM_UNIT_DEGREES_C),
+					  makeNumericSensorPdr(3, 2, PLDM_UNIT_DEGREES_C), makeNumericSensorPdr(4, 3, PLDM_UNIT_WATTS),
+					  makeNumericSensorPdr(5, 85, PLDM_UNIT_WATTS)});
+		amc->setSensorReading(1, 27);
+		amc->setSensorReading(2, 26);
+		amc->setSensorReading(3, 12);
+		amc->setSensorReading(85, 40);
+	}
+};
+
+} // namespace
+
+TEST_CASE("A sensor read by ID stops fetching PDRs once its own PDR has arrived")
+{
+	SensorCard c;
+	REQUIRE(c.card.getSensorInfoById(1) == PLDM_SUCCESS);
+	CHECK(c.amc->problems().empty());
+
+	// Sensor 1 is the second PDR, so the other three are never fetched
+	CHECK(c.amc->count(PLDM_OVER_MCTP, PLDM_GET_PDR_REPOSITORY_INFO) == 1);
+	CHECK(c.amc->count(PLDM_OVER_MCTP, PLDM_GET_PDR) == 2);
+	CHECK(c.amc->count(PLDM_OVER_MCTP, PLDM_GET_SENSOR_READING) == 1);
+
+	const auto &list = c.card.getSensorInfoList();
+	REQUIRE(list.size() == 1);
+	CHECK(list[0].sensorId == 1);
+	CHECK(list[0].unit == PLDM_UNIT_DEGREES_C);
+	CHECK(list[0].reading == doctest::Approx(27.0));
+}
+
+TEST_CASE("A sensor whose PDR is the last one is read after fetching the whole repository")
+{
+	SensorCard c;
+	REQUIRE(c.card.getSensorInfoById(85) == PLDM_SUCCESS);
+
+	CHECK(c.amc->count(PLDM_OVER_MCTP, PLDM_GET_PDR) == 5);
+	const auto &list = c.card.getSensorInfoList();
+	REQUIRE(list.size() == 1);
+	CHECK(list[0].sensorId == 85);
+	CHECK(list[0].unit == PLDM_UNIT_WATTS);
+	CHECK(list[0].reading == doctest::Approx(40.0));
+}
+
+TEST_CASE("A sensor ID with no PDR fails after the whole repository, without asking for a reading")
+{
+	SensorCard c;
+	CHECK(c.card.getSensorInfoById(9999) == PLDM_ERROR);
+
+	CHECK(c.amc->count(PLDM_OVER_MCTP, PLDM_GET_PDR) == 5);
+	CHECK(c.amc->count(PLDM_OVER_MCTP, PLDM_GET_SENSOR_READING) == 0);
+	CHECK(c.card.getSensorInfoList().empty());
+}
+
+TEST_CASE("PDR fetching stops at the PDR that reports no next record, even if more records were reported")
+{
+	SensorCard c;
+	c.amc->setPdrs({makeOtherPdr(1), makeNumericSensorPdr(2, 1, PLDM_UNIT_DEGREES_C), makeOtherPdr(3)}, 10);
+	CHECK(c.card.getSensorInfoById(9999) == PLDM_ERROR);
+
+	// GetPDRRepositoryInfo reports 10 records, but the third has no next record handle (DSP0248)
+	CHECK(c.amc->count(PLDM_OVER_MCTP, PLDM_GET_PDR) == 3);
+	CHECK(c.amc->problems().empty());
+}
+
+TEST_CASE("Sensors read by unit still fetch every PDR")
+{
+	SensorCard c;
+	REQUIRE(c.card.getSensorInfoByUnit(PLDM_UNIT_WATTS) == PLDM_SUCCESS);
+
+	CHECK(c.amc->count(PLDM_OVER_MCTP, PLDM_GET_PDR) == 5);
+	CHECK(c.amc->count(PLDM_OVER_MCTP, PLDM_GET_SENSOR_READING) == 2);
+	const auto &list = c.card.getSensorInfoList();
+	REQUIRE(list.size() == 2);
+	CHECK(list[0].sensorId == 3);
+	CHECK(list[1].sensorId == 85);
+}
