@@ -122,6 +122,20 @@ if get_option('with_tests')
 
   test('vram_debugfs_test', vram_debugfs_test)
 
+  # VF LMEM budgeting and provisioning rollback tests. Compiles vf_lmem.cpp and
+  # the file_io helpers it writes through directly, so the test needs no OAL or
+  # HAL link; sysfs is a scratch directory.
+  vf_lmem_test = executable(
+    'vf_lmem_test',
+    ['vf_lmem_test.cpp', '../vf_lmem.cpp', '../../../hal/core/file_io.cpp', '../../../hal/core/debug.cpp'],
+    include_directories: [global_inc, include_directories('..'), include_directories('../../../hal/core')],
+    dependencies: [doctest_dep, logger_dep],
+    link_args: is_linux ? ['-pie'] : [],
+    build_by_default: true,
+  )
+
+  test('vf_lmem_test', vf_lmem_test)
+
   # parsePchResponse pure-logic tests (header validation, byte extraction, state
   # mapping). Header-only function — no METEE linkage required.
   pch_prod_state_test = executable(

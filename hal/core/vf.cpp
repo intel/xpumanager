@@ -325,7 +325,7 @@ ze_result_t vf::createVFs(DeviceSriovInfo *deviceInfo)
 
 	/* Call OAL Macro for creating VFs */
 	if (CREATEVFS(deviceInfo)) {
-		ERR("Failed to create VFs.\n");
+		DBG("Failed to create VFs.\n"); // The OAL and the CLI report the reason to the user
 		return ZE_RESULT_ERROR_UNKNOWN;
 	}
 	return ZE_RESULT_SUCCESS;

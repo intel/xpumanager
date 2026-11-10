@@ -9,9 +9,15 @@
 
 #include <cinttypes>
 #include <string>
+#include <vector>
 #include <zes_api.h>
 
 #define ONE_MB_IN_BYTES (1024ULL * 1024ULL)
+
+// Granularity of a VF LMEM quota. The xe driver aligns quotas to the LMTT page
+// size (at most 2 MiB) and silently rounds anything else up, so sizes are
+// required to be a multiple of this rather than being rounded on the user's behalf.
+#define VF_LMEM_ALIGNMENT_BYTES (2ULL * ONE_MB_IN_BYTES)
 
 enum devFuncType : std::uint8_t
 {
@@ -25,6 +31,9 @@ struct DeviceSriovInfo
 {
 	uint32_t vGpuNumber;
 	uint64_t vGpuMemorySize;
+	// Per-VF LMEM quota in bytes, one entry per VF (create only). Empty asks the driver to size the VFs.
+	// On a successful dGPU create, replaced with the LMEM each VF was actually given.
+	std::vector<uint64_t> vGpuMemorySizes;
 	bool isIGPU{false};
 	zes_device_ecc_state_t eccState;
 	std::string drmPath;

@@ -11,6 +11,7 @@
 #include <vector>
 #include <filesystem>
 
+// readFile() and writeFile() return 0 on success, otherwise the errno of the failure
 int readFile(const std::string &path, std::string &content);
 int writeFile(const std::string &path, const std::string &content);
 inline bool fileExists(const std::string &s) { return std::filesystem::exists(s); }

@@ -61,6 +61,7 @@ elif is_linux
     'lin/board_cache.cpp',
     'lin/terminal.cpp',
     'lin/topology.cpp',
+    'lin/vf_lmem.cpp',
     'lin/pch_prod_state.cpp',
     'lin/vram_debugfs.cpp',
     'lin/watchdog_os.cpp',

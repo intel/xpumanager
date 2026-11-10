@@ -12,6 +12,9 @@
 #include <osvf.h>
 #include <algorithm>
 #include <cassert>
+#include <cctype>
+#include <cstdint>
+#include <functional>
 #include "utility/compat/format.h"
 #include <array>
 #include <stdexcept>
@@ -45,11 +48,11 @@ void cmdVgpu::help(HELP helpType)
 	helpList.emplace_back(BLANK);
 	helpList.emplace_back(TITLE, "Usage: %s vgpu [Options]", progName.c_str());
 	helpList.emplace_back(HEADING, "%s vgpu --precheck", progName.c_str());
-	helpList.emplace_back(HEADING, "%s vgpu --device [deviceId] -c -n [vGpuNumber] --lmem [vGpuMemorySize]",
+	helpList.emplace_back(HEADING, "%s vgpu --device [deviceId] -c -n [vGpuNumber] [--lmem vGpuMemorySize]",
 						  progName.c_str());
 	helpList.emplace_back(HEADING,
 						  "%s vgpu --device [pciBdfAddress] -c -n [vGpuNumber] "
-						  "--lmem [vGpuMemorySize]",
+						  "[--lmem vGpuMemorySize]",
 						  progName.c_str());
 	helpList.emplace_back(HEADING, "%s vgpu --device [deviceId] -r", progName.c_str());
 	helpList.emplace_back(HEADING, "%s vgpu --device [pciBdfAddress] -r", progName.c_str());
@@ -66,8 +69,14 @@ void cmdVgpu::help(HELP helpType)
 								   "settings are ready to create virtual GPUs");
 	helpList.emplace_back(HEADING, "-c,--create                 Create the virtual GPUs");
 	helpList.emplace_back(HEADING, "-n                          The number of virtual GPUs to create");
-	helpList.emplace_back(HEADING, "--lmem                      Memory size per virtual GPU, in MiB "
-								   "(discrete GPUs only). Example: --lmem 500");
+	helpList.emplace_back(HEADING, "--lmem                      Memory size per virtual GPU in MiB, a multiple of 2 "
+								   "(discrete GPUs only).");
+	helpList.emplace_back(HEADING, "                            One value applies to every virtual GPU, or give one "
+								   "value per virtual GPU.");
+	helpList.emplace_back(HEADING, "                            If omitted, the driver gives each virtual GPU its "
+								   "default size.");
+	helpList.emplace_back(HEADING,
+						  "                            Examples: -n 3 --lmem 4096    -n 3 --lmem 8192,4096,4096");
 	helpList.emplace_back(HEADING, "-r,--remove                 Remove all "
 								   "virtual GPUs on the specified physical GPU");
 	helpList.emplace_back(HEADING, "-l,--list,--supported       List all virtual "
@@ -76,6 +85,209 @@ void cmdVgpu::help(HELP helpType)
 
 	printHelp(helpList, helpType);
 	helpList.clear();
+}
+
+/**
+ * @brief Removes leading and trailing spaces and tabs.
+ *
+ * @param[in] value The string to trim.
+ * @return A copy of @p value without leading or trailing spaces and tabs, or an
+ *         empty string if @p value contains only whitespace.
+ */
+std::string cmdVgpu::trimWhitespace(const std::string &value)
+{
+	const size_t first = value.find_first_not_of(" \t");
+	if (first == std::string::npos) {
+		return "";
+	}
+	return value.substr(first, value.find_last_not_of(" \t") - first + 1);
+}
+
+/**
+ * @brief Parses a string made only of decimal digits.
+ *
+ * Signs, whitespace and any other characters are rejected.
+ *
+ * @param[in] digits The string to parse.
+ * @param[in] max The largest value accepted.
+ * @param[out] value The parsed number, valid only on success.
+ * @return true on success; false if @p digits is empty, contains a non-digit or
+ *         exceeds @p max.
+ */
+bool cmdVgpu::parseDecimal(const std::string &digits, uint64_t max, uint64_t &value)
+{
+	if (digits.empty() || digits.find_first_not_of("0123456789") != std::string::npos) {
+		return false;
+	}
+	value = 0;
+	for (const char digit : digits) {
+		const auto d = static_cast<uint64_t>(digit - '0');
+		if (value > (max - d) / 10) {
+			return false;
+		}
+		value = value * 10 + d;
+	}
+	return true;
+}
+
+/**
+ * @brief Parses the -n value of `vgpu --create`.
+ *
+ * Accepts a positive whole number only; anything else (signs, decimals,
+ * trailing text, zero, overflow) is rejected with a message saying why.
+ *
+ * @param[in] arg The -n value as typed by the user.
+ * @param[out] count The number of virtual GPUs, set only on success.
+ * @param[out] error User-facing reason, set only on failure.
+ * @return true if @p arg is a valid virtual GPU count, false otherwise.
+ */
+bool cmdVgpu::parseVgpuCount(const std::string &arg, uint32_t &count, std::string &error)
+{
+	const std::string value = trimWhitespace(arg);
+	uint64_t parsed = 0;
+
+	if (value.empty()) {
+		error = "-n requires the number of virtual GPUs to create, e.g. -n 2.";
+		return false;
+	}
+	if (value[0] == '-') {
+		error = "The number of virtual GPUs must be greater than zero, got '" + value + "'.";
+		return false;
+	}
+	if (value.find_first_not_of("0123456789") != std::string::npos) {
+		error = "Invalid number of virtual GPUs '" + value + "'. Use a whole number, e.g. -n 2.";
+		return false;
+	}
+	// SR-IOV TotalVFs is a 16-bit field, so no device supports more; the device's own limit is checked later
+	if (!parseDecimal(value, UINT16_MAX, parsed)) {
+		error = "The number of virtual GPUs '" + value + "' is too large. The most any device supports is 65535.";
+		return false;
+	}
+	if (parsed == 0) {
+		error = "The number of virtual GPUs must be greater than zero.";
+		return false;
+	}
+	count = static_cast<uint32_t>(parsed);
+	return true;
+}
+
+/**
+ * @brief Parses one --lmem entry into bytes.
+ *
+ * The entry is a size in MiB, optionally suffixed with "M" or "MiB" (case
+ * insensitive). It must be positive and a multiple of the VF LMEM alignment.
+ *
+ * @param[in] token The entry as typed, e.g. "4096", "4096M" or "4096MiB".
+ * @param[in] label How to refer to the entry in messages, e.g. "virtual GPU 2".
+ * @param[out] bytes The size in bytes, set only on success.
+ * @param[out] error User-facing reason, set only on failure.
+ * @return true if @p token is a valid memory size, false otherwise.
+ */
+bool cmdVgpu::parseVgpuMemorySize(const std::string &token, const std::string &label, uint64_t &bytes,
+								  std::string &error)
+{
+	const std::string value = trimWhitespace(token);
+	const size_t digitsEnd = value.find_first_not_of("0123456789");
+	const std::string digits = value.substr(0, digitsEnd);
+	std::string unit = digitsEnd == std::string::npos ? "" : value.substr(digitsEnd);
+	std::transform(unit.begin(), unit.end(), unit.begin(),
+				   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+
+	if (!value.empty() && value[0] == '-') {
+		error = "Memory size for " + label + " must be greater than 0 MiB, got '" + value + "'.";
+		return false;
+	}
+	if (digits.empty() || (!unit.empty() && unit != "m" && unit != "mib")) {
+		const bool otherUnit = !unit.empty() && (unit[0] == 'g' || unit[0] == 't' || unit[0] == 'k');
+		error = "Invalid memory size '" + value + "' for " + label + ". Use a whole number of MiB, e.g. 4096";
+		error += otherUnit ? " (only MiB is supported, so 4G is written 4096)." : ".";
+		return false;
+	}
+
+	uint64_t mib = 0;
+	if (!parseDecimal(digits, UINT64_MAX / ONE_MB_IN_BYTES, mib)) {
+		error = "Memory size '" + value + "' for " + label + " is too large.";
+		return false;
+	}
+	if (mib == 0) {
+		error = "Memory size for " + label + " must be greater than 0 MiB.";
+		return false;
+	}
+
+	const uint64_t alignmentMib = VF_LMEM_ALIGNMENT_BYTES / ONE_MB_IN_BYTES;
+	if (mib % alignmentMib != 0) {
+		const uint64_t below = mib - mib % alignmentMib;
+		const uint64_t above = below + alignmentMib;
+		error = xpum::compat::format("Memory size {} MiB for {} is not a multiple of {} MiB. Use ", mib, label,
+									 alignmentMib);
+		error +=
+			below == 0 ? xpum::compat::format("{} MiB.", above) : xpum::compat::format("{} or {} MiB.", below, above);
+		return false;
+	}
+
+	bytes = mib * ONE_MB_IN_BYTES;
+	return true;
+}
+
+/**
+ * @brief Parses the --lmem value of `vgpu --create` into per-VF sizes.
+ *
+ * @p arg is a comma-separated list of sizes in MiB, optionally suffixed with
+ * "M" or "MiB". A single value applies to every virtual GPU; otherwise there
+ * must be exactly @p vfCount values, the first for VF1. Every size must be a
+ * positive multiple of 2 MiB - sizes are never rounded.
+ *
+ * @param[in] arg The --lmem value as typed by the user.
+ * @param[in] vfCount The number of virtual GPUs being created.
+ * @param[out] sizes @p vfCount sizes in bytes, set only on success.
+ * @param[out] error User-facing reason, set only on failure.
+ * @return true if @p arg is valid for @p vfCount virtual GPUs, false otherwise.
+ */
+bool cmdVgpu::parseVgpuMemoryList(const std::string &arg, uint32_t vfCount, std::vector<uint64_t> &sizes,
+								  std::string &error)
+{
+	std::vector<std::string> tokens;
+	size_t start = 0;
+	while (true) {
+		const size_t comma = arg.find(',', start);
+		tokens.push_back(arg.substr(start, comma == std::string::npos ? std::string::npos : comma - start));
+		if (comma == std::string::npos) {
+			break;
+		}
+		start = comma + 1;
+	}
+
+	// An empty entry is a typing slip, report it before the value count it throws off
+	for (size_t index = 0; index < tokens.size(); index++) {
+		if (trimWhitespace(tokens[index]).empty()) {
+			error = tokens.size() == 1 ? "--lmem requires a memory size in MiB, e.g. --lmem 4096."
+									   : xpum::compat::format("Empty memory size at position {} in --lmem.", index + 1);
+			return false;
+		}
+	}
+
+	if (tokens.size() != 1 && tokens.size() != vfCount) {
+		error = xpum::compat::format("--lmem has {} values but -n is {}. Give one value (the same size for every "
+									 "virtual GPU) or exactly {} values, one per virtual GPU.",
+									 tokens.size(), vfCount, vfCount);
+		return false;
+	}
+
+	std::vector<uint64_t> parsed;
+	for (size_t index = 0; index < tokens.size(); index++) {
+		const std::string label = tokens.size() == 1 ? "each virtual GPU" : "virtual GPU " + std::to_string(index + 1);
+		uint64_t bytes = 0;
+		if (!parseVgpuMemorySize(tokens[index], label, bytes, error)) {
+			return false;
+		}
+		parsed.push_back(bytes);
+	}
+
+	if (parsed.size() == 1) {
+		parsed.assign(vfCount, parsed[0]);
+	}
+	sizes = std::move(parsed);
+	return true;
 }
 
 /**
@@ -147,32 +359,13 @@ ze_result_t cmdVgpu::create(devInfo *d)
 	vf *v = d->dev->getVF();
 	ecc *e = d->dev->getECC();
 
-	try {
-		if (vgpuCmds[vgpuCmdType::VGPU_NUMBER].enabled) {
-			deviceInfo.vGpuNumber = stoi(vgpuCmds[vgpuCmdType::VGPU_NUMBER].val);
-		}
-
-		if (vgpuCmds[vgpuCmdType::VGPU_LMEM].enabled) {
-			deviceInfo.vGpuMemorySize = static_cast<uint64_t>(stoi(vgpuCmds[vgpuCmdType::VGPU_LMEM].val));
-		}
-	} catch (std::invalid_argument &) {
-		ERR("Error: Invalid argument provided for virtual GPU number or local memory size.\n"); // NOLINT(misc-include-cleaner)
-		return ZE_RESULT_ERROR_INVALID_ARGUMENT;
-	} catch (std::out_of_range &) {
-		ERR("Error: Argument out of range for virtual GPU number or local memory size.\n"); // NOLINT(misc-include-cleaner)
-		return ZE_RESULT_ERROR_INVALID_ARGUMENT;
-	}
-
-	// User must provide both vGpuNumber and vGpuMemorySize
-	if (deviceInfo.vGpuNumber == 0) {
-		ERR("Error: The number of virtual GPUs must be greater than zero.\n");
-		return ZE_RESULT_ERROR_INVALID_ARGUMENT;
-	}
+	// -n and --lmem were validated by run(); only the device-dependent rules remain
+	deviceInfo.vGpuNumber = requestedVfCount;
 
 	const bool isIntegratedGpu = d->dev->isIGPU();
-	if (!isIntegratedGpu && deviceInfo.vGpuMemorySize == 0) {
-		ERR("Error: The memory size of each virtual GPU must be greater than zero.\n");
-		return ZE_RESULT_ERROR_INVALID_ARGUMENT;
+	if (!isIntegratedGpu) {
+		// Without --lmem the list stays empty and the driver gives each virtual GPU its default size
+		deviceInfo.vGpuMemorySizes = requestedVfLmem;
 	}
 
 	// Ensure that we aren't executing from a VF
@@ -193,12 +386,21 @@ ze_result_t cmdVgpu::create(devInfo *d)
 	result = v->createVFs(&deviceInfo);
 
 	if (result == 0) {
-		if (isIntegratedGpu) {
+		if (isIntegratedGpu || deviceInfo.vGpuMemorySizes.empty()) {
 			PRINT("Successfully created {} virtual GPUs on device {}.\n", deviceInfo.vGpuNumber,
 				  p->getBDFStr().c_str());
-		} else {
+		} else if (std::adjacent_find(deviceInfo.vGpuMemorySizes.begin(), deviceInfo.vGpuMemorySizes.end(),
+									  std::not_equal_to<>()) == deviceInfo.vGpuMemorySizes.end()) {
 			PRINT("Successfully created {} virtual GPUs with {} MiB memory each on device {}.\n", deviceInfo.vGpuNumber,
-				  deviceInfo.vGpuMemorySize / ONE_MB_IN_BYTES, p->getBDFStr().c_str());
+				  deviceInfo.vGpuMemorySizes.front() / ONE_MB_IN_BYTES, p->getBDFStr().c_str());
+		} else {
+			std::string sizes;
+			for (size_t index = 0; index < deviceInfo.vGpuMemorySizes.size(); index++) {
+				sizes += xpum::compat::format("{}VF{} {} MiB", index == 0 ? "" : ", ", index + 1,
+											  deviceInfo.vGpuMemorySizes[index] / ONE_MB_IN_BYTES);
+			}
+			PRINT("Successfully created {} virtual GPUs on device {}: {}.\n", deviceInfo.vGpuNumber,
+				  p->getBDFStr().c_str(), sizes.c_str());
 		}
 	} else {
 		ERR("Failed to create virtual GPUs on device {}.\n", p->getBDFStr().c_str());
@@ -427,7 +629,8 @@ void declareOptions(CLI::App &sub, VgpuCmdMap &cmds)
 	sub.add_flag("-r,--remove", cmds[VGPU_REMOVE].enabled, "Remove vGPUs");
 	sub.add_flag("-l,--list,--supported", cmds[VGPU_LIST].enabled, "List vGPUs");
 	sub.add_flag("-s,--stats,--utilization", cmds[VGPU_STATS].enabled, "Show vGPU stats");
-	sub.add_option("--lmem", cmds[VGPU_LMEM].val, "Local memory size per vGPU (MB)")
+	sub.add_option("--lmem", cmds[VGPU_LMEM].val,
+				   "Local memory size per vGPU in MiB, one value or comma-separated per vGPU")
 		->each([&cmds](const std::string &) { cmds[VGPU_LMEM].enabled = true; });
 }
 
@@ -477,12 +680,47 @@ int cmdVgpu::run(arg_struct *args)
 		return ZE_RESULT_ERROR_INVALID_ARGUMENT;
 	}
 
+	// Only one action can run per invocation; the dispatch loop below would otherwise pick one arbitrarily
+	const int actionCount =
+		static_cast<int>(vgpuCmds[VGPU_PRECHECK].enabled) + static_cast<int>(vgpuCmds[VGPU_CREATE].enabled) +
+		static_cast<int>(vgpuCmds[VGPU_REMOVE].enabled) + static_cast<int>(vgpuCmds[VGPU_LIST].enabled) +
+		static_cast<int>(vgpuCmds[VGPU_STATS].enabled);
+	if (actionCount > 1) {
+		ERR("Error: Specify only one of --precheck, -c/--create, -r/--remove, -l/--list or -s/--stats.\n");
+		return ZE_RESULT_ERROR_INVALID_ARGUMENT;
+	}
+
+	if ((vgpuCmds[VGPU_NUMBER].enabled || vgpuCmds[VGPU_LMEM].enabled) && !vgpuCmds[VGPU_CREATE].enabled) {
+		ERR("Error: -n and --lmem can only be used with -c/--create.\n");
+		return ZE_RESULT_ERROR_INVALID_ARGUMENT;
+	}
+
 	// If create, delete or list commands are provided, then the user must also provide a device as well
 	if ((vgpuCmds[vgpuCmdType::VGPU_CREATE].enabled || vgpuCmds[vgpuCmdType::VGPU_REMOVE].enabled ||
 		 vgpuCmds[vgpuCmdType::VGPU_LIST].enabled) &&
 		!vgpuCmds[vgpuCmdType::VGPU_DEVICE].enabled) {
 		ERR("Error: Create/Remove/List require a device to be provided as a command line option.\n");
 		return ZE_RESULT_ERROR_INVALID_ARGUMENT;
+	}
+
+	// Validate the create request before touching any device, so typing mistakes are reported first
+	requestedVfCount = 0;
+	requestedVfLmem.clear();
+	if (vgpuCmds[VGPU_CREATE].enabled) {
+		std::string error;
+		if (!vgpuCmds[VGPU_NUMBER].enabled) {
+			ERR("Error: -c/--create requires -n <number of virtual GPUs>.\n");
+			return ZE_RESULT_ERROR_INVALID_ARGUMENT;
+		}
+		if (!parseVgpuCount(vgpuCmds[VGPU_NUMBER].val, requestedVfCount, error)) {
+			ERR("Error: {}\n", error.c_str());
+			return ZE_RESULT_ERROR_INVALID_ARGUMENT;
+		}
+		if (vgpuCmds[VGPU_LMEM].enabled &&
+			!parseVgpuMemoryList(vgpuCmds[VGPU_LMEM].val, requestedVfCount, requestedVfLmem, error)) {
+			ERR("Error: {}\n", error.c_str());
+			return ZE_RESULT_ERROR_INVALID_ARGUMENT;
+		}
 	}
 
 	result = args->sm.findDevice(vgpuCmds[vgpuCmdType::VGPU_DEVICE].val.c_str(), &deviceList);
@@ -494,6 +732,12 @@ int cmdVgpu::run(arg_struct *args)
 	// Iterate through the device list and execute the command
 	for (auto &device : deviceList) {
 		// Gate unsupported command options on iGPU using per-command capability metadata.
+		if (vgpuCmds[VGPU_LMEM].enabled && device.dev->isIGPU()) {
+			ERR("Error: --lmem is not supported on integrated GPU device id {}: its virtual GPUs share system "
+				"memory. Omit --lmem.\n",
+				device.index);
+			return ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
+		}
 		for (const auto &cmd : vgpuCmds) {
 			if (cmd.second.enabled && !cmd.second.canRunOnIGPU && device.dev->isIGPU()) {
 				ERR("Command option is not supported for integrated GPU device id: {}\n", device.index);

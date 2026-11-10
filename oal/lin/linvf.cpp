@@ -8,13 +8,18 @@
 #include <osvf.h>
 #include <debug.h>
 #include "utility/logger/logger.h"
+#include "utility/compat/format.h"
+#include <cerrno>
+#include <cstring>
 #include <fstream>
+#include <functional>
 #include <vector>
 #include "lin.h"
 #include <sstream>
 #include <pciaccess.h>
 #include <dirent.h>
 #include <file_io.h>
+#include "vf_lmem.h"
 
 #define OFFSET_TOTAL_VF 0x0E
 #define OFFSET_INITIAL_VF 0x0C
@@ -280,22 +285,6 @@ static std::string getSriovAdminPath(const std::string &drmCardName)
 }
 
 /**
- * @brief Round a positive integer down to the nearest power of two
- *
- * @param[in] value Value to round down
- * @return uint64_t Rounded power-of-two value, or 0 when value is 0
- */
-static uint64_t roundDownPowOfTwo(uint64_t value)
-{
-	uint64_t rounded = 0;
-	while (value != 0) {
-		rounded = value;
-		value &= (value - 1);
-	}
-	return rounded;
-}
-
-/**
  * @brief Parse a VRAM debugfs line into bytes
  *
  * Accepts raw byte values as well as KiB, MiB, or GiB suffixed values.
@@ -328,40 +317,6 @@ static uint64_t parseVramValueInBytes(const std::string &line)
 		return value * 1024ULL;
 	}
 	return value;
-}
-
-/**
- * @brief Read available VRAM size from xe debugfs
- *
- * Reads the "size" entry from the VRAM manager entry and returns the parsed value.
- *
- * @param[in] bdfAddress PCI BDF address (e.g., "0000:03:00.0")
- * @return uint64_t Available VRAM size in bytes, or 0 on failure
- */
-static uint64_t readAvailableVram(const std::string &bdfAddress)
-{
-	std::string mmPath = resolveVramMgrDebugfsPath("/sys/kernel/debug/dri/" + bdfAddress);
-	std::ifstream ifs(mmPath);
-	std::string line;
-
-	if (!ifs.is_open()) {
-		ERR("{} {}\n", errno == EACCES ? "Permission denied opening" : "Failed to open", mmPath.c_str());
-		return 0;
-	}
-
-	while (std::getline(ifs, line)) {
-		if (line.length() >= MAX_PATH) {
-			break;
-		}
-		if (line.find("size") == std::string::npos) {
-			continue;
-		}
-
-		return parseVramValueInBytes(line);
-	}
-
-	ERR("Failed to parse available VRAM from {}\n", mmPath.c_str());
-	return 0;
 }
 
 /**
@@ -406,9 +361,9 @@ static uint64_t readFreeGgttSize(const std::string &bdfAddress)
  *
  * The figure is informational - no caller treats its absence as a failure - so an
  * entry that is missing or unreadable is reported at debug level only, on any
- * device type. VF creation sizes its LMEM quota through readAvailableVram(),
- * which does report an error, and the spare-resource reads in loadSriovData()
- * still decide whether the device is in SR-IOV mode.
+ * device type. VF creation budgets LMEM through readVfLmemBudget(), which only
+ * falls back to this figure, with a warning, and the spare-resource reads in
+ * loadSriovData() still decide whether the device is in SR-IOV mode.
  *
  * @param[in] path The debugfs path for the device (e.g., /sys/kernel/debug/dri/0000:03:00.0)
  * @return uint64_t Free LMEM size in bytes, or 0 if unable to read or parse the information
@@ -441,22 +396,98 @@ static uint64_t getFreeLmemSize(const std::string &path)
 }
 
 /**
- * @brief Provision VF resources through the sysfs sriov_admin interface
+ * @brief debugfs directory of a VF
  *
- * @param[in] sriovAdminPath sriov_admin sysfs base path
- * @param[in] numVfs Number of Virtual Functions to create
- * @param[in] lmem Local memory size per VF in bytes
- * @param[in] isIGPU true if the device is an integrated GPU
- * @return bool true on success, false if any sriov_admin file could not be written
+ * @param[in] bdfAddress PCI BDF address (e.g., "0000:03:00.0")
+ * @param[in] vfNum VF number, starting at 1
+ * @return std::string e.g. /sys/kernel/debug/dri/0000:03:00.0/gt0/vf1
  */
-static bool provisionVfsSysfs(const std::string &sriovAdminPath, uint32_t numVfs, uint64_t lmem, bool isIGPU)
+static std::string vfDebugfsPath(const std::string &bdfAddress, uint32_t vfNum)
 {
-	if (isIGPU) {
-		return true;
+	return "/sys/kernel/debug/dri/" + bdfAddress + "/gt0/vf" + std::to_string(vfNum);
+}
+
+/**
+ * @brief Path of the file holding a VF's LMEM quota
+ *
+ * @param[in] sriovAdminPath sriov_admin sysfs base path, empty to use debugfs
+ * @param[in] bdfAddress PCI BDF address (e.g., "0000:03:00.0")
+ * @param[in] vfNum VF number, starting at 1
+ * @return std::string sriov_admin vram_quota, or the debugfs lmem_quota without sriov_admin
+ */
+static std::string vfLmemQuotaPath(const std::string &sriovAdminPath, const std::string &bdfAddress, uint32_t vfNum)
+{
+	return sriovAdminPath.empty() ? vfDebugfsPath(bdfAddress, vfNum) + "/lmem_quota"
+								  : sriovAdminPath + "/vf" + std::to_string(vfNum) + "/profile/vram_quota";
+}
+
+/**
+ * @brief Read the LMEM quota currently provisioned to a VF
+ *
+ * @param[in] sriovAdminPath sriov_admin sysfs base path, empty to use debugfs
+ * @param[in] bdfAddress PCI BDF address (e.g., "0000:03:00.0")
+ * @param[in] vfNum VF number, starting at 1
+ * @param[out] bytes Quota in bytes, 0 if none is provisioned
+ * @return bool false if the quota file is missing, unreadable or not a number
+ */
+static bool readVfLmemQuota(const std::string &sriovAdminPath, const std::string &bdfAddress, uint32_t vfNum,
+							uint64_t &bytes)
+{
+	std::string value;
+	if (readFile(vfLmemQuotaPath(sriovAdminPath, bdfAddress, vfNum), value) != 0) {
+		return false;
 	}
+	try {
+		size_t parsed = 0;
+		bytes = std::stoull(value, &parsed);
+		return parsed == value.size();
+	} catch (const std::exception &) {
+		return false;
+	}
+}
+
+/**
+ * @brief Read the LMEM quota each of VF1..numVfs holds now
+ *
+ * @return std::vector<uint64_t> Quota in bytes per VF, index 0 is VF1; 0 where unreadable
+ */
+static std::vector<uint64_t> readVfLmemQuotas(const std::string &sriovAdminPath, const std::string &bdfAddress,
+											  uint32_t numVfs)
+{
+	std::vector<uint64_t> quotas(numVfs, 0);
 	for (uint32_t vfNum = 1; vfNum <= numVfs; vfNum++) {
-		std::string quotaPath = sriovAdminPath + "/vf" + std::to_string(vfNum) + "/profile/vram_quota";
-		if (writeFile(quotaPath, std::to_string(lmem)) != 0) {
+		if (!readVfLmemQuota(sriovAdminPath, bdfAddress, vfNum, quotas[vfNum - 1])) {
+			quotas[vfNum - 1] = 0;
+		}
+	}
+	return quotas;
+}
+
+/**
+ * @brief Release LMEM still reserved for VFs that are not being created
+ *
+ * A quota written while VFs are disabled (by hand, or by an earlier attempt)
+ * survives enabling and disabling a smaller VF count, and keeps its memory out
+ * of reach of the VFs being created. The releases are recorded in @p txn so a
+ * failed creation restores them.
+ *
+ * @param[in,out] txn Transaction recording every value changed
+ * @param[in] sriovAdminPath sriov_admin sysfs base path, empty to use debugfs
+ * @param[in] bdfAddress PCI BDF address (e.g., "0000:03:00.0")
+ * @param[in] firstVf First VF number not being created
+ * @param[in] totalVfs Highest VF number the device supports
+ * @return bool false if a reserved quota could not be released
+ */
+static bool releaseUnusedVfLmem(SriovConfigTransaction &txn, const std::string &sriovAdminPath,
+								const std::string &bdfAddress, uint32_t firstVf, uint32_t totalVfs)
+{
+	for (uint32_t vfNum = firstVf; vfNum <= totalVfs; vfNum++) {
+		uint64_t quota = 0;
+		if (!readVfLmemQuota(sriovAdminPath, bdfAddress, vfNum, quota) || quota == 0) {
+			continue;
+		}
+		DBG("Releasing {} bytes of LMEM reserved for unused VF{}\n", quota, vfNum);
+		if (!txn.set(vfLmemQuotaPath(sriovAdminPath, bdfAddress, vfNum), "0")) {
 			return false;
 		}
 	}
@@ -464,19 +495,249 @@ static bool provisionVfsSysfs(const std::string &sriovAdminPath, uint32_t numVfs
 }
 
 /**
- * @brief Provision VF resources through the legacy debugfs interface
+ * @brief Determine how much LMEM the driver can provision to the requested VFs
  *
- * Splits free LMEM, free GGTT, doorbells and contexts equally across the VFs.
+ * Uses the same figures as the xe driver's own limit (pf_query_max_lmem()): free
+ * VRAM less the PF spare. Quotas still held by VF1..numVfs are counted as free:
+ * the quotas are written shrinking VFs first (vfLmemWriteOrder()), so their
+ * memory is released before any VF that grows allocates more.
  *
  * @param[in] bdfAddress PCI BDF address (e.g., "0000:03:00.0")
+ * @param[in] sriovAdminPath sriov_admin sysfs base path, empty to use debugfs
+ * @param[in] numVfs Number of VFs about to be provisioned
+ * @param[out] budget Bytes available for VF LMEM quotas
+ * @param[out] currentQuotas LMEM VF1..numVfs hold now in bytes, index 0 is VF1
+ * @return bool true if the free VRAM could be read
+ */
+static bool readVfLmemBudget(const std::string &bdfAddress, const std::string &sriovAdminPath, uint32_t numVfs,
+							 uint64_t &budget, std::vector<uint64_t> &currentQuotas)
+{
+	const std::string debugfsPath = "/sys/kernel/debug/dri/" + bdfAddress;
+	std::string vramMgr;
+	uint64_t freeVram = 0;
+
+	const std::string vramMgrPath = resolveVramMgrDebugfsPath(debugfsPath);
+	if (readFile(vramMgrPath, vramMgr) == 0) {
+		freeVram = parseVramMgrBuddyFree(vramMgr);
+	}
+	if (freeVram == 0) {
+		freeVram = getFreeLmemSize(debugfsPath);
+		if (freeVram == 0) {
+			ERR("Cannot read free device memory from {}. Is debugfs mounted?\n", vramMgrPath.c_str());
+			return false;
+		}
+		ERR("Warning: could not read the free VRAM figure from {}. Using the CPU-visible free memory instead, "
+			"which can be less than the driver allows for virtual GPUs.\n",
+			vramMgrPath.c_str());
+	}
+
+	std::string spareString;
+	uint64_t pfSpare = 0;
+	if (readFile(debugfsPath + "/gt0/pf/lmem_spare", spareString) == 0) {
+		try {
+			pfSpare = std::stoull(spareString);
+		} catch (const std::exception &) {
+			pfSpare = 0;
+		}
+	}
+
+	currentQuotas = readVfLmemQuotas(sriovAdminPath, bdfAddress, numVfs);
+	uint64_t reclaimable = 0;
+	for (const uint64_t quota : currentQuotas) {
+		reclaimable += quota;
+	}
+
+	budget = vfLmemBudget(freeVram, reclaimable, pfSpare, VF_LMEM_ALIGNMENT_BYTES);
+	DBG("VF LMEM budget: free {} + reclaimable {} - spare {} = {}\n", freeVram, reclaimable, pfSpare, budget);
+	return true;
+}
+
+/**
+ * @brief Describe the provisioning step a transaction failed on
+ *
+ * @param[in] txn Transaction whose last set() failed
+ * @return std::string e.g. "could not write .../vf2/profile/vram_quota: No space left on device"
+ */
+static std::string describeFailedWrite(const SriovConfigTransaction &txn)
+{
+	const std::string &path = txn.failedPath();
+	const int error = txn.failedErrno();
+	const bool isQuota = path.size() >= 10 && (path.compare(path.size() - 10, 10, "vram_quota") == 0 ||
+											   path.compare(path.size() - 10, 10, "lmem_quota") == 0);
+	// The driver reports a quota it cannot allocate as EIO (sriov_admin) or ENOSPC/ENOMEM (debugfs)
+	if (isQuota && (error == EIO || error == ENOSPC || error == ENOMEM)) {
+		const size_t vfPos = path.rfind("/vf");
+		const std::string vf =
+			vfPos == std::string::npos ? "a VF" : "VF" + path.substr(vfPos + 3, path.find('/', vfPos + 1) - vfPos - 3);
+		uint64_t bytes = 0;
+		try {
+			bytes = std::stoull(txn.failedValue());
+		} catch (const std::exception &) {
+			bytes = 0;
+		}
+		return xpum::compat::format("the driver could not reserve {} MiB of device memory for {} ({})",
+									bytes / ONE_MB_IN_BYTES, vf, strerror(error));
+	}
+
+	std::string reason = "could not write " + path;
+	if (txn.failedErrno() != 0) {
+		reason += ": " + std::string(strerror(txn.failedErrno()));
+	}
+	return reason;
+}
+
+/**
+ * @brief Report a rollback that could not restore every setting
+ *
+ * @param[in] unrestoredPaths Settings the rollback could not restore
+ * @param[in] bdfAddress PCI BDF address, for the clean-up hint
+ * @param[in] reason Why provisioning failed
+ */
+static void reportIncompleteRollback(const std::vector<std::string> &unrestoredPaths, const std::string &bdfAddress,
+									 const std::string &reason)
+{
+	ERR("Virtual GPU provisioning failed: {}. Rollback was incomplete; these settings could not be restored:\n",
+		reason.c_str());
+	for (const auto &path : unrestoredPaths) {
+		ERR("  {}\n", path.c_str());
+	}
+	ERR("Remove the virtual GPUs on {} (vgpu -r) before trying again.\n", bdfAddress.c_str());
+}
+
+/**
+ * @brief Undo a failed provisioning attempt and tell the user what state the device is in
+ *
+ * @param[in,out] txn Transaction holding the changes to undo
+ * @param[in] bdfAddress PCI BDF address, for the clean-up hint
+ * @param[in] reason Why provisioning failed
+ */
+static void rollbackAndReport(SriovConfigTransaction &txn, const std::string &bdfAddress, const std::string &reason)
+{
+	if (txn.rollback()) {
+		ERR("Virtual GPU provisioning failed: {}. All changes were rolled back.\n", reason.c_str());
+		return;
+	}
+	reportIncompleteRollback(txn.unrestoredPaths(), bdfAddress, reason);
+}
+
+/**
+ * @brief Write the VF LMEM quotas, shrinking VFs first
+ *
+ * @param[in,out] txn Transaction recording every value changed
+ * @param[in] quotaPath Returns the quota file of a VF, given its number
+ * @param[in] current LMEM each VF holds now in bytes, index 0 is VF1
+ * @param[in] target LMEM each VF should hold in bytes, index 0 is VF1
+ * @return bool false if a quota could not be written
+ */
+static bool writeVfLmemQuotas(SriovConfigTransaction &txn, const std::function<std::string(uint32_t)> &quotaPath,
+							  const std::vector<uint64_t> &current, const std::vector<uint64_t> &target)
+{
+	for (const size_t index : vfLmemWriteOrder(current, target)) {
+		if (index < current.size() && current[index] == target[index]) {
+			continue;
+		}
+		if (!txn.set(quotaPath(static_cast<uint32_t>(index + 1)), std::to_string(target[index]))) {
+			return false;
+		}
+	}
+	return true;
+}
+
+/**
+ * @brief The LMEM quota each VF is to be written with
+ *
+ * @param[in] lmem Requested LMEM per VF in bytes; empty to let the driver size them
  * @param[in] numVfs Number of Virtual Functions to create
- * @param[in] lmem Requested local memory size per VF in bytes
+ * @return std::vector<uint64_t> @p lmem, or zero for every VF - an unprovisioned VF
+ *         is what makes the driver provision fair shares when the VFs are enabled
+ */
+static std::vector<uint64_t> vfLmemTargets(const std::vector<uint64_t> &lmem, uint32_t numVfs)
+{
+	return lmem.empty() ? std::vector<uint64_t>(numVfs, 0) : lmem;
+}
+
+/**
+ * @brief Provision VF resources through the sysfs sriov_admin interface
+ *
+ * @param[in,out] txn Transaction recording every value changed
+ * @param[in] sriovAdminPath sriov_admin sysfs base path
+ * @param[in] numVfs Number of Virtual Functions to create
+ * @param[in] lmem Local memory size per VF in bytes, index 0 is VF1; empty to let the driver size them
+ * @param[in] currentLmem LMEM each VF holds now in bytes, index 0 is VF1
+ * @param[in] isIGPU true if the device is an integrated GPU
+ * @return bool true on success, false if any sriov_admin file could not be written
+ */
+static bool provisionVfsSysfs(SriovConfigTransaction &txn, const std::string &sriovAdminPath, uint32_t numVfs,
+							  const std::vector<uint64_t> &lmem, const std::vector<uint64_t> &currentLmem, bool isIGPU)
+{
+	if (isIGPU) {
+		return true;
+	}
+	return writeVfLmemQuotas(
+		txn,
+		[&sriovAdminPath](uint32_t vfNum) {
+			return sriovAdminPath + "/vf" + std::to_string(vfNum) + "/profile/vram_quota";
+		},
+		currentLmem, vfLmemTargets(lmem, numVfs));
+}
+
+/**
+ * @brief Clear the quotas left in every VF's debugfs directory
+ *
+ * @param[in,out] txn Transaction recording every value changed, so a failed creation puts them back
+ * @param[in] bdfAddress PCI BDF address (e.g., "0000:03:00.0")
+ * @return bool false if a quota could not be cleared
+ */
+static bool clearVfQuotasDebugfs(SriovConfigTransaction &txn, const std::string &bdfAddress)
+{
+	for (uint32_t vfNum = 1; fileExists(vfDebugfsPath(bdfAddress, vfNum)); vfNum++) {
+		for (const char *quota : {"lmem_quota", "ggtt_quota", "doorbells_quota", "contexts_quota"}) {
+			if (!txn.set(vfDebugfsPath(bdfAddress, vfNum) + "/" + quota, "0")) {
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+/**
+ * @brief Ask the driver to size the VFs itself when they are enabled
+ *
+ * Any value written to a VF's debugfs quota files, even 0 and even long ago,
+ * makes the driver treat the VFs as provisioned by hand, and VFs left at 0 are
+ * then enabled with no LMEM. Writing sriov/restore_auto_provisioning clears
+ * every VF quota and returns the driver to automatic provisioning. This is best
+ * effort: without debugfs, readBackVfLmem() catches a VF left without LMEM.
+ *
+ * @param[in] bdfAddress PCI BDF address (e.g., "0000:03:00.0")
+ */
+static void restoreAutoProvisioning(const std::string &bdfAddress)
+{
+	const std::string restorePath = "/sys/kernel/debug/dri/" + bdfAddress + "/sriov/restore_auto_provisioning";
+	if (!fileExists(restorePath) || writeFile(restorePath, "1") != 0) {
+		DBG("Could not restore automatic VF provisioning through {}\n", restorePath.c_str());
+	}
+}
+
+/**
+ * @brief Provision VF resources through the legacy debugfs interface
+ *
+ * Sets each VF's LMEM quota as requested and splits free GGTT, doorbells and
+ * contexts equally across the VFs. When the driver is to size the VFs, the
+ * quotas left from earlier runs are cleared instead.
+ *
+ * @param[in,out] txn Transaction recording every value changed
+ * @param[in] bdfAddress PCI BDF address (e.g., "0000:03:00.0")
+ * @param[in] numVfs Number of Virtual Functions to create
+ * @param[in] lmem Local memory size per VF in bytes, index 0 is VF1; empty to let the driver size them
+ * @param[in] currentLmem LMEM each VF holds now in bytes, index 0 is VF1
  * @param[in] isIGPU true if the device is an integrated GPU
  * @return bool true on success, false on failure
  */
-static bool provisionVfsDebugfs(const std::string &bdfAddress, uint32_t numVfs, uint64_t lmem, bool isIGPU)
+static bool provisionVfsDebugfs(SriovConfigTransaction &txn, const std::string &bdfAddress, uint32_t numVfs,
+								const std::vector<uint64_t> &lmem, const std::vector<uint64_t> &currentLmem,
+								bool isIGPU)
 {
-	std::string debugfsPath = std::string("/sys/kernel/debug/dri/") + bdfAddress;
 	if (numVfs == 0) {
 		return false;
 	}
@@ -485,59 +746,60 @@ static bool provisionVfsDebugfs(const std::string &bdfAddress, uint32_t numVfs, 
 		return true;
 	}
 
-	const uint64_t totalLmem = getFreeLmemSize(debugfsPath);
+	if (lmem.empty()) {
+		return clearVfQuotasDebugfs(txn, bdfAddress);
+	}
+
+	const auto vfPath = [&bdfAddress](uint32_t vfNum) { return vfDebugfsPath(bdfAddress, vfNum); };
+	if (!writeVfLmemQuotas(
+			txn, [&vfPath](uint32_t vfNum) { return vfPath(vfNum) + "/lmem_quota"; }, currentLmem, lmem)) {
+		return false;
+	}
+
 	const uint64_t totalGgtt = readFreeGgttSize(bdfAddress);
-	if (totalGgtt == 0 || (!isIGPU && (totalLmem == 0 || lmem > totalLmem / numVfs))) {
+	if (totalGgtt == 0) {
 		ERR("Insufficient or unavailable debugfs resources for VF creation\n");
 		return false;
 	}
-	const uint64_t lmemQuota = totalLmem / numVfs;
 	const uint64_t ggttQuota = (totalGgtt / numVfs) / 10 * 9;
 
-	struct QuotaSetting
-	{
-		std::string path;
-		std::string value;
-		std::string originalValue;
-	};
-	std::vector<QuotaSetting> quotaSettings;
 	for (uint32_t vfNum = 1; vfNum <= numVfs; vfNum++) {
-		std::string vfDebugfsPath = debugfsPath + "/gt0/vf" + std::to_string(vfNum);
-		if (lmem > lmemQuota) {
-			ERR("Requested VF LMEM {} must be less than the available per-VF quota {}\n", lmem, lmemQuota);
-			return false;
-		}
-		quotaSettings.push_back({vfDebugfsPath + "/lmem_quota", std::to_string(lmem), {}});
-		quotaSettings.push_back({vfDebugfsPath + "/ggtt_quota", std::to_string(ggttQuota), {}});
-		quotaSettings.push_back({vfDebugfsPath + "/doorbells_quota", std::to_string(VF_DOORBELLS_QUOTA / numVfs), {}});
-		quotaSettings.push_back({vfDebugfsPath + "/contexts_quota", std::to_string(VF_CONTEXTS_QUOTA / numVfs), {}});
-	}
-
-	for (auto &setting : quotaSettings) {
-		if (readFile(setting.path, setting.originalValue) != 0) {
-			ERR("Failed to read existing debugfs quota {}\n", setting.path.c_str());
+		if (!txn.set(vfPath(vfNum) + "/ggtt_quota", std::to_string(ggttQuota)) ||
+			!txn.set(vfPath(vfNum) + "/doorbells_quota", std::to_string(VF_DOORBELLS_QUOTA / numVfs)) ||
+			!txn.set(vfPath(vfNum) + "/contexts_quota", std::to_string(VF_CONTEXTS_QUOTA / numVfs))) {
 			return false;
 		}
 	}
+	return true;
+}
 
-	for (size_t index = 0; index < quotaSettings.size(); index++) {
-		if (writeFile(quotaSettings[index].path, quotaSettings[index].value) == 0) {
-			continue;
+/**
+ * @brief Read back the LMEM the enabled VFs were given
+ *
+ * The driver enables a VF it has given no LMEM without complaint, and sizes the
+ * VFs itself when no quota was written, so the result is checked rather than assumed.
+ *
+ * @param[in] sriovAdminPath sriov_admin sysfs base path, empty to use debugfs
+ * @param[in] bdfAddress PCI BDF address (e.g., "0000:03:00.0")
+ * @param[in] numVfs Number of VFs enabled
+ * @param[out] actualLmem LMEM per VF in bytes, index 0 is VF1
+ * @param[out] reason Why the result is unusable, set only on failure
+ * @return bool false if a VF's quota is unreadable or zero
+ */
+static bool readBackVfLmem(const std::string &sriovAdminPath, const std::string &bdfAddress, uint32_t numVfs,
+						   std::vector<uint64_t> &actualLmem, std::string &reason)
+{
+	actualLmem.assign(numVfs, 0);
+	for (uint32_t vfNum = 1; vfNum <= numVfs; vfNum++) {
+		if (!readVfLmemQuota(sriovAdminPath, bdfAddress, vfNum, actualLmem[vfNum - 1])) {
+			reason = "could not read the device memory given to VF" + std::to_string(vfNum) + " from " +
+					 vfLmemQuotaPath(sriovAdminPath, bdfAddress, vfNum);
+			return false;
 		}
-
-		ERR("Failed to write debugfs quota {}\n", quotaSettings[index].path.c_str());
-		bool rollbackSucceeded = true;
-		for (size_t rollbackIndex = index + 1; rollbackIndex > 0; rollbackIndex--) {
-			const auto &setting = quotaSettings[rollbackIndex - 1];
-			if (writeFile(setting.path, setting.originalValue) != 0) {
-				ERR("Failed to restore debugfs quota {}\n", setting.path.c_str());
-				rollbackSucceeded = false;
-			}
+		if (actualLmem[vfNum - 1] == 0) {
+			reason = "the driver enabled VF" + std::to_string(vfNum) + " without any device memory";
+			return false;
 		}
-		if (!rollbackSucceeded) {
-			ERR("Debugfs quota rollback was incomplete\n");
-		}
-		return false;
 	}
 	return true;
 }
@@ -546,33 +808,90 @@ static bool provisionVfsDebugfs(const std::string &bdfAddress, uint32_t numVfs, 
  * @brief Internal function to create SRIOV Virtual Functions
  *
  * Programs per-VF resources through sriov_admin, falling back to debugfs when the
- * sysfs interface is missing or its files cannot be written, then enables the
- * requested VF count.
+ * sysfs interface is missing or its files cannot be written (e.g. vram_quota is
+ * read-only on devices without LMTT), then enables the requested VF count and,
+ * on a discrete GPU, checks the LMEM each VF was given. Without requested
+ * sizes, automatic provisioning is restored first.
+ * Creation is all-or-nothing: on any failure every value changed in @p txn,
+ * including those made by the caller, is restored.
  *
+ * @param[in,out] txn Transaction recording every value changed
  * @param[in] drmPath DRM card name (e.g., "card0")
+ * @param[in] sriovAdminPath sriov_admin sysfs base path, empty if not available
  * @param[in] bdfAddress PCI BDF address (e.g., "0000:03:00.0")
  * @param[in] numVfs Number of Virtual Functions to create
- * @param[in] lmem Local memory size per VF in bytes
+ * @param[in] lmem Local memory size per VF in bytes, index 0 is VF1; empty on iGPU or to let the driver size them
+ * @param[in] currentLmem LMEM each VF holds now in bytes, index 0 is VF1 (empty on iGPU)
  * @param[in] isIGPU true if the device is an integrated GPU
+ * @param[out] actualLmem LMEM each VF was given in bytes, index 0 is VF1 (empty on iGPU)
  * @return bool true on success, false on failure
  */
-static bool createVfInternal(const std::string &drmPath, const std::string &bdfAddress, uint32_t numVfs, uint64_t lmem,
-							 bool isIGPU)
+static bool createVfInternal(SriovConfigTransaction &txn, const std::string &drmPath, const std::string &sriovAdminPath,
+							 const std::string &bdfAddress, uint32_t numVfs, const std::vector<uint64_t> &lmem,
+							 const std::vector<uint64_t> &currentLmem, bool isIGPU, std::vector<uint64_t> &actualLmem)
 {
-	std::string devicePathString = std::string("/sys/class/drm/") + drmPath + "/device";
-	std::string sriovAdminPath = getSriovAdminPath(drmPath);
+	const std::string devicePathString = std::string("/sys/class/drm/") + drmPath + "/device";
+	const size_t provisioningStart = txn.mark();
+	bool provisioned = false;
 
-	if (sriovAdminPath.empty() || !provisionVfsSysfs(sriovAdminPath, numVfs, lmem, isIGPU)) {
-		INFO("Falling back to debugfs for VF provisioning\n");
-		if (!provisionVfsDebugfs(bdfAddress, numVfs, lmem, isIGPU)) {
-			return false;
+	if (!sriovAdminPath.empty()) {
+		provisioned = provisionVfsSysfs(txn, sriovAdminPath, numVfs, lmem, currentLmem, isIGPU);
+		if (!provisioned) {
+			// Undo the partial sysfs provisioning so the debugfs attempt starts from a clean state
+			const std::string reason = describeFailedWrite(txn);
+			INFO("sriov_admin provisioning failed ({}), falling back to debugfs\n", reason.c_str());
+			if (!txn.rollbackTo(provisioningStart)) {
+				// The device is in an unknown state: give up and undo the caller's changes too
+				std::vector<std::string> unrestored = txn.unrestoredPaths();
+				txn.rollback();
+				unrestored.insert(unrestored.end(), txn.unrestoredPaths().begin(), txn.unrestoredPaths().end());
+				reportIncompleteRollback(unrestored, bdfAddress, reason);
+				return false;
+			}
 		}
 	}
 
-	if (writeFile(devicePathString + "/sriov_drivers_autoprobe", "0") != 0) {
+	if (!provisioned && !provisionVfsDebugfs(txn, bdfAddress, numVfs, lmem, currentLmem, isIGPU)) {
+		rollbackAndReport(txn, bdfAddress,
+						  txn.failedPath().empty() ? "debugfs SR-IOV resources are unavailable"
+												   : describeFailedWrite(txn));
 		return false;
 	}
-	if (writeFile(devicePathString + "/sriov_numvfs", std::to_string(numVfs)) != 0) {
+
+	if (!isIGPU && lmem.empty()) {
+		restoreAutoProvisioning(bdfAddress);
+	}
+
+	if (!txn.set(devicePathString + "/sriov_drivers_autoprobe", "0")) {
+		rollbackAndReport(txn, bdfAddress, describeFailedWrite(txn));
+		return false;
+	}
+
+	const std::string numVfsPath = devicePathString + "/sriov_numvfs";
+	const int error = writeFile(numVfsPath, std::to_string(numVfs));
+	if (error != 0) {
+		rollbackAndReport(txn, bdfAddress,
+						  "the driver refused to enable " + std::to_string(numVfs) + " VFs" +
+							  (error != 0 ? ": " + std::string(strerror(error)) : std::string()));
+		return false;
+	}
+
+	std::string enabledVfs;
+	if (readFile(numVfsPath, enabledVfs) != 0 || enabledVfs != std::to_string(numVfs)) {
+		writeFile(numVfsPath, "0");
+		rollbackAndReport(txn, bdfAddress,
+						  "expected " + std::to_string(numVfs) + " VFs to be enabled but sriov_numvfs reads '" +
+							  enabledVfs + "'");
+		return false;
+	}
+
+	actualLmem.clear();
+	std::string reason;
+	if (!isIGPU && !readBackVfLmem(sriovAdminPath, bdfAddress, numVfs, actualLmem, reason)) {
+		// Disabling the VFs releases their LMEM; the rollback then restores the rest
+		writeFile(numVfsPath, "0");
+		rollbackAndReport(txn, bdfAddress, reason);
+		actualLmem.clear();
 		return false;
 	}
 	return true;
@@ -653,9 +972,12 @@ static std::string getCardNameFromDrmPath(const std::string &drmPath)
  * Main entry point for VF creation. Validates the device supports SRIOV,
  * reads configuration, checks resource availability, and creates the
  * requested number of Virtual Functions with appropriate resource allocation.
+ * On a discrete GPU, LMEM still reserved for VFs beyond the requested count is
+ * released first (and restored if creation fails).
  *
  * @param[in,out] di Pointer to DeviceSriovInfo structure containing device
- *                      information including BDF address, DRM path, and VF requirements
+ *                      information including BDF address, DRM path, and VF requirements.
+ *                      On success, vGpuMemorySizes holds the LMEM each VF was given.
  * @return int 0 on success, -1 on failure
  */
 int linCreateVFs(DeviceSriovInfo *di)
@@ -663,12 +985,9 @@ int linCreateVFs(DeviceSriovInfo *di)
 	TRACING();
 	std::string numVfsString;
 	std::string numVfsPath;
-	uint64_t availableVram = 0;
-	uint64_t maxVfLmem = 0;
 	std::string cardName = getCardNameFromDrmPath(di->drmPath);
 
-	DBG("Creating {} VFs with {} MiB memory\n", di->vGpuNumber, di->vGpuMemorySize);
-	di->vGpuMemorySize *= ONE_MB_IN_BYTES;
+	DBG("Creating {} VFs\n", di->vGpuNumber);
 
 	const bool sriovDataLoaded = loadSriovData(di);
 	if (!sriovDataLoaded) {
@@ -687,8 +1006,8 @@ int linCreateVFs(DeviceSriovInfo *di)
 
 	const int currentNumVfs = std::stoi(numVfsString);
 	if (currentNumVfs > 0) {
-		ERR("VFs are already enabled (sriov_numvfs={}). Remove existing VFs before creating {} VFs.\n", currentNumVfs,
-			di->vGpuNumber);
+		ERR("{} virtual GPUs are already enabled on {}. Remove them (vgpu -r) before creating {} new ones.\n",
+			currentNumVfs, di->bdfAddress.c_str(), di->vGpuNumber);
 		return -1;
 	}
 
@@ -721,21 +1040,71 @@ int linCreateVFs(DeviceSriovInfo *di)
 		}
 	}
 
+	const std::string sriovAdminPath = getSriovAdminPath(cardName);
+	SriovConfigTransaction txn;
+	std::vector<uint64_t> currentLmem;
 	if (!di->isIGPU) {
-		availableVram = readAvailableVram(di->bdfAddress);
-		if (availableVram == 0) {
+		// An empty list lets the driver size the VFs; otherwise there is one size per VF
+		if (!di->vGpuMemorySizes.empty() && di->vGpuMemorySizes.size() != di->vGpuNumber) {
+			ERR("Expected {} memory sizes for {} VFs, got {}\n", di->vGpuNumber, di->vGpuNumber,
+				di->vGpuMemorySizes.size());
 			return -1;
 		}
 
-		maxVfLmem = roundDownPowOfTwo(availableVram / (1 + di->vGpuNumber));
-		if (maxVfLmem == 0 || di->vGpuMemorySize > maxVfLmem) {
-			ERR("Requested VF LMEM {} exceeds the maximum allowed {} for {} VFs\n", di->vGpuMemorySize, maxVfLmem,
-				di->vGpuNumber);
+		uint32_t totalVfs = info.valid ? info.totalVFs : 0;
+		std::string totalVfsString;
+		if (totalVfs == 0 &&
+			readFile("/sys/bus/pci/devices/" + di->bdfAddress + "/sriov_totalvfs", totalVfsString) == 0) {
+			try {
+				totalVfs = static_cast<uint32_t>(std::stoul(totalVfsString));
+			} catch (const std::exception &) {
+				totalVfs = 0;
+			}
+		}
+		if (totalVfs == 0) {
+			// Without the VF count the unused VFs cannot be found, so memory they hold stays reserved
+			ERR("Warning: could not read the number of VFs {} supports. Device memory still reserved for "
+				"VFs beyond VF{} is not released.\n",
+				di->bdfAddress.c_str(), di->vGpuNumber);
+		}
+		if (!releaseUnusedVfLmem(txn, sriovAdminPath, di->bdfAddress, di->vGpuNumber + 1, totalVfs)) {
+			rollbackAndReport(txn, di->bdfAddress,
+							  "could not release device memory reserved for unused VFs: " + describeFailedWrite(txn));
 			return -1;
+		}
+
+		// Only requested sizes need a budget: without them the driver sizes the VFs itself
+		if (di->vGpuMemorySizes.empty()) {
+			currentLmem = readVfLmemQuotas(sriovAdminPath, di->bdfAddress, di->vGpuNumber);
+		} else {
+			uint64_t budget = 0;
+			if (!readVfLmemBudget(di->bdfAddress, sriovAdminPath, di->vGpuNumber, budget, currentLmem)) {
+				if (!txn.rollback()) {
+					reportIncompleteRollback(txn.unrestoredPaths(), di->bdfAddress, "free device memory is unreadable");
+				}
+				return -1;
+			}
+
+			std::string budgetError;
+			if (!checkVfLmemBudget(di->vGpuMemorySizes, budget, budgetError)) {
+				ERR("{}\n", budgetError.c_str());
+				if (!txn.rollback()) {
+					reportIncompleteRollback(txn.unrestoredPaths(), di->bdfAddress, budgetError);
+				}
+				return -1;
+			}
 		}
 	}
 
-	return createVfInternal(cardName, di->bdfAddress, di->vGpuNumber, di->vGpuMemorySize, di->isIGPU) ? 0 : -1;
+	std::vector<uint64_t> actualLmem;
+	if (!createVfInternal(txn, cardName, sriovAdminPath, di->bdfAddress, di->vGpuNumber, di->vGpuMemorySizes,
+						  currentLmem, di->isIGPU, actualLmem)) {
+		return -1;
+	}
+	if (!di->isIGPU) {
+		di->vGpuMemorySizes = actualLmem;
+	}
+	return 0;
 }
 
 /**
