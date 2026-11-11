@@ -87,18 +87,43 @@ std::optional<DmiReader::SlotInfo> DmiReader::findSlotForDevice(std::string_view
 
 		return (match != slots.end()) ? std::make_optional(*match) : std::nullopt;
 	};
+	const auto getBusNumber = [](std::string_view bdf) -> std::string_view {
+		const auto domainEnd = bdf.find(':');
+		if (domainEnd == std::string_view::npos) {
+			return {};
+		}
+		const auto busEnd = bdf.find(':', domainEnd + 1);
+		if (busEnd == std::string_view::npos) {
+			return {};
+		}
+		return bdf.substr(0, busEnd);
+	};
 
 	// Direct match first
 	if (auto directMatch = findSlotByBDF(deviceBdf)) {
 		return directMatch;
 	}
 
-	// Parent bridge matching with
+	// Match parent bridges by exact BDF first, then fall back to bus number.
 	const auto parentBdfs = getParentBridges(deviceBdf);
 
 	for (const auto &parentBdf : parentBdfs) {
 		if (auto parentMatch = findSlotByBDF(parentBdf)) {
 			return parentMatch;
+		}
+	}
+
+	// Several slot records can share a bus, so only trust a bus match when it is unique.
+	for (const auto &parentBdf : parentBdfs) {
+		const auto parentBus = getBusNumber(parentBdf);
+		if (parentBus.empty()) {
+			continue;
+		}
+		const auto isOnParentBus = [&getBusNumber, parentBus](const auto &slot) {
+			return slot.busAddress && getBusNumber(*slot.busAddress) == parentBus;
+		};
+		if (std::ranges::count_if(slots, isOnParentBus) == 1) {
+			return *std::ranges::find_if(slots, isOnParentBus);
 		}
 	}
 
