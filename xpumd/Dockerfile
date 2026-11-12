@@ -214,6 +214,7 @@ RUN --mount=type=cache,target=/go/pkg/mod/ \
     install -D dist/xpumd /out/usr/local/bin/xpumd && \
     install -D dist/xpuinfo-cli /out-devel/usr/local/bin/xpuinfo-cli && \
     install -D config-example.yaml /out/etc/xpumd/config-example.yaml && \
+    install -D config-minimal.yaml /out/etc/xpumd/config-minimal.yaml && \
     go -C dist tool -modfile $(pwd)/tools/go.mod \
         go-licenses save . \
                 --ignore github.com/intel/xpumanager/xpumd \
@@ -234,7 +235,7 @@ RUN --mount=type=cache,target=/go/pkg/mod/ \
 
 # Endpoints cannot be limited to localhost in a container,
 # as then accessing them would require using host networking
-RUN sed -i 's/127.0.0.1:/0.0.0.0:/' /out/etc/xpumd/config-example.yaml
+RUN sed -i 's/127.0.0.1:/0.0.0.0:/' /out/etc/xpumd/config-*.yaml
 
 
 # --- Backend from the released DEB package (BACKEND=deb) ---

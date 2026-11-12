@@ -1,0 +1,26 @@
+# Minimal XPUMD config, similar to the XPUM v1.x daemon / exporter.
+# Just Sysman (GPU metrics) receiver and Prometheus exporter, with
+# no logs handling, device watch or OTel (metrics, traces, logs)
+# API support enabled.
+
+receivers:
+  intel_xpu:
+    fail_on_sysman_init_error: true
+    collection_interval: 5s
+    sampling_interval: 1s
+    initial_delay: 1s
+    timeout: 0
+
+exporters:
+  prometheus:
+    endpoint: "127.0.0.1:8080"
+
+service:
+  telemetry:
+    logs:
+      level: info
+      disable_stacktrace: true
+  pipelines:
+    metrics:
+      receivers: [intel_xpu]
+      exporters: [prometheus]

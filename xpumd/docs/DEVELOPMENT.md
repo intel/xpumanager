@@ -48,18 +48,12 @@ make build
 ## Running
 
 ```bash
-sudo ./dist/xpumd --config config-example.yaml
+sudo ./dist/xpumd --config config-minimal.yaml
 ```
 
 > [!NOTE]
 > Extra privileges are required to get all the metrics, but some metrics
 > are available also without `sudo`, see [Metrics](../README.md#metrics).
-
-> [!NOTE]
-> If not running this through normal user session, one may need to specify
-> `intel_xpu_info` exporter socket directory with e.g. `XDG_RUNTIME_DIR=$PWD`
-> environment variable (or full socket path with the
-> `exporters.intel_xpu_info.endpoint` config option).
 
 ## Testing Prometheus exporter
 
@@ -75,6 +69,19 @@ curl --no-progress-meter http://localhost:8080/metrics
 > `--set exporters.prometheus.endpoint=0.0.0.0:8080` option.
 
 ## Testing device info exporter
+
+
+Use config file that enables additional XPUMD features:
+
+```bash
+sudo ./dist/xpumd --config config-example.yaml
+```
+
+> [!NOTE]
+> If not running this through normal user session, one may need to specify
+> `intel_xpu_info` exporter socket directory with e.g. `XDG_RUNTIME_DIR=$PWD`
+> environment variable (or full socket path with the
+> `exporters.intel_xpu_info.endpoint` config option).
 
 In another terminal, run the test client to receive device health information and changes:
 

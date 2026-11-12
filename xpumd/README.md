@@ -111,13 +111,17 @@ graph TB
 
 ### Standalone
 
-Run XPUM daemon with its example config (with `$TAG` being the desired release tag):
+Run XPUM daemon with its minimal (Prometheus exporter) example config
+(where `$TAG` is the desired release tag):
 
 ```bash
 docker run -it --rm --user 0 --cap-drop ALL --cap-add PERFMON --cap-add NET_ADMIN \
   --device /dev/dri --publish 8080:8080 ghcr.io/intel/xpumanager/xpumd:$TAG \
-  --config /etc/xpumd/config-example.yaml
+  --config /etc/xpumd/config-minimal.yaml
 ```
+
+Using `config-example.yaml` instead of `config-minimal.yaml`, will enable
+additional XPUMD features.
 
 For integration-style runs without a real Level Zero userspace driver, the
 image also ships a stub driver. See
