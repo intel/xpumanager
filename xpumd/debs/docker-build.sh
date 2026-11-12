@@ -83,11 +83,15 @@ fi
 echo "Building XPUMD ($XPUMD_VERSION) image:"
 echo "$IMAGE"
 
+# "label=disable" is needed for container builds with "RUN --mount" on hosts using SELinux + Podman
+DOCKER_SEC_OPT=$(docker --version 2>/dev/null | awk '/^podman/{print "--security-opt label=disable"}')
+
 echo
 set -ex
 # Real Docker requires explicit passing of proxy variables, Podman wrapper does not.
-# shellcheck disable=SC2154
-docker build -t "$IMAGE" \
+# Security option needs to be split, proxy settings come outside the script:
+# shellcheck disable=SC2086 disable=SC2154
+docker build $DOCKER_SEC_OPT -t "$IMAGE" \
   --build-arg "XPUMD_VERSION=$XPUMD_VERSION" \
   --build-arg BACKEND="local" \
   --build-arg FILES_DIR="debs/$DEB_DIR" \

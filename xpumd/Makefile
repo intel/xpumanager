@@ -114,20 +114,28 @@ race:
 	  GOFLAGS=-race go tool -modfile tools/go.mod builder --config=/dev/stdin
 	go -C dist build -race github.com/intel/xpumanager/xpumd/exporter/intelxpuinfo/xpuinfo-cli
 
+# "label=disable" is needed for container builds with "RUN --mount" on hosts using SELinux + Podman
+DOCKER_SEC_OPT=$(shell docker --version 2>/dev/null | awk '/^podman/{print "--security-opt label=disable"}')
+
 .PHONY: docker-build
 # Build the xpumd container images
 docker-build:
-	docker build --build-arg XPUMD_VERSION=$(XPUMD_VERSION) \
-	  --build-arg BACKEND=$(BACKEND) -t $(IMAGE_REPOSITORY):$(IMAGE_TAG) .
-	docker build --build-arg XPUMD_VERSION=$(XPUMD_VERSION) \
-	  --build-arg BACKEND=$(BACKEND) --target devel \
+	docker build $(DOCKER_SEC_OPT) \
+	  --build-arg XPUMD_VERSION=$(XPUMD_VERSION) \
+	  --build-arg BACKEND=$(BACKEND) \
+	  -t $(IMAGE_REPOSITORY):$(IMAGE_TAG) .
+	docker build --target devel $(DOCKER_SEC_OPT) \
+	  --build-arg XPUMD_VERSION=$(XPUMD_VERSION) \
+	  --build-arg BACKEND=$(BACKEND) \
 	  -t $(DEVEL_IMAGE_REPOSITORY):$(IMAGE_TAG) .
 
 .PHONY: docker-build-cover
 # Build devel image with coverage-instrumented binaries
 docker-build-cover:
-	docker build --build-arg XPUMD_VERSION=$(XPUMD_VERSION) \
-	  --build-arg BACKEND=$(BACKEND) --build-arg BUILD_TARGET=build-cover --target devel \
+	docker build --target devel $(DOCKER_SEC_OPT) \
+	  --build-arg XPUMD_VERSION=$(XPUMD_VERSION) \
+	  --build-arg BACKEND=$(BACKEND) \
+	  --build-arg BUILD_TARGET=build-cover \
 	  -t $(DEVEL_IMAGE_REPOSITORY):$(IMAGE_TAG) .
 
 .PHONY: generate
