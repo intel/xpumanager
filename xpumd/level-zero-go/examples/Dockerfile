@@ -158,10 +158,12 @@ RUN IGC_CORE_RELEASE=${IGC_CORE_VERSION%%+*} && \
     ldconfig
 
 # Install other compute-runtime build dependencies
+# - libnl-genl-3-dev: needed by Sysman for the netlink RAS counters & events, and fabric ports
 # - libtracefs-dev: needed by Sysman for the info log extension functionality
 # - libudev-dev: needed by Sysman for the (udev) events (e.g. device attach/detach)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     cmake \
+    libnl-genl-3-dev \
     libtracefs-dev \
     libudev-dev \
     ninja-build
