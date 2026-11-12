@@ -59,15 +59,16 @@ build-stub:
 	@echo "  SYSMAN_STUB_CONFIG=../level-zero-stub/example-config.yaml ./bin/list-sysman-stub"
 	@echo ""
 
+# "label=disable" is needed for container builds with "RUN --mount" on hosts using SELinux + Podman
+DOCKER_SEC_OPT=$(shell docker --version 2>/dev/null | awk '/^podman/{print "--security-opt label=disable"}')
+
 .PHONY: images
-# "label=disable" is needed for Dockerfile "RUN --mount" on hosts using Podman + SELinux
 images:
 	$(Q)for app in $(EXAMPLE_APPS); do \
 	    docker build -t $(IMAGE_REPO_BASE)/$$app:$(IMAGE_TAG) \
 	                 --build-arg APP=$$app \
 	                 --build-arg BACKEND=$(BACKEND) \
-	                 --security-opt label=disable \
-	                 --progress=plain \
+	                 --progress=plain $(DOCKER_SEC_OPT) \
 	                 -f Dockerfile .. || exit 1; \
 	done
 

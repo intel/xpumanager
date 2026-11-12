@@ -118,7 +118,7 @@ clean-coverage:
 # --- Lint targets ---
 
 # Same as in "ci-checks.yml" GH workflow.
-# "label=disable" is needed for host volume mounts on hosts using Podman + SELinux.
+# "label=disable" is needed for container host volume mounts on hosts using SELinux.
 .PHONY: golint
 # Run golangci-lint on all Go code
 golint:
