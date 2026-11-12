@@ -50,8 +50,11 @@ class LIBXPUM_API driver
 private:
 	ze_result_t findOneToken(std::string_view token, std::vector<devInfo> *devList);
 	// Builds the device list from sysman handles only (no zeInit). Used by the
-	// config --reset path; see init(bool skipZeInit).
+	// config --reset path (see init(bool skipZeInit)) and whenever zeInit fails.
 	ze_result_t smOnlyEnumerate();
+	// Reads a Sysman device's ZES_DEVICE_STATE_EXT_FLAG_* values; std::nullopt when the driver cannot tell.
+	[[nodiscard]] static std::optional<zes_device_state_ext_flags_t> readDevState(zes_device_handle_t zesDev,
+																				  const std::string &bdf, bool usable);
 	bool initialized;
 	uint32_t driverCount;
 	uint32_t totalZesDevicesCount;

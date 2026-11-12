@@ -12,10 +12,15 @@
 #include "driver_util.h"
 
 #include <array>
+#include <string_view>
 
 using xpum::detail::deduplicateByIndex;
+using xpum::detail::deviceConditionOf;
 using xpum::detail::deviceLevelIndex;
+using xpum::detail::deviceRecoveryActionOf;
+using xpum::detail::knownDevState;
 using xpum::detail::parseUint32;
+using xpum::detail::resetRecoveryActionOf;
 
 // ---------------------------------------------------------------------------
 // parseUint32
@@ -122,4 +127,133 @@ TEST_CASE("deviceLevelIndex: a single device-level handle is chosen")
 {
 	const std::array<ze_bool_t, 1> flags{0};
 	CHECK(deviceLevelIndex(flags) == std::optional<std::size_t>{0});
+}
+
+// ---------------------------------------------------------------------------
+// knownDevState
+// ---------------------------------------------------------------------------
+
+TEST_CASE("knownDevState: a successful call with flags gives the flags")
+{
+	for (const bool usable : {false, true}) {
+		CHECK(knownDevState(ZE_RESULT_SUCCESS, ZES_DEVICE_STATE_EXT_FLAG_NORMAL, usable) ==
+			  std::optional<zes_device_state_ext_flags_t>{ZES_DEVICE_STATE_EXT_FLAG_NORMAL});
+		// xe reports a device in boot or runtime survivability mode as wedged and in survivability mode
+		CHECK(knownDevState(ZE_RESULT_SUCCESS,
+							ZES_DEVICE_STATE_EXT_FLAG_WEDGED | ZES_DEVICE_STATE_EXT_FLAG_SURVIVABILITY, usable) ==
+			  std::optional<zes_device_state_ext_flags_t>{ZES_DEVICE_STATE_EXT_FLAG_WEDGED |
+														  ZES_DEVICE_STATE_EXT_FLAG_SURVIVABILITY});
+	}
+}
+
+TEST_CASE("knownDevState: no flags means the state is unknown")
+{
+	CHECK_FALSE(knownDevState(ZE_RESULT_SUCCESS, 0, false).has_value());
+	CHECK_FALSE(knownDevState(ZE_RESULT_SUCCESS, 0, true).has_value());
+}
+
+TEST_CASE("knownDevState: a driver without device state shows a usable device as normal")
+{
+	// zesDeviceGetState() is not supported on Windows
+	CHECK(knownDevState(ZE_RESULT_ERROR_UNSUPPORTED_FEATURE, 0, true) ==
+		  std::optional<zes_device_state_ext_flags_t>{ZES_DEVICE_STATE_EXT_FLAG_NORMAL});
+	CHECK_FALSE(knownDevState(ZE_RESULT_ERROR_UNSUPPORTED_FEATURE, 0, false).has_value());
+}
+
+TEST_CASE("knownDevState: any other failed call means the state is unknown, whatever it returned")
+{
+	for (const bool usable : {false, true}) {
+		CHECK_FALSE(knownDevState(ZE_RESULT_ERROR_UNKNOWN, ZES_DEVICE_STATE_EXT_FLAG_NORMAL, usable).has_value());
+		CHECK_FALSE(
+			knownDevState(ZE_RESULT_ERROR_SURVIVABILITY_MODE_DETECTED, ZES_DEVICE_STATE_EXT_FLAG_SURVIVABILITY, usable)
+				.has_value());
+	}
+}
+
+// ---------------------------------------------------------------------------
+// deviceConditionOf
+// ---------------------------------------------------------------------------
+
+TEST_CASE("deviceConditionOf: each state xe reports gets its name and recovery action")
+{
+	struct Expected
+	{
+		zes_device_state_ext_flags_t flags;
+		std::string_view state;
+		std::string_view action;
+		bool normal;
+	};
+	constexpr zes_device_state_ext_flags_t wedged = ZES_DEVICE_STATE_EXT_FLAG_WEDGED;
+	for (const Expected &e : {
+			 Expected{ZES_DEVICE_STATE_EXT_FLAG_NORMAL, "normal", "None", true},
+			 Expected{wedged | ZES_DEVICE_STATE_EXT_FLAG_SURVIVABILITY | ZES_DEVICE_STATE_EXT_FLAG_FLASH_OVERRIDE,
+					  "survivability mode (FDO)", "FDO firmware update and GPU reset", false},
+			 Expected{wedged | ZES_DEVICE_STATE_EXT_FLAG_SURVIVABILITY, "survivability mode",
+					  "Firmware update and GPU reset", false},
+			 Expected{ZES_DEVICE_STATE_EXT_FLAG_GPU_LOST, "GPU lost", "Reboot", false},
+			 Expected{ZES_DEVICE_STATE_EXT_FLAG_DRIVER_NOT_LOADED, "driver not loaded", "Load the kernel driver",
+					  false},
+			 Expected{wedged | xpum::detail::DEVICE_STATE_FLAG_POWER_OFF_PENDING, "power off pending",
+					  "Check the power-off reason", false},
+			 Expected{wedged, "wedged", "Reset", false},
+			 Expected{0, "unknown", "N/A", false},
+		 }) {
+		const auto condition = deviceConditionOf(e.flags);
+		CHECK_MESSAGE(condition.state == e.state, e.flags);
+		CHECK_MESSAGE(condition.recoveryAction == e.action, e.flags);
+		CHECK_MESSAGE(condition.normal == e.normal, e.flags);
+	}
+}
+
+TEST_CASE("deviceConditionOf: flash override is shown first, as FDO mode also sets wedged and survivability")
+{
+	CHECK(deviceConditionOf(ZES_DEVICE_STATE_EXT_FLAG_FLASH_OVERRIDE).state == "survivability mode (FDO)");
+	CHECK(deviceConditionOf(ZES_DEVICE_STATE_EXT_FLAG_SURVIVABILITY | ZES_DEVICE_STATE_EXT_FLAG_FLASH_OVERRIDE).state ==
+		  "survivability mode (FDO)");
+}
+
+TEST_CASE("deviceConditionOf: a device is not normal when another state is set alongside the normal flag")
+{
+	const auto condition = deviceConditionOf(ZES_DEVICE_STATE_EXT_FLAG_NORMAL | ZES_DEVICE_STATE_EXT_FLAG_WEDGED);
+	CHECK(condition.state == "wedged");
+	CHECK_FALSE(condition.normal);
+}
+
+// ---------------------------------------------------------------------------
+// resetRecoveryActionOf / deviceRecoveryActionOf
+// ---------------------------------------------------------------------------
+
+TEST_CASE("resetRecoveryActionOf: none, a repair, or any other reset reason")
+{
+	CHECK(resetRecoveryActionOf(0) == "None");
+	CHECK(resetRecoveryActionOf(ZES_RESET_REASON_FLAG_WEDGED) == "Reset");
+	CHECK(resetRecoveryActionOf(ZES_RESET_REASON_FLAG_REPAIR) == "Reset to repair");
+	CHECK(resetRecoveryActionOf(ZES_RESET_REASON_FLAG_WEDGED | ZES_RESET_REASON_FLAG_REPAIR) == "Reset to repair");
+}
+
+TEST_CASE("deviceRecoveryActionOf: a state that is not normal needs its own action, whatever the reset reasons")
+{
+	using Action = std::optional<std::string_view>;
+	CHECK(deviceRecoveryActionOf(ZES_DEVICE_STATE_EXT_FLAG_SURVIVABILITY, 0) ==
+		  Action{"Firmware update and GPU reset"});
+	CHECK(deviceRecoveryActionOf(ZES_DEVICE_STATE_EXT_FLAG_WEDGED | ZES_DEVICE_STATE_EXT_FLAG_SURVIVABILITY,
+								 std::nullopt) == Action{"Firmware update and GPU reset"});
+	CHECK(deviceRecoveryActionOf(ZES_DEVICE_STATE_EXT_FLAG_WEDGED, ZES_RESET_REASON_FLAG_REPAIR) == Action{"Reset"});
+}
+
+TEST_CASE("deviceRecoveryActionOf: a normal or unknown state takes the action from the reset reasons")
+{
+	using Action = std::optional<std::string_view>;
+	for (const zes_device_state_ext_flags_t state :
+		 {zes_device_state_ext_flags_t{ZES_DEVICE_STATE_EXT_FLAG_NORMAL}, zes_device_state_ext_flags_t{0}}) {
+		CHECK_MESSAGE(deviceRecoveryActionOf(state, 0) == Action{"None"}, state);
+		CHECK_MESSAGE(deviceRecoveryActionOf(state, ZES_RESET_REASON_FLAG_WEDGED) == Action{"Reset"}, state);
+		CHECK_MESSAGE(deviceRecoveryActionOf(state, ZES_RESET_REASON_FLAG_REPAIR) == Action{"Reset to repair"}, state);
+	}
+}
+
+TEST_CASE("deviceRecoveryActionOf: nothing is known when the state does not tell and the reset reasons cannot be read")
+{
+	CHECK_FALSE(deviceRecoveryActionOf(ZES_DEVICE_STATE_EXT_FLAG_NORMAL, std::nullopt).has_value());
+	CHECK_FALSE(deviceRecoveryActionOf(0, std::nullopt).has_value());
 }

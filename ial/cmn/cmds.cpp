@@ -5,8 +5,12 @@
  */
 
 #include "cmds.h"
+#include "driver_util.h"
 #include <algorithm>
+#include <iterator>
+#include <ranges>
 #include <string_view>
+#include <tuple>
 
 /**
  * @brief Prints formatted help information for command line interfaces
@@ -80,3 +84,58 @@ DriverMode cmds::driverMode(UNUSED std::span<char *const> cmdArgs) const { retur
  * @retval false  Default: a driver init failure ends the command.
  */
 bool cmds::recoversWithoutDriver(UNUSED std::span<char *const> cmdArgs) const { return false; }
+
+/**
+ * @brief Resolves a --device value against both the GPUs Level Zero reports and those listed for their state.
+ *
+ * Each comma-separated selector is looked up among the GPUs listed for their state (e.g. survivability
+ * mode) first, so one that names such a GPU is not also reported as an unknown device. A selector that
+ * names no GPU is reported and skipped.
+ *
+ * @param[in] sm   The driver that enumerated the GPUs.
+ * @param[in] spec Device indices or PCI addresses, comma-separated; empty selects every GPU.
+ *
+ * @return The selected GPUs of each kind, without duplicates, in the order they were named.
+ */
+/**
+ * @brief Moves the devices in survivability mode that have no compute handle to the devices shown by their state.
+ *
+ * When the compute runtime cannot come up, Sysman alone lists every device (see driver::smOnlyEnumerate()),
+ * including those in survivability mode. Such a device has only its state to show, so it is shown the way
+ * the devices listed for their state are; its index is unchanged.
+ *
+ * @param[in,out] selected The selected devices.
+ */
+static void showSurvivabilityByState(SelectedDevices &selected)
+{
+	auto stateOnly = [](const devInfo &d) { return d.deviceHdl == nullptr && d.dev->isInSurvMode(); };
+	std::ranges::copy_if(selected.normal, std::back_inserter(selected.survivability), stateOnly);
+	std::erase_if(selected.normal, stateOnly);
+}
+
+SelectedDevices selectDevices(driver &sm, std::string_view spec)
+{
+	SelectedDevices selected;
+	if (spec.empty()) {
+		std::ignore = sm.findDevice("", &selected.normal);
+		sm.findSurvDevice("", &selected.survivability);
+		showSurvivabilityByState(selected);
+		return selected;
+	}
+	for (const auto part : spec | std::views::split(',')) {
+		const std::string token{part.begin(), part.end()};
+		if (token.empty()) {
+			continue;
+		}
+		const std::size_t before = selected.survivability.size();
+		sm.findSurvDevice(token.c_str(), &selected.survivability);
+		if (selected.survivability.size() == before) {
+			// A selector that matches nothing is logged by findDevice.
+			std::ignore = sm.findDevice(token.c_str(), &selected.normal);
+		}
+	}
+	xpum::detail::deduplicateByIndex(selected.normal);
+	xpum::detail::deduplicateByIndex(selected.survivability);
+	showSurvivabilityByState(selected);
+	return selected;
+}
