@@ -27,6 +27,7 @@ namespace {
 constexpr const char *BDF = "0000:03:00.0";
 constexpr const char *SERIAL = "LQAC52500123";
 constexpr const char *TDP_WATTS = "300";
+constexpr const char *PART_NUMBER = "99AXK0-0200";
 
 // A scratch tree that is removed when the test case ends.
 class FakeSystem
@@ -99,7 +100,24 @@ public:
 	}
 
 	[[nodiscard]] fs::path entry() const { return paths.cacheDir / (std::string("board_serial_") + BDF); }
+	/**
+	 * @brief Stores a part number as read from the device now at BDF
+	 *
+	 * @param[in] partNumber Part number to store
+	 *
+	 * @retval The result of storeCachedBoardValue(), or false if the device has no cache key
+	 */
+	[[nodiscard]] bool storePartNumber(std::string_view partNumber) const
+	{
+		const auto key = currentBoardCacheKey(BDF, paths);
+		return key && storeCachedBoardValue(BoardValue::PartNumber, BDF, partNumber, *key, paths);
+	}
+
 	[[nodiscard]] fs::path tdpEntry() const { return paths.cacheDir / (std::string("board_tdp_") + BDF); }
+	[[nodiscard]] fs::path partNumberEntry() const
+	{
+		return paths.cacheDir / (std::string("board_part_number_") + BDF);
+	}
 
 	/**
 	 * @brief Writes an entry by hand, bypassing storeCachedBoardSerial()
@@ -351,4 +369,51 @@ TEST_CASE("a TDP read from a card replaced before it is stored is not cached")
 	CHECK_FALSE(storeCachedBoardValue(BoardValue::TdpWatts, BDF, TDP_WATTS, *readFrom, sys.paths));
 	CHECK_FALSE(fs::exists(sys.tdpEntry()));
 	CHECK_FALSE(loadCachedBoardValue(BoardValue::TdpWatts, BDF, sys.paths).has_value());
+}
+
+TEST_CASE("a stored part number is loaded back")
+{
+	const FakeSystem sys("partnumber");
+	REQUIRE(sys.storePartNumber(PART_NUMBER));
+	CHECK(loadCachedBoardValue(BoardValue::PartNumber, BDF, sys.paths) == PART_NUMBER);
+	CHECK(fs::is_regular_file(sys.partNumberEntry()));
+	CHECK(permsOf(sys.partNumberEntry()) == (fs::perms::owner_read | fs::perms::owner_write));
+	CHECK_FALSE(fs::exists(sys.entry()));
+	CHECK_FALSE(loadCachedBoardSerial(BDF, sys.paths).has_value());
+}
+
+TEST_CASE("serial number, part number and TDP entries do not overwrite each other")
+{
+	const FakeSystem sys("threekinds");
+	REQUIRE(sys.store(SERIAL));
+	REQUIRE(sys.storePartNumber(PART_NUMBER));
+	REQUIRE(sys.storeTdp(TDP_WATTS));
+	CHECK(loadCachedBoardSerial(BDF, sys.paths) == SERIAL);
+	CHECK(loadCachedBoardValue(BoardValue::PartNumber, BDF, sys.paths) == PART_NUMBER);
+	CHECK(loadCachedBoardValue(BoardValue::TdpWatts, BDF, sys.paths) == TDP_WATTS);
+	CHECK(std::distance(fs::directory_iterator(sys.paths.cacheDir), fs::directory_iterator{}) == 3);
+}
+
+TEST_CASE("a part number entry for another card or from another boot is ignored")
+{
+	const FakeSystem sys("partnumberswap");
+	REQUIRE(sys.storePartNumber(PART_NUMBER));
+	sys.replaceDevice();
+	CHECK_FALSE(loadCachedBoardValue(BoardValue::PartNumber, BDF, sys.paths).has_value());
+
+	REQUIRE(sys.storePartNumber("NEW-PART"));
+	REQUIRE(loadCachedBoardValue(BoardValue::PartNumber, BDF, sys.paths) == "NEW-PART");
+	sys.setBootId("00000000-0000-0000-0000-000000000000");
+	CHECK_FALSE(loadCachedBoardValue(BoardValue::PartNumber, BDF, sys.paths).has_value());
+}
+
+TEST_CASE("a part number read from a card replaced before it is stored is not cached")
+{
+	const FakeSystem sys("partnumberswapduringread");
+	const auto readFrom = currentBoardCacheKey(BDF, sys.paths);
+	REQUIRE(readFrom.has_value());
+	sys.replaceDevice();
+	CHECK_FALSE(storeCachedBoardValue(BoardValue::PartNumber, BDF, PART_NUMBER, *readFrom, sys.paths));
+	CHECK_FALSE(fs::exists(sys.partNumberEntry()));
+	CHECK_FALSE(loadCachedBoardValue(BoardValue::PartNumber, BDF, sys.paths).has_value());
 }

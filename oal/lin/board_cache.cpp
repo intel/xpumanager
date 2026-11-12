@@ -9,9 +9,11 @@
  *     device_ino=<inode of the device's sysfs directory>
  *     serial=<board serial number>
  *
- * and the TDP in <cacheDir>/board_tdp_<BDF>, the same but for the last line:
+ * The TDP is in <cacheDir>/board_tdp_<BDF> and the part number in
+ * <cacheDir>/board_part_number_<BDF>, the same but for the last line:
  *
  *     tdp_watts=<TDP in decimal watts>
+ *     part_number=<board part number>
  *
  * The boot ID makes an entry worthless after a reboot even if the directory survives it.
  * Within a boot, a different card at the same address can only appear by removing the
@@ -59,6 +61,8 @@ struct EntryFormat
 	switch (kind) {
 	case BoardValue::TdpWatts:
 		return {"board_tdp_", "tdp_watts="};
+	case BoardValue::PartNumber:
+		return {"board_part_number_", "part_number="};
 	case BoardValue::SerialNumber:
 		break;
 	}

@@ -2,7 +2,7 @@
  * Copyright (C) 2026 Intel Corporation
  * SPDX-License-Identifier: MIT
  *
- * Per-boot cache of board values (serial number, TDP) read from the AMC, so they can be
+ * Per-boot cache of board values (serial number, part number, TDP) read from the AMC, so they can be
  * reported while another process holds the AMC bus.
  */
 
@@ -19,6 +19,7 @@ enum class BoardValue
 {
 	SerialNumber, ///< Board serial number
 	TdpWatts,	  ///< Thermal Design Power from the FRU, in decimal watts
+	PartNumber,	  ///< Board part number
 };
 
 /**

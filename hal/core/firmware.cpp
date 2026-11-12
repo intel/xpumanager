@@ -305,6 +305,10 @@ ze_result_t firmware::getAmcSerialNumber(const char *bdfStr, char *serialNum, ui
 /**
  * @brief Retrieves the AMC FRU part number for the GPU identified by bdfStr.
  *
+ * A part number cached earlier in this boot for the same device instance is used first: it
+ * cannot change, and the AMC may be slow or busy with another process. One read live from the
+ * AMC is cached for the rest of the boot.
+ *
  * @param[in]  bdfStr   PCI BDF string of the GPU whose part number is requested.
  * @param[out] partNum  Buffer to receive the null-terminated part number string.
  * @param[in]  size     Size of the partNum buffer in bytes.
@@ -327,6 +331,12 @@ ze_result_t firmware::getAmcPartNumber(const char *bdfStr, char *partNum, uint32
 		return ZE_RESULT_ERROR_INVALID_ARGUMENT;
 	}
 
+	if (const auto cached = loadCachedBoardValue(BoardValue::PartNumber, bdfStr); cached && cached->size() < size) {
+		DBG("Part number of {} is from the cache: it was read from the AMC earlier in this boot\n", bdfStr);
+		STRCPY_S(partNum, size, cached->c_str());
+		return ZE_RESULT_SUCCESS;
+	}
+
 	amcupd *a = static_cast<amcupd *>(fwupdArray[FWUPD_PREFERENCE_AMC]);
 	if (a == nullptr) {
 		return ZE_RESULT_ERROR_UNINITIALIZED;
@@ -335,12 +345,18 @@ ze_result_t firmware::getAmcPartNumber(const char *bdfStr, char *partNum, uint32
 		return ZE_RESULT_ERROR_INSUFFICIENT_PERMISSIONS;
 	}
 
+	// Taken before the read, so a card replaced during it does not get this part number cached
+	const auto cacheKey = currentBoardCacheKey(bdfStr);
 	std::string pn;
 	if (a->amcGetPartNumberByBdf(std::string(bdfStr), pn) == -1) {
 		return ZE_RESULT_ERROR_NOT_AVAILABLE;
 	}
 
 	STRCPY_S(partNum, size, pn.c_str());
+	DBG("Part number of {} read live from the AMC\n", bdfStr);
+	if (cacheKey && !pn.empty()) {
+		storeCachedBoardValue(BoardValue::PartNumber, bdfStr, pn, *cacheKey);
+	}
 	return ZE_RESULT_SUCCESS;
 }
 /**
