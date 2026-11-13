@@ -14,6 +14,7 @@ import (
 	"io"
 	"time"
 
+	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
 )
 
@@ -125,10 +126,16 @@ func (r otlpLogReader) read(match logRecordMatcher) ([]logRecord, error) {
 						attrs[k] = v.AsString()
 					}
 
+					var body []byte
+					if lr.Body().Type() == pcommon.ValueTypeStr {
+						body = []byte(lr.Body().Str())
+					} else {
+						body = lr.Body().Bytes().AsRaw()
+					}
 					rec := logRecord{
 						EventName:    lr.EventName(),
 						SeverityText: lr.SeverityText(),
-						Body:         lr.Body().Bytes().AsRaw(),
+						Body:         body,
 						Attributes:   attrs,
 					}
 					if match(rec) {

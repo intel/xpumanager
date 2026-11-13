@@ -546,3 +546,41 @@ func TestInfoLogs(t *testing.T) {
 			"dropped info log record count mismatch")
 	})
 }
+
+// TestDeviceEvents verifies the log records emitted on Sysman device events.
+func TestDeviceEvents(t *testing.T) {
+	tc := newTestConfig(t)
+	t.Cleanup(func() { tc.cleanup(t) })
+	tc.setup(t)
+
+	wantAttrs := map[string]string{
+		"hw.id":            "12345678-0000-0000-0000-000000000000",
+		"hw.name":          "gpu-1",
+		"hw.model":         "Super 3000",
+		"hw.serial_number": "SN-0001",
+		"pci.bdf":          "0000:05:00.0",
+		"pci.device_id":    "0bd5",
+		"pci.vendor_id":    "1234",
+	}
+
+	tests := []struct {
+		event    string
+		severity string
+	}{
+		{event: "RAS_CORRECTABLE_ERRORS", severity: "Warn"},
+		{event: "RAS_UNCORRECTABLE_ERRORS", severity: "Error"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.event, func(t *testing.T) {
+			eventName := "com.intel.gpu." + tt.event
+			records, err := newOtlpLogReader(tc).poll(matchEventName(eventName), 1, 60*time.Second)
+			require.NoError(t, err, "error reading device event records")
+			require.NotEmpty(t, records, "no %s event record found", eventName)
+
+			rec := records[0]
+			assert.Equal(t, []byte(tt.event), rec.Body, "device event record body mismatch")
+			assert.Equal(t, tt.severity, rec.SeverityText, "device event record severity mismatch")
+			assert.Equal(t, wantAttrs, rec.Attributes, "device event record attributes mismatch")
+		})
+	}
+}
