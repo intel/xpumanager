@@ -558,7 +558,10 @@ Drivers:
               Speed: 1500
               Units: 0  # ZES_FAN_SPEED_UNITS_RPM
             SpeedTable:
-              NumPoints: 2
+              # NumPoints is automatically set from the length of the Table
+              # below. Set it only when Table is not specified:
+              # 0 = "not configured", -1 = "not supported"
+              #NumPoints: -1
               Table:
               - Temperature: 30
                 Speed:

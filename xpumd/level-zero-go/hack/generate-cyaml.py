@@ -1,765 +1,818 @@
 #!/usr/bin/env python3
-"""
-Generate CYAML schemas for structs.
+#
+# Copyright (C) 2026 Intel Corporation
+#
+# SPDX-License-Identifier: MIT
+"""Generate cyaml schemas from C headers.
 
-Annotations supported in header comments (// gen: <directive>):
-  flatten    - flatten this inline struct member's sub-members with dot-path prefix
-  count=NAME - for fixed arrays: use field NAME as the runtime element count
-  ignore     - skip this field entirely (no CYAML schema entry generated)
-  key=NAME   - on a struct field: use NAME as the YAML key instead of the auto-generated CamelCase name
-               on an enum value: use NAME as the YAML string for that value instead of the C enumerator name
-  enum       - emit a CYAML_VALUE_ENUM string table for this enum type
+The generator works in three stages:
+
+1. parse:   C headers -> Headers (struct, enum and typedef declarations)
+2. build:   Headers -> Model (the YAML document: mappings of typed fields)
+3. emit:    Model -> cyaml schemas
+
+Annotations in struct member comments (// gen: <directive>[, <directive>...]):
+  flatten    - inline a struct member's own members into the containing mapping
+  count=NAME - on a fixed array: integer member NAME holds the element count
+  ignore     - leave the member out of the document
+  key=NAME   - use NAME as the YAML key instead of the CamelCase member name
+
+On an enumerator, key=NAME sets its YAML string instead of the enumerator name.
+"// gen: enum" after a typedef enum writes sequences of the enum as its
+enumerator names. Elsewhere the enum is a number.
 
 Usage:
     python3 hack/generate-cyaml.py [options]
 """
 
+from __future__ import annotations
+
 import argparse
+import itertools
+import logging
 import re
 import sys
+from collections.abc import Iterable, Sequence
+from collections.abc import Mapping as MappingABC
 from dataclasses import dataclass, field
+from enum import StrEnum, auto
+from functools import cached_property
 from pathlib import Path
 
+log = logging.getLogger(Path(__file__).stem)
 
-@dataclass
+GENERATOR = f"hack/{Path(__file__).name}"
+
+
+class GenError(Exception):
+    """Invalid input: the headers, the annotations or the options."""
+
+
+# ---------------------------------------------------------------------------
+# Stage 1: parse
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
 class Annotations:
-    """Parsed // gen: directives for a struct field."""
+    """The // gen: directives of one struct member or enumerator."""
+
     ignore: bool = False
     flatten: bool = False
     count: str = ""
     key: str = ""
 
+    @classmethod
+    def parse(cls, line: str) -> Annotations:
+        """Parse the // gen: comment of a source line, if any."""
+        m = re.search(r"//\s*gen:\s*(.+)", line)
+        if not m:
+            return cls()
+        values: dict[str, bool | str] = {}
+        for directive in (d.strip() for d in m.group(1).split(",")):
+            name, eq, value = directive.partition("=")
+            if name in values:
+                raise GenError(
+                    f"repeated gen annotation {name!r} in line: {line.strip()}"
+                )
+            if name in ("ignore", "flatten") and not eq:
+                values[name] = True
+            elif name in ("count", "key") and re.fullmatch(r"[\w.]+", value):
+                values[name] = value
+            else:
+                raise GenError(
+                    f"unknown gen annotation {directive!r} in line: {line.strip()}"
+                )
+        return cls(**values)
 
-# Hardcoded annotations for upstream headers we cannot modify
-# TODO: consider moving these into a separate config file
-FIELD_ANNOTATIONS_OVERRIDE = {
+    def check(self, context: str) -> None:
+        """Reject annotations that cannot be combined."""
+        for name in ("ignore", "flatten"):
+            if getattr(self, name) and self != Annotations(**{name: True}):
+                raise GenError(
+                    f"{context}: '{name}' cannot be combined with other annotations"
+                )
+
+
+# Annotations for upstream headers we cannot modify.
+MEMBER_ANNOTATION_OVERRIDES: dict[tuple[str, str], Annotations] = {
     ("zes_fan_speed_table_t", "table"): Annotations(count="numPoints"),
-    # UUID fields in upstream structs are handled via sysman_uuid_t wrapper fields;
-    # skip them here to avoid generating a CYAML schema for the raw byte-array struct.
+    # Handled through sysman_uuid_t wrapper members.
     ("ze_device_properties_t", "uuid"): Annotations(ignore=True),
     ("zes_device_ext_properties_t", "uuid"): Annotations(ignore=True),
     ("zes_intel_info_log_metadata_exp", "uuid"): Annotations(ignore=True),
-    # The length and the offset of an info log record are computed by the stub
-    # from the configured record data, i.e. not configured directly.
-    ("zes_intel_info_log_metadata_exp", "lengthOfData"): Annotations(ignore=True),
-    ("zes_intel_info_log_metadata_exp", "offset"): Annotations(ignore=True),
     ("zes_driver_properties_t", "uuid"): Annotations(ignore=True),
     ("zes_info_log_metadata_ext_t", "uuid"): Annotations(ignore=True),
+    # Computed by the stub from the configured record data.
+    ("zes_intel_info_log_metadata_exp", "lengthOfData"): Annotations(ignore=True),
+    ("zes_intel_info_log_metadata_exp", "offset"): Annotations(ignore=True),
     ("zes_info_log_metadata_ext_t", "lengthOfData"): Annotations(ignore=True),
     ("zes_info_log_metadata_ext_t", "offset"): Annotations(ignore=True),
-    # zes_oem_serial_id_ext_properties_t.length is derived from the parsed
-    # OemSerialId string, i.e. not configured directly, so skip it.
+    # Derived from the OemSerialId and VendorName strings.
     ("zes_oem_serial_id_ext_properties_t", "length"): Annotations(ignore=True),
-    # zes_memory_vendor_info_ext_properties_t.length is derived from the parsed
-    # VendorName string, i.e. not configured directly, so skip it.
     ("zes_memory_vendor_info_ext_properties_t", "length"): Annotations(ignore=True),
-    # zes_device_properties_t.core is handled by the sysman_device_core_properties_t
-    # helper field in sysman_device_properties_info_t, which adds a Uuid string parser.
-    # Skipping it here avoids a duplicate "Core" YAML key when zes_device_properties_t
-    # is flattened, which would shadow the helper mapping and break UUID parsing.
+    # Replaced by sysman_device_core_properties_t, which adds a Uuid string. A
+    # second "Core" key would shadow it once zes_device_properties_t is flattened.
     ("zes_device_properties_t", "core"): Annotations(ignore=True),
 }
 
-# ---------------------------------------------------------------------------
-# Parsing helpers
-# ---------------------------------------------------------------------------
 
-def read_file(path):
-    return Path(path).read_text(encoding="utf-8")
+@dataclass(frozen=True)
+class Member:
+    """One struct member declaration."""
+
+    type: str
+    name: str
+    is_ptr: bool
+    array_size: str  # "" if not a fixed array
+    annotations: Annotations
 
 
-def extract_struct_bodies(text):
-    """Return {typedef_name: body_str} for all typedef struct blocks."""
-    result = {}
-    pat = re.compile(r"typedef\s+struct(?:\s+_?\w+)?\s*\{")
-    pos = 0
-    while True:
-        m = pat.search(text, pos)
-        if not m:
-            break
-        start = m.end()
-        depth = 1
-        i = start
+@dataclass(frozen=True)
+class StructDecl:
+    """One typedef struct."""
+
+    name: str
+    members: tuple[Member, ...]
+    unparsed: tuple[str, ...]  # member declarations not understood
+
+
+# Member declaration: type [*] name [[size]]
+_MEMBER_RE = re.compile(
+    r"""^(?P<type>\w[\w\s]*?)
+        (?:\s+|\s*(?P<ptr>\*)\s*)
+        (?P<name>\w+)
+        (?:\[(?P<size>\w+)\])?
+        \s*;$""",
+    re.VERBOSE,
+)
+
+_STRUCT_START_RE = re.compile(r"typedef\s+struct(?:\s+_?\w+)?\s*\{")
+_ENUM_RE = re.compile(r"typedef\s+enum\b[^{]*\{([^}]*)\}\s+(\w+)\s*;([^\n]*)")
+_ALIAS_RE = re.compile(r"^typedef\s+(\w+)\s+(\w+)\s*;", re.MULTILINE)
+_STRUCT_NAME_RE = re.compile(r"\s*(\w+)\s*;")
+
+
+def _struct_bodies(text: str) -> Iterable[tuple[str, str]]:
+    """Yield (name, body) for each typedef struct, nested braces included."""
+    for m in _STRUCT_START_RE.finditer(text):
+        depth, i = 1, m.end()
         while i < len(text) and depth:
-            c = text[i]
-            if c == "{":
-                depth += 1
-            elif c == "}":
-                depth -= 1
+            depth += {"{": 1, "}": -1}.get(text[i], 0)
             i += 1
-        body = text[start : i - 1]
-        rest = text[i:].lstrip()
-        nm = re.match(r"(\w+)\s*;", rest)
-        if nm:
-            result[nm.group(1)] = body
-        pos = m.start() + 1
-    return result
+        if name := _STRUCT_NAME_RE.match(text, i):
+            yield name.group(1), text[m.end() : i - 1]
 
 
-def parse_gen_annotations(raw_line):
-    """Parse //gen: directives from a source line."""
-    m = re.search(r"//\s*gen:\s*(.+)", raw_line)
-    if not m:
-        return Annotations()
-    ann = Annotations()
-    for d in m.group(1).split(","):
-        stripped = d.strip()
-        parts = stripped.split("=", 1)
-        key, value = (parts[0], parts[1]) if len(parts) == 2 else (parts[0], None)
-        if key == "ignore" and value is None:
-            ann.ignore = True
-        elif key == "flatten" and value is None:
-            ann.flatten = True
-        elif key == "count" and value is not None:
-            ann.count = value
-        elif key == "key" and value is not None:
-            ann.key = value
-        else:
-            raise ValueError(f"Unknown gen annotation: {stripped} in line: {raw_line.strip()}")
-    return ann
+def _is_comment(line: str) -> bool:
+    """Whether a stripped source line is a comment line."""
+    return line.startswith(("//", "/*", "*"))
 
 
-def parse_members(struct_name, body):
-    """Parse a struct body into its members.
-
-    Returns (members, unparsed), where each member is a tuple
-    (type, name, is_ptr, array_size (or None), annotations) and unparsed holds the
-    source text of any declaration the member pattern did not recognize.
-    """
-    # One member declaration: "[const] type [*...] name [array_size];"
-    member_re = re.compile(
-        r"""(?P<type>(?:const\s+)?\w[\w\s]*?)   # type, possibly multi-word ("unsigned int")
-            (?:\s+|\s*(?P<ptr>\*{1,2})\s*)      # separator: whitespace, or pointer stars (max 2 for double pointer)
-            (?P<name>\w+)
-            (?P<array_size>\[\w+\])?            # single fixed dimension, if any
-            \s*;""",
-        re.VERBOSE,
-    )
-    members = []
-    unparsed = []
-    for raw_line in body.splitlines():
-        stripped = raw_line.strip()
-        if not stripped:
+def _parse_members(struct: str, body: str) -> tuple[list[Member], list[str]]:
+    members, unparsed = [], []
+    for line in (raw.strip() for raw in body.splitlines()):
+        code = re.split(r"\s*//", line)[0].strip()
+        if _is_comment(line) or not code.endswith(";"):
             continue
-        # Skip pure comment lines (not gen annotations)
-        if stripped.startswith("//") and not re.search(r"//\s*gen:", stripped):
-            continue
-        if stripped.startswith(("/*", "*")):
-            continue
-        # Strip all inline comments (//, ///, //gen:) to get bare code
-        code_only = re.split(r"\s*//", stripped)[0].strip()
-        if not code_only or not code_only.endswith(";"):
-            continue
-        # Skip bitfield members
-        if re.search(r":\s*\d+\s*;", code_only):
-            continue
-
-        m = member_re.match(code_only)
+        if re.search(r":\s*\d+\s*;$", code):
+            continue  # a bitfield
+        m = _MEMBER_RE.match(code)
         if not m:
-            unparsed.append(code_only)
+            unparsed.append(code)
             continue
-        type_str = m["type"]
-        is_ptr = bool(m["ptr"])
-        name = m["name"]
-        array_size = m["array_size"]  # e.g. '[ZES_FAN_TEMP_SPEED_PAIR_COUNT]' or None
-
-        annotations = parse_gen_annotations(raw_line)
-        override = FIELD_ANNOTATIONS_OVERRIDE.get((struct_name, name))
-        if override is not None:
+        annotations = Annotations.parse(line)
+        if (
+            override := MEMBER_ANNOTATION_OVERRIDES.get((struct, m["name"]))
+        ) is not None:
             if annotations != Annotations():
-                sys.exit(f"ERROR: {struct_name}.{name}: has both an in-source (// gen:) annotation and FIELD_ANNOTATIONS_OVERRIDE entry.")
+                raise GenError(
+                    f"{struct}.{m['name']}: both a // gen: annotation and an override"
+                )
             annotations = override
-
-        members.append((type_str, name, is_ptr, array_size, annotations))
+        annotations.check(f"{struct}.{m['name']}")
+        members.append(
+            Member(m["type"], m["name"], bool(m["ptr"]), m["size"] or "", annotations)
+        )
     return members, unparsed
 
 
-def collect_enums(text):
-    """Return all typedef enum type names found in text."""
-    enums = set()
-    for m in re.finditer(r"typedef\s+enum\b[^}]*\}\s+(\w+)\s*;", text, re.DOTALL):
-        enums.add(m.group(1))
-    return enums
-
-
-def collect_enum_string_tables(text):
-    """Return {type_name: [(str_val, c_name), ...]} for enums
-
-    Only typedef enums enabled with a // gen: enum annotation are included.
-    """
-    result = {}
-    pat = re.compile(r"typedef\s+enum\b[^{]*\{([^}]*)\}\s+(\w+)\s*;([^\n]*)", re.DOTALL)
-    for m in pat.finditer(text):
-        trailing = m.group(3)
-        if not re.search(r"//\s*gen:\s*enum\b", trailing):
+def _parse_enum_table(name: str, body: str) -> list[tuple[str, str]]:
+    """Return (YAML string, enumerator) per enumerator of a // gen: enum."""
+    table = []
+    for line in (raw.strip() for raw in body.splitlines()):
+        if not line or _is_comment(line):
             continue
-        body = m.group(1)
-        type_name = m.group(2)
-        pairs = []
-        ok = True
-        for raw_line in body.splitlines():
-            stripped = raw_line.strip()
-            if not stripped or stripped.startswith(("//", "*")):
-                continue
-            mm = re.match(r"(\w+)", stripped)
-            if not mm:
-                ok = False
-                break
-            gk = re.search(r"//\s*gen:\s*key=(\S+)", stripped)
-            pairs.append((gk.group(1) if gk else mm.group(1), mm.group(1)))
-        if ok and pairs:
-            result[type_name] = pairs
-    return result
+        m = re.match(r"\w+", line)
+        if not m:
+            raise GenError(f"{name}: cannot parse enumerator: {line}")
+        ann = Annotations.parse(line)
+        if ann != Annotations(key=ann.key):
+            raise GenError(
+                f"{name}.{m.group(0)}: only 'key' is allowed on an enumerator"
+            )
+        table.append((ann.key or m.group(0), m.group(0)))
+    strings = [string for string, _ in table]
+    if dups := sorted({s for s in strings if strings.count(s) > 1}):
+        raise GenError(f"{name}: duplicate enumerator string(s): {', '.join(dups)}")
+    return table
 
 
-def collect_aliases(text):
-    """Return {alias: base_type} for all simple (non-pointer, non-function) typedef aliases."""
-    # One typedef alias at the start of a line: "typedef base alias;"
-    alias_re = re.compile(
-        r"""^typedef\s+
-            (?P<base>\w+)\s+    # bare identifier: excludes pointer and function typedefs
-            (?P<alias>\w+)
-            \s*;""",
-        re.MULTILINE | re.VERBOSE,
-    )
-    aliases = {}
-    for m in alias_re.finditer(text):
-        base = m["base"]
-        alias = m["alias"]
-        if alias != base:
-            aliases[alias] = base
-    return aliases
+class Kind(StrEnum):
+    """What a C type is in the YAML document."""
+
+    BOOL = auto()
+    INT = auto()
+    UINT = auto()
+    FLOAT = auto()
+    ENUM = auto()  # a number
+    CHAR = auto()  # a string if a char array
+    MAPPING = auto()  # a struct
+    ENUM_NAME = auto()  # a // gen: enum, written as the enumerator name
 
 
-@dataclass
-class HeaderParser:
-    """Parsed data from one or more C header files."""
+SCALAR_KINDS = frozenset({Kind.BOOL, Kind.INT, Kind.UINT, Kind.FLOAT, Kind.ENUM})
 
-    all_structs: dict
-    aliases: dict
-    enums: set
-    enum_str_tables: dict
-    unparsed_members: dict
-
-    @classmethod
-    def from_files(cls, paths):
-        """Parse all given header files and return a populated HeaderParser."""
-        all_structs_raw = {}
-        all_text = ""
-        for path in paths:
-            text = read_file(path)
-            all_structs_raw.update(extract_struct_bodies(text))
-            all_text += text
-        all_structs, unparsed_members = {}, {}
-        for name, body in all_structs_raw.items():
-            members, unparsed = parse_members(name, body)
-            all_structs[name] = members
-            if unparsed:
-                unparsed_members[name] = unparsed
-        return cls(
-            all_structs=all_structs,
-            aliases=collect_aliases(all_text),
-            enums=collect_enums(all_text),
-            enum_str_tables=collect_enum_string_tables(all_text),
-            unparsed_members=unparsed_members,
-        )
-
-    def resolve_kind(self, name, context=""):
-        """Return 'bool' | 'float' | 'int' | 'uint' | 'struct' | 'char'.
-
-        Exits with an error on an unrecognized type.
-        """
-        return self._resolve_kind(name, name, context, frozenset())
-
-    def _resolve_kind(self, name, orig, context, _seen):
-        if name in _seen:
-            sys.exit(f"ERROR: {context}: typedef cycle while resolving type {orig}")
-        if name == "char":
-            return "char"
-        if name == "ze_bool_t":
-            return "bool"
-        if name in {"float", "double"}:
-            return "float"
-        if name in {"int8_t", "int16_t", "int32_t", "int64_t"}:
-            return "int"
-        if name in {"uint8_t", "uint16_t", "uint32_t", "uint64_t", "size_t", "uintptr_t"}:
-            return "uint"
-        if name in self.enums:
-            return "uint"
-        if name in self.all_structs:
-            return "struct"
-        if name in self.aliases:
-            return self._resolve_kind(self.aliases[name], orig, context, _seen | {name})
-        sys.exit(f"ERROR: {context}: unrecognized type {orig}" + (f" (via {name})" if name != orig else ""))
-
-    def resolve_base(self, name, _seen=None):
-        """Resolve a type name through typedef aliases to its underlying base type."""
-        if _seen is None:
-            _seen = frozenset()
-        if name in _seen or name not in self.aliases:
-            return name
-        return self.resolve_base(self.aliases[name], _seen | {name})
-
-
-# ---------------------------------------------------------------------------
-# Code generation helpers
-# ---------------------------------------------------------------------------
-
-SKIP_FIELDS = {"stype", "pNext"}
-
-# Scalar element schemas available.
-SCALAR_ELEM_SCHEMAS = {
-    "double": "CYAML_VALUE_FLOAT",
-    "uint64_t": "CYAML_VALUE_UINT",
+PRIMITIVES: dict[str, Kind] = {
+    "char": Kind.CHAR,
+    "ze_bool_t": Kind.BOOL,
+    "float": Kind.FLOAT,
+    "double": Kind.FLOAT,
+    **dict.fromkeys(("int8_t", "int16_t", "int32_t", "int64_t"), Kind.INT),
+    **dict.fromkeys(
+        ("uint8_t", "uint16_t", "uint32_t", "uint64_t", "size_t", "uintptr_t"),
+        Kind.UINT,
+    ),
 }
 
 
-def var_name(struct_name, suffix):
-    return re.sub(r"_t$", "", struct_name) + suffix
+@dataclass
+class Headers:
+    """Declarations parsed from a set of C headers. Later headers win."""
+
+    structs: dict[str, StructDecl] = field(default_factory=dict)
+    enums: set[str] = field(default_factory=set)
+    enum_tables: dict[str, list[tuple[str, str]]] = field(default_factory=dict)
+    aliases: dict[str, str] = field(default_factory=dict)
+
+    @classmethod
+    def from_files(cls, paths: Iterable[str | Path]) -> Headers:
+        """Parse header files, in order."""
+        return cls.from_texts(Path(p).read_text(encoding="utf-8") for p in paths)
+
+    @classmethod
+    def from_texts(cls, texts: Iterable[str]) -> Headers:
+        """Parse header texts, in order."""
+        h = cls()
+        for text in texts:
+            for name, body in _struct_bodies(text):
+                members, unparsed = _parse_members(name, body)
+                h.structs[name] = StructDecl(name, tuple(members), tuple(unparsed))
+            for m in _ENUM_RE.finditer(text):
+                h.enums.add(m.group(2))
+                gen = re.search(r"//\s*gen:(.*)", m.group(3))
+                if gen and gen.group(1).strip() != "enum":
+                    raise GenError(f"{m.group(2)}: only 'enum' is allowed on an enum")
+                if gen:
+                    h.enum_tables[m.group(2)] = _parse_enum_table(
+                        m.group(2), m.group(1)
+                    )
+                elif re.search(r"//\s*gen:", m.group(1)):
+                    raise GenError(
+                        f"{m.group(2)}: enumerator annotations require // gen: enum"
+                    )
+            h.aliases.update(
+                (alias, base)
+                for base, alias in _ALIAS_RE.findall(text)
+                if alias != base
+            )
+
+        for struct, member in sorted(MEMBER_ANNOTATION_OVERRIDES):
+            if struct not in h.structs:
+                raise GenError(f"MEMBER_ANNOTATION_OVERRIDES: no such struct: {struct}")
+            if all(m.name != member for m in h.structs[struct].members):
+                raise GenError(
+                    f"MEMBER_ANNOTATION_OVERRIDES: {struct} has no member {member}"
+                )
+        return h
+
+    def resolve(self, name: str, context: str) -> tuple[Kind, str]:
+        """Return the kind of a type and its name with typedef aliases resolved."""
+        seen: list[str] = []
+        current = name
+        while True:
+            if current in PRIMITIVES:
+                return PRIMITIVES[current], current
+            if current in self.enums:
+                return Kind.ENUM, current
+            if current in self.structs:
+                return Kind.MAPPING, current
+            if current not in self.aliases:
+                via = f" (via {current})" if current != name else ""
+                raise GenError(f"{context}: unrecognized type {name}{via}")
+            if current in seen:
+                raise GenError(f"{context}: typedef cycle while resolving type {name}")
+            seen.append(current)
+            current = self.aliases[current]
 
 
-def fields_var(struct_name):
-    return var_name(struct_name, "_fields")
+# ---------------------------------------------------------------------------
+# Stage 2: build
+# ---------------------------------------------------------------------------
+
+# Level Zero structure chaining, never in the document.
+SKIP_MEMBERS = frozenset({"stype", "pNext"})
+
+# Element types that a scalar sequence can have, with their cyaml value macro.
+SCALAR_ELEM_TYPES = {"double": "CYAML_VALUE_FLOAT", "uint64_t": "CYAML_VALUE_UINT"}
 
 
-def schema_var(struct_name):
-    return var_name(struct_name, "_schema")
+class Storage(StrEnum):
+    """How the C struct stores a field's value(s)."""
+
+    INLINE = auto()  # one value, a string for a char array
+    POINTER = auto()  # one value or NULL
+    SEQ_FIXED = auto()  # a fixed-size array, all of it in the document
+    SEQ_BOUNDED = auto()  # a fixed-size array, the used length in a count member
+    SEQ_DYNAMIC = auto()  # a pointer, the length in a count member
 
 
-def to_yaml_key(name):
-    """Convert a C field name to a YAML key string."""
+SEQ_STORAGES = frozenset({Storage.SEQ_FIXED, Storage.SEQ_BOUNDED, Storage.SEQ_DYNAMIC})
+
+
+@dataclass(frozen=True)
+class Field:
+    """One YAML key of a mapping and the C member behind it."""
+
+    key: str
+    path: str  # C member path from the mapping's struct, dotted if flattened
+    kind: Kind
+    type: str  # resolved C type: a struct, an enum or a primitive
+    storage: Storage
+    size: str = ""  # array size, for a char array and SEQ_FIXED/SEQ_BOUNDED
+    count: str = ""  # count member path, for SEQ_BOUNDED/SEQ_DYNAMIC
+
+
+@dataclass(frozen=True)
+class MappingType:
+    """A YAML mapping: one C struct."""
+
+    name: str
+    fields: tuple[Field, ...]
+
+
+@dataclass(frozen=True)
+class Model:
+    """The document the generated code reads and writes."""
+
+    root: str
+    state: list[MappingType]
+    enum_tables: dict[str, list[tuple[str, str]]]  # of ENUM_NAME fields
+
+
+def to_yaml_key(name: str) -> str:
+    """C member name -> YAML key: CamelCase."""
     if "_" in name or name.islower():
-        # snake_case -> CamelCase
         return "".join(w.capitalize() for w in name.split("_"))
-    # Already CamelCase/mixed: capitalize first letter only
     return name[0].upper() + name[1:]
 
 
-def detect_count_pairs(members):
-    """Return (pairs_dict, count_names_set).
-
-    pairs_dict maps ptr_field_name -> count_field_name for adjacent pairs.
-    """
-    pairs = {}
-    count_names = set()
-    for i, (_type_str, name, is_ptr, arr, _ann) in enumerate(members):
-        if is_ptr and not arr and i > 0:
-            prev_name = members[i - 1][1]
-            prev_is_ptr = members[i - 1][2]
-            if prev_name == name + "_count" and not prev_is_ptr:
-                pairs[name] = prev_name
-                count_names.add(prev_name)
-    return pairs, count_names
+def is_return_values(struct: str) -> bool:
+    """Whether struct holds the ReturnValues of one hierarchy level."""
+    return struct.endswith("_rv_t")
 
 
-def traverse_from_root(p, root_struct):
-    """Depth-first search from root.
+def count_pairs(members: Sequence[Member]) -> dict[str, str]:
+    """Return {pointer member: count member} for each x_count member followed by pointer x."""
+    return {
+        cur.name: prev.name
+        for prev, cur in itertools.pairwise(members)
+        if cur.is_ptr and not cur.array_size and not prev.is_ptr and prev.name == f"{cur.name}_count"
+    }
 
-    Returns (emit_order, rv_set) where emit_order lists struct names in
-    topological order (dependencies before dependents) and rv_set lists "return
-    value" structs that need separate RV field arrays.
-    NOTE: flattened types are visited for their dependencies but not added to emit_order.
 
-    Exits with an error if any struct we consume had unparsable members.
-    """
-    emit_order = []
-    rv_set = set()
-    in_order = set()
-    path = []  # structs on the current traversal, for cycle reporting
-    visited = set()
+@dataclass(frozen=True)
+class _Scope:
+    """A struct whose members become fields of the mapping for container."""
 
-    def visit_deps(name, flatten_seen):
-        """Recurse into members of 'name', scheduling dependencies via visit()."""
-        visited.add(name)
-        members = p.all_structs.get(name, [])
-        _, count_names = detect_count_pairs(members)
-        for type_str, field_name, is_ptr, arr, annotations in members:
-            if field_name in SKIP_FIELDS:
+    container: str
+    decl: StructDecl
+    prefix: str = ""  # member path of the flattened struct, with a trailing "."
+    flatten_chain: tuple[str, ...] = ()  # struct types being flattened, container first
+
+    @cached_property
+    def pairs(self) -> dict[str, str]:
+        """{pointer member: count member} of decl."""
+        return count_pairs(self.decl.members)
+
+    def where(self, m: Member) -> str:
+        """Member m's path from container, for diagnostics."""
+        return f"{self.container}.{self.prefix}{m.name}"
+
+
+class ModelBuilder:
+    """Builds a mapping per struct, each struct once."""
+
+    def __init__(self, headers: Headers) -> None:
+        self.headers = headers
+        self.mappings: dict[str, MappingType] = {}
+        self.enum_tables: dict[str, list[tuple[str, str]]] = {}
+
+    def collect(self, root: str) -> list[MappingType]:
+        """Build root and the structs it needs, dependencies first."""
+        if root not in self.headers.structs:
+            raise GenError(f"none of the parsed headers defines the root struct {root}")
+        order: list[MappingType] = []
+        stack: list[str] = []
+
+        def visit(name: str) -> None:
+            if name in self.mappings:
+                return
+            if name in stack:
+                raise GenError(
+                    f"struct dependency cycle: {' -> '.join([*stack, name])}"
+                )
+            stack.append(name)
+            mapping = self._build_mapping(self.headers.structs[name])
+            for f in mapping.fields:
+                if f.kind is Kind.MAPPING:
+                    visit(f.type)
+            stack.pop()
+            self.mappings[name] = mapping
+            order.append(mapping)
+
+        visit(root)
+        return order
+
+    def _build_mapping(self, decl: StructDecl) -> MappingType:
+        if is_return_values(decl.name):
+            return self._build_return_values(decl)
+        fields = self._build_fields(_Scope(decl.name, decl, flatten_chain=(decl.name,)))
+        keys: dict[str, str] = {}
+        for f in fields:
+            if (clash := keys.setdefault(f.key, f.path)) != f.path:
+                raise GenError(
+                    f"{decl.name}: duplicate YAML key {f.key} for members {clash} and {f.path}"
+                )
+        return MappingType(decl.name, tuple(fields))
+
+    def _build_return_values(self, decl: StructDecl) -> MappingType:
+        """The ze_result_t per function, keyed by the function name."""
+        _check_parsed(decl)
+        fields = []
+        for m in decl.members:
+            if m.annotations != Annotations():
+                raise GenError(
+                    f"{decl.name}.{m.name}: annotations are unsupported on return values"
+                )
+            kind, ctype = self.headers.resolve(m.type, f"{decl.name}.{m.name}")
+            if kind not in SCALAR_KINDS or m.is_ptr or m.array_size:
+                raise GenError(f"{decl.name}.{m.name}: a return value must be a scalar")
+            fields.append(Field(m.name, m.name, kind, ctype, Storage.INLINE))
+        return MappingType(decl.name, tuple(fields))
+
+    def _build_fields(self, scope: _Scope) -> list[Field]:
+        _check_parsed(scope.decl)
+        fields: list[Field] = []
+        for m in scope.decl.members:
+            if (
+                m.name in SKIP_MEMBERS
+                or m.name in scope.pairs.values()
+                or m.annotations.ignore
+            ):
                 continue
-            if field_name in count_names:
-                continue
-            if annotations.ignore:
-                continue
-            is_rv = type_str.endswith("_rv_t")
-            # Only struct members can be flattened (everything else emits a YAML key)
-            if annotations.flatten and (is_ptr or arr or is_rv or type_str not in p.all_structs):
-                sys.exit(f"ERROR: {name}.{field_name}: 'flatten' can only be specified on struct members.")
-            if arr and not annotations.count:
-                continue
-            if is_rv:
-                rv_set.add(type_str)
-            elif annotations.flatten:
-                if type_str in flatten_seen:
-                    sys.exit(f"ERROR: {name}.{field_name}: flatten recursion cycle on type {type_str}")
-                visit_deps(type_str, flatten_seen | {type_str})
+            kind, ctype = self.headers.resolve(m.type, scope.where(m))
+            if m.annotations.flatten:
+                fields += self._build_flattened(scope, m, kind, ctype)
             else:
-                visit(type_str)
+                fields.append(self._build_field(scope, m, kind, ctype))
+        return fields
 
-    def visit(name):
-        if name not in p.all_structs:
-            return  # nothing to emit for this type (scalar, enum etc)
-        if name in path:
-            sys.exit(f"ERROR: struct dependency cycle: {' -> '.join(path + [name])}")
-        if name in in_order:
-            return
-        path.append(name)
-        visit_deps(name, set())
-        path.pop()
-        in_order.add(name)
-        emit_order.append(name)  # post-order: after all dependencies
-
-    if root_struct not in p.all_structs:
-        sys.exit(f"ERROR: root struct {root_struct} not found")
-
-    visit(root_struct)
-
-    # RV structs are consumed too, but via a separate field-array path.
-    bad = {name: p.unparsed_members[name] for name in (visited | rv_set) if name in p.unparsed_members}
-    if bad:
-        for name, decls in sorted(bad.items()):
-            for decl in decls:
-                print(f"ERROR: {name}: cannot parse member declaration: {decl}", file=sys.stderr)
-        sys.exit(f"ERROR: {sum(len(d) for d in bad.values())} unparsable member declaration(s)")
-
-    return emit_order, rv_set
-
-
-@dataclass
-class SchemaEmitter:
-    """Helper for emitting CYAML schema code for a struct and its members."""
-
-    @dataclass
-    class FieldCtx:
-        """Common context for all member emit methods."""
-
-        yaml_key: str
-        type_str: str
-        member_path: str
-        container: str
-        annotations: Annotations = field(default_factory=Annotations)
-
-    parser: HeaderParser
-    out: list = field(default_factory=list)
-    seen_keys: dict = field(default_factory=dict)
-    refs: set = field(default_factory=set)
-
-    def _kind(self, ctx):
-        """Resolve ctx.type_str's kind, reporting the field path on failure."""
-        return self.parser.resolve_kind(ctx.type_str, f"{ctx.container}.{ctx.member_path}")
-
-    def _schema_ref(self, schema):
-        """Record a reference to a value schema and return "&schema" for embedding."""
-        self.refs.add(schema)
-        return f"&{schema}"
-
-    def _scalar_elem_schema(self, ctx):
-        base = self.parser.resolve_base(ctx.type_str)
-        if base not in SCALAR_ELEM_SCHEMAS:
-            sys.exit(f"ERROR: {ctx.container}.{ctx.member_path}: no schema for element type {ctx.type_str} (resolved to {base}).")
-        return schema_var(base)
-
-    def _manual_seq(self, ctx, elem_type_str, schema_var, count_path):
-        """Emit a manual struct-literal SEQUENCE entry."""
-        self.out.append(f'\t{{.key = "{ctx.yaml_key}",')
-        self.out.append("\t .value = {.type = CYAML_SEQUENCE,")
-        self.out.append("\t           .flags = SYSMAN_NULLABLE_PTR_FLAGS,")
-        self.out.append(f"\t           .data_size = sizeof({elem_type_str}),")
-        self.out.append(
-            f"\t           .sequence = {{.entry = {self._schema_ref(schema_var)}, .min = 0, .max = CYAML_UNLIMITED}}}},"
+    def _build_flattened(
+        self, scope: _Scope, m: Member, kind: Kind, ctype: str
+    ) -> list[Field]:
+        context = scope.where(m)
+        if (
+            kind is not Kind.MAPPING
+            or m.is_ptr
+            or m.array_size
+            or is_return_values(ctype)
+        ):
+            raise GenError(
+                f"{context}: 'flatten' can only be specified on struct members"
+            )
+        if ctype in scope.flatten_chain:
+            raise GenError(f"{context}: flatten recursion cycle on type {ctype}")
+        inner = self.headers.structs[ctype]
+        prefix = f"{scope.prefix}{m.name}."
+        return self._build_fields(
+            _Scope(scope.container, inner, prefix, (*scope.flatten_chain, ctype))
         )
-        self.out.append(f"\t .data_offset = offsetof({ctx.container}, {ctx.member_path}),")
-        self.out.append(f"\t .count_offset = offsetof({ctx.container}, {count_path}),")
-        self.out.append("\t .count_size = sizeof(uint32_t)},")
 
-    def _emit_fixed_array(self, ctx, size_expr):
-        """Emit a fixed-size array field."""
-        if ctx.type_str == "char":
-            self.out.append(
-                f'\tCYAML_FIELD_STRING("{ctx.yaml_key}", CYAML_FLAG_OPTIONAL, {ctx.container}, {ctx.member_path}, 0),'
+    def _check_count_member(self, scope: _Scope, m: Member) -> None:
+        context, name = scope.where(m), m.annotations.count
+        if name == m.name:
+            raise GenError(f"{context}: an array cannot be its own count member")
+        c = next((other for other in scope.decl.members if other.name == name), None)
+        if c is None:
+            raise GenError(f"{context}: count member {name} not found")
+        kind, _ = self.headers.resolve(c.type, scope.where(c))
+        if kind not in (Kind.INT, Kind.UINT) or c.is_ptr or c.array_size:
+            raise GenError(f"{context}: count member {name} must be an integer")
+        if any(o is not m and o.annotations.count == name for o in scope.decl.members):
+            raise GenError(
+                f"{context}: unsupported: count member {name} shared by several arrays"
             )
-            return
-        sv = schema_var(ctx.type_str) if ctx.type_str in self.parser.all_structs else self._scalar_elem_schema(ctx)
-        if ctx.annotations.count:
-            # A count= annotation turns the array into a sequence bounded at run time.
-            self.out.append(
-                f'\tCYAML_FIELD_SEQUENCE_COUNT("{ctx.yaml_key}", CYAML_FLAG_OPTIONAL, {ctx.container}, {ctx.member_path},'
-                f" {ctx.annotations.count}, {self._schema_ref(sv)}, 0, {size_expr}),"
-            )
+
+    def _build_field(self, scope: _Scope, m: Member, kind: Kind, ctype: str) -> Field:
+        context, ann = scope.where(m), m.annotations
+        size = count = ""
+        if m.array_size and m.is_ptr:
+            raise GenError(f"{context}: arrays of pointers are not supported")
+        if m.array_size:
+            size = m.array_size
+            if kind is Kind.CHAR:
+                if ann.count:
+                    raise GenError(
+                        f"{context}: 'count' cannot be specified on a char array"
+                    )
+                storage = Storage.INLINE
+            elif ann.count:
+                self._check_count_member(scope, m)
+                storage, count = Storage.SEQ_BOUNDED, scope.prefix + ann.count
+            else:
+                storage = Storage.SEQ_FIXED
+        elif ann.count:
+            raise GenError(f"{context}: 'count' can only be specified on fixed arrays")
+        elif m.name in scope.pairs:
+            storage, count = Storage.SEQ_DYNAMIC, scope.prefix + scope.pairs[m.name]
         else:
-            self.out.append(
-                f'\tCYAML_FIELD_SEQUENCE_FIXED("{ctx.yaml_key}", CYAML_FLAG_OPTIONAL, {ctx.container}, {ctx.member_path},'
-                f" {self._schema_ref(sv)}, {size_expr}),"
+            storage = Storage.POINTER if m.is_ptr else Storage.INLINE
+        if (
+            kind is Kind.ENUM
+            and ctype in self.headers.enum_tables
+            and storage in SEQ_STORAGES
+        ):
+            kind = Kind.ENUM_NAME  # elsewhere a number
+            self.enum_tables[ctype] = self.headers.enum_tables[ctype]
+
+        f = Field(
+            ann.key or to_yaml_key(m.name),
+            scope.prefix + m.name,
+            kind,
+            ctype,
+            storage,
+            size,
+            count,
+        )
+        _check_field(f, context)
+        return f
+
+
+def _check_parsed(decl: StructDecl) -> None:
+    if decl.unparsed:
+        decls = "; ".join(decl.unparsed)
+        raise GenError(f"{decl.name}: cannot parse member declaration(s): {decls}")
+
+
+def _check_field(f: Field, context: str) -> None:
+    if f.kind is Kind.CHAR and f.storage is Storage.INLINE and not f.size:
+        raise GenError(f"{context}: a single char is not supported")
+    if f.storage is Storage.POINTER and f.kind in (Kind.CHAR, Kind.BOOL):
+        raise GenError(f"{context}: a pointer to {f.type} is not supported")
+    has_elem_schema = (
+        f.kind in (Kind.MAPPING, Kind.ENUM_NAME) or f.type in SCALAR_ELEM_TYPES
+    )
+    if f.storage in SEQ_STORAGES and not has_elem_schema:
+        raise GenError(f"{context}: no schema for element type {f.type}")
+
+
+def build_model(headers: Headers, root: str) -> Model:
+    """Build the state document from root."""
+    builder = ModelBuilder(headers)
+    state = builder.collect(root)
+    return Model(root, state, builder.enum_tables)
+
+
+# ---------------------------------------------------------------------------
+# Stage 3: emit
+# ---------------------------------------------------------------------------
+
+
+def var_name(ctype: str, suffix: str) -> str:
+    """C variable name for a type: zes_freq_range_t, "_fields" -> zes_freq_range_fields."""
+    return re.sub(r"_t$", "", ctype) + suffix
+
+
+def fields_var(ctype: str) -> str:
+    """Name of a mapping's cyaml_schema_field_t array."""
+    return var_name(ctype, "_fields")
+
+
+def schema_var(ctype: str) -> str:
+    """Name of a type's cyaml_schema_value_t."""
+    return var_name(ctype, "_schema")
+
+
+NULLABLE = "SYSMAN_NULLABLE_PTR_FLAGS"
+
+# A NULL pointer saves as an absent key. An empty or null value loads as NULL.
+NULLABLE_DEFINE = (
+    f"#define {NULLABLE} (CYAML_FLAG_OPTIONAL | CYAML_FLAG_POINTER_NULL_STR)"
+)
+
+_CYAML_SCALAR = {
+    Kind.BOOL: "BOOL",
+    Kind.INT: "INT",
+    Kind.UINT: "UINT",
+    Kind.FLOAT: "FLOAT",
+    Kind.ENUM: "UINT",
+}
+
+
+def cyaml_field(f: Field, container: str) -> str:  # pylint: disable=too-many-return-statements
+    """The cyaml_schema_field_t initializer for one field."""
+    key, target = f'"{f.key}"', f"{container}, {f.path}"
+    elem = f"&{schema_var(f.type)}"
+    match f.storage, f.kind:
+        case Storage.INLINE, Kind.CHAR:
+            return f"CYAML_FIELD_STRING({key}, CYAML_FLAG_OPTIONAL, {target}, 0)"
+        case Storage.INLINE, Kind.MAPPING:
+            return f"CYAML_FIELD_MAPPING({key}, CYAML_FLAG_OPTIONAL, {target}, {fields_var(f.type)})"
+        case Storage.INLINE, _:
+            return f"CYAML_FIELD_{_CYAML_SCALAR[f.kind]}({key}, CYAML_FLAG_OPTIONAL, {target})"
+        case Storage.POINTER, Kind.MAPPING:
+            return f"CYAML_FIELD_MAPPING_PTR({key}, {NULLABLE}, {target}, {fields_var(f.type)})"
+        case Storage.POINTER, _:
+            return (
+                f"CYAML_FIELD_{_CYAML_SCALAR[f.kind]}_PTR({key}, {NULLABLE}, {target})"
             )
-
-    def _emit_count_seq(self, ctx, count_name, count_path, prefix):
-        """Emit a count+pointer sequence field pair."""
-        kind = self._kind(ctx)
-        if kind == "struct" and ctx.type_str in self.parser.all_structs:
-            sv = schema_var(ctx.type_str)
-            if prefix:
-                # Dotted paths (e.g. base.entries_count) are non-standard in macros; use manual form.
-                self._manual_seq(ctx, ctx.type_str, sv, count_path)
-            else:
-                self.out.append(
-                    f'\tCYAML_FIELD_SEQUENCE_COUNT("{ctx.yaml_key}", SYSMAN_NULLABLE_PTR_FLAGS, {ctx.container},'
-                    f" {ctx.member_path}, {count_name}, {self._schema_ref(sv)}, 0, CYAML_UNLIMITED),"
-                )
-        elif ctx.type_str in self.parser.enum_str_tables:
-            sv = schema_var(ctx.type_str)
-            if prefix:
-                self._manual_seq(ctx, ctx.type_str, sv, count_path)
-            else:
-                self.out.append(
-                    f'\tCYAML_FIELD_SEQUENCE_COUNT("{ctx.yaml_key}", SYSMAN_NULLABLE_PTR_FLAGS, {ctx.container},'
-                    f" {ctx.member_path}, {count_name}, {self._schema_ref(sv)}, 0, CYAML_UNLIMITED),"
-                )
-        else:
-            sv = self._scalar_elem_schema(ctx)
-            if prefix:
-                self._manual_seq(ctx, self.parser.resolve_base(ctx.type_str), sv, count_path)
-            else:
-                self.out.append(
-                    f'\tCYAML_FIELD_SEQUENCE_COUNT("{ctx.yaml_key}", SYSMAN_NULLABLE_PTR_FLAGS, {ctx.container},'
-                    f" {ctx.member_path}, {count_name}, {self._schema_ref(sv)}, 0, CYAML_UNLIMITED),"
-                )
-
-    def _emit_ptr_field(self, ctx):
-        """Emit a non-array pointer field."""
-        kind = self._kind(ctx)
-        if kind == "struct" and ctx.type_str in self.parser.all_structs:
-            fv = fields_var(ctx.type_str)
-            self.out.append(
-                f'\tCYAML_FIELD_MAPPING_PTR("{ctx.yaml_key}", SYSMAN_NULLABLE_PTR_FLAGS, {ctx.container}, {ctx.member_path}, {fv}),'
-            )
-        elif kind == "float":
-            self.out.append(
-                f'\tCYAML_FIELD_FLOAT_PTR("{ctx.yaml_key}", SYSMAN_NULLABLE_PTR_FLAGS, {ctx.container}, {ctx.member_path}),'
-            )
-        elif kind == "int":
-            self.out.append(
-                f'\tCYAML_FIELD_INT_PTR("{ctx.yaml_key}", SYSMAN_NULLABLE_PTR_FLAGS, {ctx.container}, {ctx.member_path}),'
-            )
-        else:
-            self.out.append(
-                f'\tCYAML_FIELD_UINT_PTR("{ctx.yaml_key}", SYSMAN_NULLABLE_PTR_FLAGS, {ctx.container}, {ctx.member_path}),'
-            )
-
-    def _emit_inline_field(self, ctx, depth):
-        """Emit an inline (non-pointer, non-array) field."""
-        kind = self._kind(ctx)
-        if kind == "bool":
-            self.out.append(
-                f'\tCYAML_FIELD_BOOL("{ctx.yaml_key}", CYAML_FLAG_OPTIONAL, {ctx.container}, {ctx.member_path}),'
-            )
-        elif kind == "float":
-            self.out.append(
-                f'\tCYAML_FIELD_FLOAT("{ctx.yaml_key}", CYAML_FLAG_OPTIONAL, {ctx.container}, {ctx.member_path}),'
-            )
-        elif kind == "int":
-            self.out.append(
-                f'\tCYAML_FIELD_INT("{ctx.yaml_key}", CYAML_FLAG_OPTIONAL, {ctx.container}, {ctx.member_path}),'
-            )
-        elif kind == "struct" and ctx.type_str in self.parser.all_structs:
-            if ctx.type_str.endswith("_rv_t") or not ctx.annotations.flatten:
-                fv = fields_var(ctx.type_str)
-                self.out.append(
-                    f'\tCYAML_FIELD_MAPPING("{ctx.yaml_key}", CYAML_FLAG_OPTIONAL, {ctx.container}, {ctx.member_path}, {fv}),'
-                )
-            else:
-                # Flatten: recurse with extended dot-path prefix
-                self.emit_members(ctx.container, self.parser.all_structs[ctx.type_str], prefix=f"{ctx.member_path}.", depth=depth + 1)
-        else:
-            self.out.append(
-                f'\tCYAML_FIELD_UINT("{ctx.yaml_key}", CYAML_FLAG_OPTIONAL, {ctx.container}, {ctx.member_path}),'
-            )
-
-    def emit_members(self, container, members, prefix="", depth=0):
-        """Emit CYAML_FIELD_* entries for all non-skipped members."""
-        if depth == 0:
-            self.seen_keys = {}
-        pairs, count_names = detect_count_pairs(members)
-
-        for type_str, name, is_ptr, arr, annotations in members:
-            member_path = f"{prefix}{name}" if prefix else name
-            yaml_key = annotations.key if annotations.key else to_yaml_key(name)
-            if name in SKIP_FIELDS or name in count_names or annotations.ignore:
-                continue
-
-            # A flattened member creates no YAML key of its own, only its sub-members do (like Go struct embedding),
-            if not (annotations.flatten and type_str in self.parser.all_structs):
-                clash = self.seen_keys.get(yaml_key)
-                if clash is not None:
-                    sys.exit(f"ERROR: {container}: duplicate YAML key {yaml_key} for members {clash} and {member_path}.")
-                self.seen_keys[yaml_key] = member_path
-
-            ctx = SchemaEmitter.FieldCtx(
-                yaml_key=yaml_key,
-                type_str=type_str,
-                member_path=member_path,
-                container=container,
-                annotations=annotations,
-            )
-
-            if arr:
-                self._emit_fixed_array(ctx, arr[1:-1])
-            elif name in pairs:
-                count_name = pairs[name]
-                count_path = f"{prefix}{count_name}" if prefix else count_name
-                self._emit_count_seq(ctx, count_name, count_path, prefix)
-            else:
-                if is_ptr:
-                    self._emit_ptr_field(ctx)
-                else:
-                    self._emit_inline_field(ctx, depth)
+        case Storage.SEQ_FIXED, _:
+            return f"CYAML_FIELD_SEQUENCE_FIXED({key}, CYAML_FLAG_OPTIONAL, {target}, {elem}, {f.size})"
+        case Storage.SEQ_BOUNDED, _:
+            return f"CYAML_FIELD_SEQUENCE_COUNT({key}, CYAML_FLAG_OPTIONAL, {target}, {f.count}, {elem}, 0, {f.size})"
+        case Storage.SEQ_DYNAMIC, _:
+            return f"CYAML_FIELD_SEQUENCE_COUNT({key}, {NULLABLE}, {target}, {f.count}, {elem}, 0, CYAML_UNLIMITED)"
+    raise AssertionError(f"unhandled field {f}")
 
 
+def render_schemas(
+    mappings: Sequence[MappingType],
+    root: str,
+    enum_tables: MappingABC[str, list[tuple[str, str]]],
+) -> list[str]:
+    """Return the schema definitions for mappings.
 
-def emit(out, text):
-    """Append lines of a static text block to out, trimming the leading newline."""
-    out.extend(text.lstrip("\n").splitlines())
+    A value schema is defined for a sequence element or the root. The root's
+    value schema is a pointer one, so that cyaml allocates the document on load.
+    """
+    refs = {f.type for m in mappings for f in m.fields if f.storage in SEQ_STORAGES} | {
+        root
+    }
 
-
-_CYAML_FILE_HEADER = """
-/*
- * Copyright (C) 2026 Intel Corporation
- * SPDX-License-Identifier: MIT
- *
- * Code generated by hack/generate-cyaml.py. DO NOT EDIT.
- */
-
-#ifndef SYSMAN_STATE_CYAML_H
-#define SYSMAN_STATE_CYAML_H
-
-#include "sysman_state.h"
-
-#include <cyaml/cyaml.h>
-
-"""
-
-_CYAML_FILE_RV_MACRO_BEGIN = """
-// Return value schemas (per hierarchy level).
-#define RV(T, n) CYAML_FIELD_UINT(#n, CYAML_FLAG_OPTIONAL, T, n)
-"""
-
-_CYAML_FILE_PTR_FLAGS = """
-#undef RV
-
-#define SYSMAN_NULLABLE_PTR_FLAGS (CYAML_FLAG_OPTIONAL | CYAML_FLAG_POINTER_NULL_STR)
-"""
-
-_CYAML_FILE_FOOTER = """
-#undef SYSMAN_NULLABLE_PTR_FLAGS
-
-#endif /* SYSMAN_STATE_CYAML_H */
-"""
-
-
-def generate(p, rv_set, emit_order, root_struct):
     out = []
-    emitter = SchemaEmitter(parser=p)
-
-    # First pass: collect the referenced value schemas (needed when a type is used
-    # as an element of a sequence or fixed-size array in some other type).
-    # NOTE: Hack'ish in that this pass emits into a throwaway output buffer. The
-    # output is re-rendered later below once we know which schemas are referenced.
-    emitter.refs.add(schema_var(root_struct))
-    for struct_name in emit_order:
-        emitter.emit_members(struct_name, p.all_structs.get(struct_name, []))
-    emitter.out = out
-
-    emit(out, _CYAML_FILE_HEADER)
-
-    # RV field arrays
-    emit(out, _CYAML_FILE_RV_MACRO_BEGIN)
-
-    for rv_struct in sorted(rv_set):
-        fv = fields_var(rv_struct)
-        members = p.all_structs.get(rv_struct, [])
-        out.append(f"static const cyaml_schema_field_t {fv}[] = {{")
-        for _type_str, name, _is_ptr, _arr, _ann in members:
-            out.append(f"\tRV({rv_struct}, {name}),")
-        out.append("\tCYAML_FIELD_END};")
-        out.append("")
-
-    emit(out, _CYAML_FILE_PTR_FLAGS)
-
-    for base, value_macro in SCALAR_ELEM_SCHEMAS.items():
-        sv = schema_var(base)
-        if sv in emitter.refs:
-            out.append(f"static const cyaml_schema_value_t {sv} = {{{value_macro}(CYAML_FLAG_DEFAULT, {base})}};")
-    out.append("")
-
-    # Emit enum schemas
-    for enum_name in sorted(n for n in p.enum_str_tables if schema_var(n) in emitter.refs):
-        strvals_var = re.sub(r"_t$", "", enum_name) + "_strvals"
-        sv = schema_var(enum_name)
-        out.append(f"static const cyaml_strval_t {strvals_var}[] = {{")
-        for str_val, c_name in p.enum_str_tables[enum_name]:
-            out.append(f'\t{{"{str_val}", {c_name}}},')
+    for ctype, macro in SCALAR_ELEM_TYPES.items():
+        if ctype in refs:
+            value = f"{macro}(CYAML_FLAG_DEFAULT, {ctype})"
+            out.append(
+                f"static const cyaml_schema_value_t {schema_var(ctype)} = {{{value}}};"
+            )
+    for enum in sorted(enum_tables):
+        strvals = var_name(enum, "_strvals")
+        out.append(f"static const cyaml_strval_t {strvals}[] = {{")
+        out += [
+            f'\t{{"{string}", {enumerator}}},'
+            for string, enumerator in enum_tables[enum]
+        ]
         out.append("};")
         out.append(
-            f"static const cyaml_schema_value_t {sv} = "
-            f"{{CYAML_VALUE_ENUM(CYAML_FLAG_DEFAULT, {enum_name},"
-            f" {strvals_var}, CYAML_ARRAY_LEN({strvals_var}))}};"
+            f"static const cyaml_schema_value_t {schema_var(enum)} = {{CYAML_VALUE_ENUM(CYAML_FLAG_DEFAULT, {enum},"
+            f" {strvals}, CYAML_ARRAY_LEN({strvals}))}};"
         )
-        out.append("")
-
-    # Emit each schema in topological order
-    for struct_name in emit_order:
-        members = p.all_structs.get(struct_name, [])
-        if not members:
-            continue
-
-        fv = fields_var(struct_name)
-        sv = schema_var(struct_name)
-
-        out.append(f"static const cyaml_schema_field_t {fv}[] = {{")
-        emitter.emit_members(struct_name, members)
+    out.append("")
+    for m in mappings:
+        out.append(f"static const cyaml_schema_field_t {fields_var(m.name)}[] = {{")
+        out += [f"\t{cyaml_field(f, m.name)}," for f in m.fields]
         out.append("\tCYAML_FIELD_END};")
-
-        if sv in emitter.refs:
-            flag = "CYAML_FLAG_POINTER" if struct_name == root_struct else "CYAML_FLAG_DEFAULT"
-            out.append(f"static const cyaml_schema_value_t {sv} = {{CYAML_VALUE_MAPPING({flag}, {struct_name}, {fv})}};")
+        if m.name in refs:
+            flag = "CYAML_FLAG_POINTER" if m.name == root else "CYAML_FLAG_DEFAULT"
+            out.append(
+                f"static const cyaml_schema_value_t {schema_var(m.name)} = "
+                f"{{CYAML_VALUE_MAPPING({flag}, {m.name}, {fields_var(m.name)})}};"
+            )
         out.append("")
-
-    emit(out, _CYAML_FILE_FOOTER)
-
-    return "\n".join(out)
+    return out
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--header-file", action="append", dest="header_files", required=True, metavar="FILE",
-                        help="Header file to parse (may be specified multiple times; later files override earlier)")
-    parser.add_argument("--output-file", default=None, metavar="FILE",
-                        help="Output header file (default: stdout)")
-    parser.add_argument("--root-struct", required=True, metavar="TYPE",
-                        help="Root struct type name")
-    args = parser.parse_args()
+def _c_banner() -> str:
+    return "\n".join(
+        [
+            "/*",
+            " * Copyright (C) 2026 Intel Corporation",
+            " * SPDX-License-Identifier: MIT",
+            " *",
+            f" * Code generated by {GENERATOR}. DO NOT EDIT.",
+            " */",
+        ]
+    )
 
-    # Parse all header files
-    p = HeaderParser.from_files(args.header_files)
 
-    # Check that all FIELD_ANNOTATIONS_OVERRIDE entries refer to existing structs and members
-    for struct_name, field_name in sorted(FIELD_ANNOTATIONS_OVERRIDE):
-        members = p.all_structs.get(struct_name)
-        if members is None:
-            sys.exit(f"ERROR: FIELD_ANNOTATIONS_OVERRIDE: no such struct: {struct_name}")
-        if not any(name == field_name for _t, name, _p, _a, _ann in members):
-            sys.exit(f"ERROR: FIELD_ANNOTATIONS_OVERRIDE: {struct_name} has no member {field_name}")
+def _join(*blocks: str | Iterable[str]) -> str:
+    """Join blocks of text, or of lines, into a file."""
+    return (
+        "\n".join(b if isinstance(b, str) else "\n".join(b) for b in blocks).rstrip(
+            "\n"
+        )
+        + "\n"
+    )
 
-    # Discover structs (and their ordering)
-    emit_order, rv_set = traverse_from_root(p, args.root_struct)
 
-    code = generate(p, rv_set, emit_order, args.root_struct)
+def render_state_schemas(model: Model) -> str:
+    """Return the state schema header."""
+    return _join(
+        _c_banner(),
+        "",
+        "#ifndef SYSMAN_STATE_CYAML_H",
+        "#define SYSMAN_STATE_CYAML_H",
+        "",
+        '#include "sysman_state.h"',
+        "",
+        "#include <cyaml/cyaml.h>",
+        "",
+        NULLABLE_DEFINE,
+        "",
+        render_schemas(model.state, model.root, model.enum_tables),
+        f"#undef {NULLABLE}",
+        "",
+        "#endif /* SYSMAN_STATE_CYAML_H */",
+    )
 
+
+# ---------------------------------------------------------------------------
+# Command line
+# ---------------------------------------------------------------------------
+
+
+def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
+    """Parse the command line."""
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument(
+        "--header-file",
+        action="append",
+        dest="header_files",
+        required=True,
+        metavar="FILE",
+        help="header file to parse (repeatable; later files override earlier)",
+    )
+    parser.add_argument(
+        "--root-struct",
+        required=True,
+        metavar="TYPE",
+        help="root struct type of the state",
+    )
+    parser.add_argument(
+        "--output-file",
+        metavar="FILE",
+        help="output file for the state schemas (default: stdout)",
+    )
+    return parser.parse_args(argv)
+
+
+def _write(path: str, text: str) -> None:
+    Path(path).write_text(text, encoding="utf-8")
+    log.info("Written: %s", path)
+
+
+def run(args: argparse.Namespace) -> None:
+    """Generate the files args ask for."""
+    model = build_model(Headers.from_files(args.header_files), args.root_struct)
+    n_rv = sum(is_return_values(m.name) for m in model.state)
+    log.info(
+        "State: %d mappings (%d return values), %d enums",
+        len(model.state),
+        n_rv,
+        len(model.enum_tables),
+    )
+
+    text = render_state_schemas(model)
     if args.output_file:
-        Path(args.output_file).write_text(code, encoding="utf-8")
-        print(f"Written: {args.output_file}", file=sys.stderr)
+        _write(args.output_file, text)
     else:
-        sys.stdout.write(code)
-    print(f"Schemas: {len(emit_order)}, RV arrays: {len(rv_set)}", file=sys.stderr)
+        sys.stdout.write(text)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Command line entry point, returns the exit status."""
+    logging.basicConfig(format="%(message)s", level=logging.INFO)
+    try:
+        run(parse_args(argv))
+    except GenError as e:
+        log.error("ERROR: %s", e)
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

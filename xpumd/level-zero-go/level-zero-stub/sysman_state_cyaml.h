@@ -12,195 +12,10 @@
 
 #include <cyaml/cyaml.h>
 
-// Return value schemas (per hierarchy level).
-#define RV(T, n) CYAML_FIELD_UINT(#n, CYAML_FLAG_OPTIONAL, T, n)
-static const cyaml_schema_field_t sysman_device_rv_fields[] = {
-	RV(sysman_device_rv_t, zesDeviceGetProperties),
-	RV(sysman_device_rv_t, zesDeviceGetState),
-	RV(sysman_device_rv_t, zesDeviceGetHealthStatusExt),
-	RV(sysman_device_rv_t, zesDeviceSetHealthStatusExt),
-	RV(sysman_device_rv_t, zesDeviceReset),
-	RV(sysman_device_rv_t, zesDeviceResetExt),
-	RV(sysman_device_rv_t, zesDeviceProcessesGetState),
-	RV(sysman_device_rv_t, zesDevicePciGetProperties),
-	RV(sysman_device_rv_t, zesDevicePciGetState),
-	RV(sysman_device_rv_t, zesDevicePciGetBars),
-	RV(sysman_device_rv_t, zesDevicePciGetStats),
-	RV(sysman_device_rv_t, zesDevicePciLinkSpeedUpdateExt),
-	RV(sysman_device_rv_t, zesDeviceSetOverclockWaiver),
-	RV(sysman_device_rv_t, zesDeviceGetOverclockDomains),
-	RV(sysman_device_rv_t, zesDeviceGetOverclockControls),
-	RV(sysman_device_rv_t, zesDeviceResetOverclockSettings),
-	RV(sysman_device_rv_t, zesDeviceReadOverclockState),
-	RV(sysman_device_rv_t, zesDeviceEnumOverclockDomains),
-	RV(sysman_device_rv_t, zesDeviceEccAvailable),
-	RV(sysman_device_rv_t, zesDeviceEccConfigurable),
-	RV(sysman_device_rv_t, zesDeviceGetEccState),
-	RV(sysman_device_rv_t, zesDeviceSetEccState),
-	RV(sysman_device_rv_t, zesDeviceEnumEngineGroups),
-	RV(sysman_device_rv_t, zesDeviceEventRegister),
-	RV(sysman_device_rv_t, zesDeviceEnumFabricPorts),
-	RV(sysman_device_rv_t, zesDeviceEnumFans),
-	RV(sysman_device_rv_t, zesDeviceEnumFirmwares),
-	RV(sysman_device_rv_t, zesDeviceEnumFrequencyDomains),
-	RV(sysman_device_rv_t, zesDeviceEnumLeds),
-	RV(sysman_device_rv_t, zesDeviceEnumMemoryModules),
-	RV(sysman_device_rv_t, zesDeviceEnumPerformanceFactorDomains),
-	RV(sysman_device_rv_t, zesDeviceEnumPowerDomains),
-	RV(sysman_device_rv_t, zesDeviceEnumPsus),
-	RV(sysman_device_rv_t, zesDeviceEnumRasErrorSets),
-	RV(sysman_device_rv_t, zesDeviceEnumEnabledVFExp),
-	RV(sysman_device_rv_t, zesDeviceEnumSchedulers),
-	RV(sysman_device_rv_t, zesDeviceEnumStandbyDomains),
-	RV(sysman_device_rv_t, zesDeviceEnumTemperatureSensors),
-	RV(sysman_device_rv_t, zesDeviceEnumDiagnosticTestSuites),
-	CYAML_FIELD_END};
-
-static const cyaml_schema_field_t sysman_diag_rv_fields[] = {
-	RV(sysman_diag_rv_t, zesDiagnosticsGetProperties), RV(sysman_diag_rv_t, zesDiagnosticsGetTests),
-	RV(sysman_diag_rv_t, zesDiagnosticsRunTests), CYAML_FIELD_END};
-
-static const cyaml_schema_field_t sysman_driver_rv_fields[] = {
-	RV(sysman_driver_rv_t, zesDriverGetExtensionProperties),
-	RV(sysman_driver_rv_t, zesDriverGetExtensionFunctionAddress),
-	RV(sysman_driver_rv_t, zesDeviceGet),
-	RV(sysman_driver_rv_t, zesDriverEventListen),
-	RV(sysman_driver_rv_t, zesDriverEventListenEx),
-	RV(sysman_driver_rv_t, zesIntelDriverEnumInfoLogsExp),
-	RV(sysman_driver_rv_t, zesIntelDriverEventRegisterExp),
-	RV(sysman_driver_rv_t, zesIntelDriverEventListenExp),
-	RV(sysman_driver_rv_t, zesDriverGetProperties),
-	RV(sysman_driver_rv_t, zesDriverEventRegisterExt),
-	RV(sysman_driver_rv_t, zesDriverEventListenExt),
-	RV(sysman_driver_rv_t, zesDriverEnumInfoLogsExt),
-	CYAML_FIELD_END};
-
-static const cyaml_schema_field_t sysman_engine_rv_fields[] = {
-	RV(sysman_engine_rv_t, zesEngineGetProperties), RV(sysman_engine_rv_t, zesEngineGetActivity),
-	RV(sysman_engine_rv_t, zesEngineGetActivityExt), CYAML_FIELD_END};
-
-static const cyaml_schema_field_t sysman_fabric_port_rv_fields[] = {
-	RV(sysman_fabric_port_rv_t, zesFabricPortGetProperties),
-	RV(sysman_fabric_port_rv_t, zesFabricPortGetLinkType),
-	RV(sysman_fabric_port_rv_t, zesFabricPortGetConfig),
-	RV(sysman_fabric_port_rv_t, zesFabricPortSetConfig),
-	RV(sysman_fabric_port_rv_t, zesFabricPortGetState),
-	RV(sysman_fabric_port_rv_t, zesFabricPortGetThroughput),
-	RV(sysman_fabric_port_rv_t, zesFabricPortGetFabricErrorCounters),
-	RV(sysman_fabric_port_rv_t, zesFabricPortGetMultiPortThroughput),
-	CYAML_FIELD_END};
-
-static const cyaml_schema_field_t sysman_fan_rv_fields[] = {RV(sysman_fan_rv_t, zesFanGetProperties),
-															RV(sysman_fan_rv_t, zesFanGetConfig),
-															RV(sysman_fan_rv_t, zesFanSetDefaultMode),
-															RV(sysman_fan_rv_t, zesFanSetFixedSpeedMode),
-															RV(sysman_fan_rv_t, zesFanSetSpeedTableMode),
-															RV(sysman_fan_rv_t, zesFanGetState),
-															CYAML_FIELD_END};
-
-static const cyaml_schema_field_t sysman_firmware_rv_fields[] = {
-	RV(sysman_firmware_rv_t, zesFirmwareGetProperties), RV(sysman_firmware_rv_t, zesFirmwareFlash),
-	RV(sysman_firmware_rv_t, zesFirmwareGetFlashProgress), RV(sysman_firmware_rv_t, zesFirmwareGetConsoleLogs),
-	CYAML_FIELD_END};
-
-static const cyaml_schema_field_t sysman_freq_rv_fields[] = {RV(sysman_freq_rv_t, zesFrequencyGetProperties),
-															 RV(sysman_freq_rv_t, zesFrequencyGetAvailableClocks),
-															 RV(sysman_freq_rv_t, zesFrequencyGetRange),
-															 RV(sysman_freq_rv_t, zesFrequencySetRange),
-															 RV(sysman_freq_rv_t, zesFrequencyGetState),
-															 RV(sysman_freq_rv_t, zesFrequencyGetThrottleTime),
-															 CYAML_FIELD_END};
-
-static const cyaml_schema_field_t sysman_info_log_rv_fields[] = {
-	RV(sysman_info_log_rv_t, zesInfoLogGetPropertiesExt),
-	RV(sysman_info_log_rv_t, zesInfoLogCreateInstanceExt),
-	RV(sysman_info_log_rv_t, zesInfoLogInstanceReadWithMetadataExt),
-	RV(sysman_info_log_rv_t, zesInfoLogInstancePeekWithMetadataExt),
-	RV(sysman_info_log_rv_t, zesInfoLogInstanceDeleteExt),
-	CYAML_FIELD_END};
-
-static const cyaml_schema_field_t sysman_intel_info_log_rv_fields[] = {
-	RV(sysman_intel_info_log_rv_t, zesIntelInfoLogGetPropertiesExp),
-	RV(sysman_intel_info_log_rv_t, zesIntelInfoLogCreateInstanceExp),
-	RV(sysman_intel_info_log_rv_t, zesIntelInfoLogInstanceReadWithMetadataExp),
-	RV(sysman_intel_info_log_rv_t, zesIntelInfoLogInstancePeekWithMetadataExp),
-	RV(sysman_intel_info_log_rv_t, zesIntelInfoLogInstanceDeleteExp),
-	CYAML_FIELD_END};
-
-static const cyaml_schema_field_t sysman_led_rv_fields[] = {
-	RV(sysman_led_rv_t, zesLedGetProperties), RV(sysman_led_rv_t, zesLedGetState), RV(sysman_led_rv_t, zesLedSetState),
-	RV(sysman_led_rv_t, zesLedSetColor), CYAML_FIELD_END};
-
-static const cyaml_schema_field_t sysman_mem_rv_fields[] = {
-	RV(sysman_mem_rv_t, zesMemoryGetProperties), RV(sysman_mem_rv_t, zesMemoryGetState),
-	RV(sysman_mem_rv_t, zesMemoryGetBandwidth), CYAML_FIELD_END};
-
-static const cyaml_schema_field_t sysman_oc_rv_fields[] = {RV(sysman_oc_rv_t, zesOverclockGetDomainProperties),
-														   RV(sysman_oc_rv_t, zesOverclockGetDomainVFProperties),
-														   RV(sysman_oc_rv_t, zesOverclockGetDomainControlProperties),
-														   RV(sysman_oc_rv_t, zesOverclockGetControlCurrentValue),
-														   RV(sysman_oc_rv_t, zesOverclockGetControlPendingValue),
-														   RV(sysman_oc_rv_t, zesOverclockSetControlUserValue),
-														   RV(sysman_oc_rv_t, zesOverclockGetControlState),
-														   RV(sysman_oc_rv_t, zesOverclockGetVFPointValues),
-														   RV(sysman_oc_rv_t, zesOverclockSetVFPointValues),
-														   CYAML_FIELD_END};
-
-static const cyaml_schema_field_t sysman_perf_rv_fields[] = {
-	RV(sysman_perf_rv_t, zesPerformanceFactorGetProperties), RV(sysman_perf_rv_t, zesPerformanceFactorGetConfig),
-	RV(sysman_perf_rv_t, zesPerformanceFactorSetConfig), CYAML_FIELD_END};
-
-static const cyaml_schema_field_t sysman_power_rv_fields[] = {
-	RV(sysman_power_rv_t, zesPowerGetProperties),	   RV(sysman_power_rv_t, zesPowerGetEnergyCounter),
-	RV(sysman_power_rv_t, zesPowerGetLimitsExt),	   RV(sysman_power_rv_t, zesPowerSetLimitsExt),
-	RV(sysman_power_rv_t, zesPowerGetEnergyThreshold), RV(sysman_power_rv_t, zesPowerSetEnergyThreshold),
-	RV(sysman_power_rv_t, zesPowerGetUsage),		   RV(sysman_power_rv_t, zesPowerGetLimitsExt2),
-	RV(sysman_power_rv_t, zesPowerSetLimitsExt2),	   CYAML_FIELD_END};
-
-static const cyaml_schema_field_t sysman_psu_rv_fields[] = {RV(sysman_psu_rv_t, zesPsuGetProperties),
-															RV(sysman_psu_rv_t, zesPsuGetState), CYAML_FIELD_END};
-
-static const cyaml_schema_field_t sysman_ras_rv_fields[] = {RV(sysman_ras_rv_t, zesRasGetProperties),
-															RV(sysman_ras_rv_t, zesRasGetConfig),
-															RV(sysman_ras_rv_t, zesRasSetConfig),
-															RV(sysman_ras_rv_t, zesRasGetState),
-															RV(sysman_ras_rv_t, zesRasGetStateExp),
-															RV(sysman_ras_rv_t, zesRasClearStateExp),
-															CYAML_FIELD_END};
-
-static const cyaml_schema_field_t sysman_sched_rv_fields[] = {
-	RV(sysman_sched_rv_t, zesSchedulerGetProperties),
-	RV(sysman_sched_rv_t, zesSchedulerGetCurrentMode),
-	RV(sysman_sched_rv_t, zesSchedulerGetTimeoutModeProperties),
-	RV(sysman_sched_rv_t, zesSchedulerGetTimesliceModeProperties),
-	RV(sysman_sched_rv_t, zesSchedulerSetTimeoutMode),
-	RV(sysman_sched_rv_t, zesSchedulerSetTimesliceMode),
-	RV(sysman_sched_rv_t, zesSchedulerSetExclusiveMode),
-	CYAML_FIELD_END};
-
-static const cyaml_schema_field_t sysman_standby_rv_fields[] = {
-	RV(sysman_standby_rv_t, zesStandbyGetProperties), RV(sysman_standby_rv_t, zesStandbyGetMode),
-	RV(sysman_standby_rv_t, zesStandbySetMode), CYAML_FIELD_END};
-
-static const cyaml_schema_field_t sysman_system_rv_fields[] = {
-	RV(sysman_system_rv_t, zesInit), RV(sysman_system_rv_t, zesDriverGet),
-	RV(sysman_system_rv_t, zelLoaderTranslateHandle), CYAML_FIELD_END};
-
-static const cyaml_schema_field_t sysman_temp_rv_fields[] = {
-	RV(sysman_temp_rv_t, zesTemperatureGetProperties), RV(sysman_temp_rv_t, zesTemperatureGetConfig),
-	RV(sysman_temp_rv_t, zesTemperatureSetConfig), RV(sysman_temp_rv_t, zesTemperatureGetState), CYAML_FIELD_END};
-
-static const cyaml_schema_field_t sysman_vf_rv_fields[] = {
-	RV(sysman_vf_rv_t, zesVFManagementGetVFCapabilitiesExp2),
-	RV(sysman_vf_rv_t, zesVFManagementGetVFMemoryUtilizationExp2),
-	RV(sysman_vf_rv_t, zesVFManagementGetVFEngineUtilizationExp2), CYAML_FIELD_END};
-
-#undef RV
-
 #define SYSMAN_NULLABLE_PTR_FLAGS (CYAML_FLAG_OPTIONAL | CYAML_FLAG_POINTER_NULL_STR)
+
 static const cyaml_schema_value_t double_schema = {CYAML_VALUE_FLOAT(CYAML_FLAG_DEFAULT, double)};
 static const cyaml_schema_value_t uint64_schema = {CYAML_VALUE_UINT(CYAML_FLAG_DEFAULT, uint64_t)};
-
 static const cyaml_strval_t sysman_unsupported_feature_strvals[] = {
 	{"Device.GetProperties", UNSUPPORTED_FEATURE_GET_PROPERTIES},
 	{"Device.GetState", UNSUPPORTED_FEATURE_GET_STATE},
@@ -350,11 +165,87 @@ static const cyaml_schema_value_t sysman_unsupported_feature_schema = {
 	CYAML_VALUE_ENUM(CYAML_FLAG_DEFAULT, sysman_unsupported_feature_t, sysman_unsupported_feature_strvals,
 					 CYAML_ARRAY_LEN(sysman_unsupported_feature_strvals))};
 
+static const cyaml_schema_field_t sysman_driver_rv_fields[] = {
+	CYAML_FIELD_UINT("zesDriverGetExtensionProperties", CYAML_FLAG_OPTIONAL, sysman_driver_rv_t,
+					 zesDriverGetExtensionProperties),
+	CYAML_FIELD_UINT("zesDriverGetExtensionFunctionAddress", CYAML_FLAG_OPTIONAL, sysman_driver_rv_t,
+					 zesDriverGetExtensionFunctionAddress),
+	CYAML_FIELD_UINT("zesDeviceGet", CYAML_FLAG_OPTIONAL, sysman_driver_rv_t, zesDeviceGet),
+	CYAML_FIELD_UINT("zesDriverEventListen", CYAML_FLAG_OPTIONAL, sysman_driver_rv_t, zesDriverEventListen),
+	CYAML_FIELD_UINT("zesDriverEventListenEx", CYAML_FLAG_OPTIONAL, sysman_driver_rv_t, zesDriverEventListenEx),
+	CYAML_FIELD_UINT("zesIntelDriverEnumInfoLogsExp", CYAML_FLAG_OPTIONAL, sysman_driver_rv_t,
+					 zesIntelDriverEnumInfoLogsExp),
+	CYAML_FIELD_UINT("zesIntelDriverEventRegisterExp", CYAML_FLAG_OPTIONAL, sysman_driver_rv_t,
+					 zesIntelDriverEventRegisterExp),
+	CYAML_FIELD_UINT("zesIntelDriverEventListenExp", CYAML_FLAG_OPTIONAL, sysman_driver_rv_t,
+					 zesIntelDriverEventListenExp),
+	CYAML_FIELD_UINT("zesDriverGetProperties", CYAML_FLAG_OPTIONAL, sysman_driver_rv_t, zesDriverGetProperties),
+	CYAML_FIELD_UINT("zesDriverEventRegisterExt", CYAML_FLAG_OPTIONAL, sysman_driver_rv_t, zesDriverEventRegisterExt),
+	CYAML_FIELD_UINT("zesDriverEventListenExt", CYAML_FLAG_OPTIONAL, sysman_driver_rv_t, zesDriverEventListenExt),
+	CYAML_FIELD_UINT("zesDriverEnumInfoLogsExt", CYAML_FLAG_OPTIONAL, sysman_driver_rv_t, zesDriverEnumInfoLogsExt),
+	CYAML_FIELD_END};
+
 static const cyaml_schema_field_t zes_driver_extension_properties_fields[] = {
 	CYAML_FIELD_STRING("Name", CYAML_FLAG_OPTIONAL, zes_driver_extension_properties_t, name, 0),
 	CYAML_FIELD_UINT("Version", CYAML_FLAG_OPTIONAL, zes_driver_extension_properties_t, version), CYAML_FIELD_END};
 static const cyaml_schema_value_t zes_driver_extension_properties_schema = {
 	CYAML_VALUE_MAPPING(CYAML_FLAG_DEFAULT, zes_driver_extension_properties_t, zes_driver_extension_properties_fields)};
+
+static const cyaml_schema_field_t sysman_device_rv_fields[] = {
+	CYAML_FIELD_UINT("zesDeviceGetProperties", CYAML_FLAG_OPTIONAL, sysman_device_rv_t, zesDeviceGetProperties),
+	CYAML_FIELD_UINT("zesDeviceGetState", CYAML_FLAG_OPTIONAL, sysman_device_rv_t, zesDeviceGetState),
+	CYAML_FIELD_UINT("zesDeviceGetHealthStatusExt", CYAML_FLAG_OPTIONAL, sysman_device_rv_t,
+					 zesDeviceGetHealthStatusExt),
+	CYAML_FIELD_UINT("zesDeviceSetHealthStatusExt", CYAML_FLAG_OPTIONAL, sysman_device_rv_t,
+					 zesDeviceSetHealthStatusExt),
+	CYAML_FIELD_UINT("zesDeviceReset", CYAML_FLAG_OPTIONAL, sysman_device_rv_t, zesDeviceReset),
+	CYAML_FIELD_UINT("zesDeviceResetExt", CYAML_FLAG_OPTIONAL, sysman_device_rv_t, zesDeviceResetExt),
+	CYAML_FIELD_UINT("zesDeviceProcessesGetState", CYAML_FLAG_OPTIONAL, sysman_device_rv_t, zesDeviceProcessesGetState),
+	CYAML_FIELD_UINT("zesDevicePciGetProperties", CYAML_FLAG_OPTIONAL, sysman_device_rv_t, zesDevicePciGetProperties),
+	CYAML_FIELD_UINT("zesDevicePciGetState", CYAML_FLAG_OPTIONAL, sysman_device_rv_t, zesDevicePciGetState),
+	CYAML_FIELD_UINT("zesDevicePciGetBars", CYAML_FLAG_OPTIONAL, sysman_device_rv_t, zesDevicePciGetBars),
+	CYAML_FIELD_UINT("zesDevicePciGetStats", CYAML_FLAG_OPTIONAL, sysman_device_rv_t, zesDevicePciGetStats),
+	CYAML_FIELD_UINT("zesDevicePciLinkSpeedUpdateExt", CYAML_FLAG_OPTIONAL, sysman_device_rv_t,
+					 zesDevicePciLinkSpeedUpdateExt),
+	CYAML_FIELD_UINT("zesDeviceSetOverclockWaiver", CYAML_FLAG_OPTIONAL, sysman_device_rv_t,
+					 zesDeviceSetOverclockWaiver),
+	CYAML_FIELD_UINT("zesDeviceGetOverclockDomains", CYAML_FLAG_OPTIONAL, sysman_device_rv_t,
+					 zesDeviceGetOverclockDomains),
+	CYAML_FIELD_UINT("zesDeviceGetOverclockControls", CYAML_FLAG_OPTIONAL, sysman_device_rv_t,
+					 zesDeviceGetOverclockControls),
+	CYAML_FIELD_UINT("zesDeviceResetOverclockSettings", CYAML_FLAG_OPTIONAL, sysman_device_rv_t,
+					 zesDeviceResetOverclockSettings),
+	CYAML_FIELD_UINT("zesDeviceReadOverclockState", CYAML_FLAG_OPTIONAL, sysman_device_rv_t,
+					 zesDeviceReadOverclockState),
+	CYAML_FIELD_UINT("zesDeviceEnumOverclockDomains", CYAML_FLAG_OPTIONAL, sysman_device_rv_t,
+					 zesDeviceEnumOverclockDomains),
+	CYAML_FIELD_UINT("zesDeviceEccAvailable", CYAML_FLAG_OPTIONAL, sysman_device_rv_t, zesDeviceEccAvailable),
+	CYAML_FIELD_UINT("zesDeviceEccConfigurable", CYAML_FLAG_OPTIONAL, sysman_device_rv_t, zesDeviceEccConfigurable),
+	CYAML_FIELD_UINT("zesDeviceGetEccState", CYAML_FLAG_OPTIONAL, sysman_device_rv_t, zesDeviceGetEccState),
+	CYAML_FIELD_UINT("zesDeviceSetEccState", CYAML_FLAG_OPTIONAL, sysman_device_rv_t, zesDeviceSetEccState),
+	CYAML_FIELD_UINT("zesDeviceEnumEngineGroups", CYAML_FLAG_OPTIONAL, sysman_device_rv_t, zesDeviceEnumEngineGroups),
+	CYAML_FIELD_UINT("zesDeviceEventRegister", CYAML_FLAG_OPTIONAL, sysman_device_rv_t, zesDeviceEventRegister),
+	CYAML_FIELD_UINT("zesDeviceEnumFabricPorts", CYAML_FLAG_OPTIONAL, sysman_device_rv_t, zesDeviceEnumFabricPorts),
+	CYAML_FIELD_UINT("zesDeviceEnumFans", CYAML_FLAG_OPTIONAL, sysman_device_rv_t, zesDeviceEnumFans),
+	CYAML_FIELD_UINT("zesDeviceEnumFirmwares", CYAML_FLAG_OPTIONAL, sysman_device_rv_t, zesDeviceEnumFirmwares),
+	CYAML_FIELD_UINT("zesDeviceEnumFrequencyDomains", CYAML_FLAG_OPTIONAL, sysman_device_rv_t,
+					 zesDeviceEnumFrequencyDomains),
+	CYAML_FIELD_UINT("zesDeviceEnumLeds", CYAML_FLAG_OPTIONAL, sysman_device_rv_t, zesDeviceEnumLeds),
+	CYAML_FIELD_UINT("zesDeviceEnumMemoryModules", CYAML_FLAG_OPTIONAL, sysman_device_rv_t, zesDeviceEnumMemoryModules),
+	CYAML_FIELD_UINT("zesDeviceEnumPerformanceFactorDomains", CYAML_FLAG_OPTIONAL, sysman_device_rv_t,
+					 zesDeviceEnumPerformanceFactorDomains),
+	CYAML_FIELD_UINT("zesDeviceEnumPowerDomains", CYAML_FLAG_OPTIONAL, sysman_device_rv_t, zesDeviceEnumPowerDomains),
+	CYAML_FIELD_UINT("zesDeviceEnumPsus", CYAML_FLAG_OPTIONAL, sysman_device_rv_t, zesDeviceEnumPsus),
+	CYAML_FIELD_UINT("zesDeviceEnumRasErrorSets", CYAML_FLAG_OPTIONAL, sysman_device_rv_t, zesDeviceEnumRasErrorSets),
+	CYAML_FIELD_UINT("zesDeviceEnumEnabledVFExp", CYAML_FLAG_OPTIONAL, sysman_device_rv_t, zesDeviceEnumEnabledVFExp),
+	CYAML_FIELD_UINT("zesDeviceEnumSchedulers", CYAML_FLAG_OPTIONAL, sysman_device_rv_t, zesDeviceEnumSchedulers),
+	CYAML_FIELD_UINT("zesDeviceEnumStandbyDomains", CYAML_FLAG_OPTIONAL, sysman_device_rv_t,
+					 zesDeviceEnumStandbyDomains),
+	CYAML_FIELD_UINT("zesDeviceEnumTemperatureSensors", CYAML_FLAG_OPTIONAL, sysman_device_rv_t,
+					 zesDeviceEnumTemperatureSensors),
+	CYAML_FIELD_UINT("zesDeviceEnumDiagnosticTestSuites", CYAML_FLAG_OPTIONAL, sysman_device_rv_t,
+					 zesDeviceEnumDiagnosticTestSuites),
+	CYAML_FIELD_END};
 
 static const cyaml_schema_field_t sysman_uuid_fields[] = {
 	CYAML_FIELD_STRING("Id", CYAML_FLAG_OPTIONAL, sysman_uuid_t, id, 0), CYAML_FIELD_END};
@@ -518,6 +409,24 @@ static const cyaml_schema_field_t sysman_overclock_state_info_fields[] = {
 	CYAML_FIELD_BOOL("PendingReset", CYAML_FLAG_OPTIONAL, sysman_overclock_state_info_t, pending_reset),
 	CYAML_FIELD_END};
 
+static const cyaml_schema_field_t sysman_oc_rv_fields[] = {
+	CYAML_FIELD_UINT("zesOverclockGetDomainProperties", CYAML_FLAG_OPTIONAL, sysman_oc_rv_t,
+					 zesOverclockGetDomainProperties),
+	CYAML_FIELD_UINT("zesOverclockGetDomainVFProperties", CYAML_FLAG_OPTIONAL, sysman_oc_rv_t,
+					 zesOverclockGetDomainVFProperties),
+	CYAML_FIELD_UINT("zesOverclockGetDomainControlProperties", CYAML_FLAG_OPTIONAL, sysman_oc_rv_t,
+					 zesOverclockGetDomainControlProperties),
+	CYAML_FIELD_UINT("zesOverclockGetControlCurrentValue", CYAML_FLAG_OPTIONAL, sysman_oc_rv_t,
+					 zesOverclockGetControlCurrentValue),
+	CYAML_FIELD_UINT("zesOverclockGetControlPendingValue", CYAML_FLAG_OPTIONAL, sysman_oc_rv_t,
+					 zesOverclockGetControlPendingValue),
+	CYAML_FIELD_UINT("zesOverclockSetControlUserValue", CYAML_FLAG_OPTIONAL, sysman_oc_rv_t,
+					 zesOverclockSetControlUserValue),
+	CYAML_FIELD_UINT("zesOverclockGetControlState", CYAML_FLAG_OPTIONAL, sysman_oc_rv_t, zesOverclockGetControlState),
+	CYAML_FIELD_UINT("zesOverclockGetVFPointValues", CYAML_FLAG_OPTIONAL, sysman_oc_rv_t, zesOverclockGetVFPointValues),
+	CYAML_FIELD_UINT("zesOverclockSetVFPointValues", CYAML_FLAG_OPTIONAL, sysman_oc_rv_t, zesOverclockSetVFPointValues),
+	CYAML_FIELD_END};
+
 static const cyaml_schema_field_t zes_overclock_properties_fields[] = {
 	CYAML_FIELD_UINT("DomainType", CYAML_FLAG_OPTIONAL, zes_overclock_properties_t, domainType),
 	CYAML_FIELD_UINT("AvailableControls", CYAML_FLAG_OPTIONAL, zes_overclock_properties_t, AvailableControls),
@@ -585,6 +494,12 @@ static const cyaml_schema_field_t zes_process_state_fields[] = {
 static const cyaml_schema_value_t zes_process_state_schema = {
 	CYAML_VALUE_MAPPING(CYAML_FLAG_DEFAULT, zes_process_state_t, zes_process_state_fields)};
 
+static const cyaml_schema_field_t sysman_engine_rv_fields[] = {
+	CYAML_FIELD_UINT("zesEngineGetProperties", CYAML_FLAG_OPTIONAL, sysman_engine_rv_t, zesEngineGetProperties),
+	CYAML_FIELD_UINT("zesEngineGetActivity", CYAML_FLAG_OPTIONAL, sysman_engine_rv_t, zesEngineGetActivity),
+	CYAML_FIELD_UINT("zesEngineGetActivityExt", CYAML_FLAG_OPTIONAL, sysman_engine_rv_t, zesEngineGetActivityExt),
+	CYAML_FIELD_END};
+
 static const cyaml_schema_field_t zes_engine_ext_properties_fields[] = {
 	CYAML_FIELD_UINT("CountOfVirtualFunctionInstance", CYAML_FLAG_OPTIONAL, zes_engine_ext_properties_t,
 					 countOfVirtualFunctionInstance),
@@ -614,6 +529,22 @@ static const cyaml_schema_field_t sysman_engine_fields[] = {
 	CYAML_FIELD_END};
 static const cyaml_schema_value_t sysman_engine_schema = {
 	CYAML_VALUE_MAPPING(CYAML_FLAG_DEFAULT, sysman_engine_t, sysman_engine_fields)};
+
+static const cyaml_schema_field_t sysman_fabric_port_rv_fields[] = {
+	CYAML_FIELD_UINT("zesFabricPortGetProperties", CYAML_FLAG_OPTIONAL, sysman_fabric_port_rv_t,
+					 zesFabricPortGetProperties),
+	CYAML_FIELD_UINT("zesFabricPortGetLinkType", CYAML_FLAG_OPTIONAL, sysman_fabric_port_rv_t,
+					 zesFabricPortGetLinkType),
+	CYAML_FIELD_UINT("zesFabricPortGetConfig", CYAML_FLAG_OPTIONAL, sysman_fabric_port_rv_t, zesFabricPortGetConfig),
+	CYAML_FIELD_UINT("zesFabricPortSetConfig", CYAML_FLAG_OPTIONAL, sysman_fabric_port_rv_t, zesFabricPortSetConfig),
+	CYAML_FIELD_UINT("zesFabricPortGetState", CYAML_FLAG_OPTIONAL, sysman_fabric_port_rv_t, zesFabricPortGetState),
+	CYAML_FIELD_UINT("zesFabricPortGetThroughput", CYAML_FLAG_OPTIONAL, sysman_fabric_port_rv_t,
+					 zesFabricPortGetThroughput),
+	CYAML_FIELD_UINT("zesFabricPortGetFabricErrorCounters", CYAML_FLAG_OPTIONAL, sysman_fabric_port_rv_t,
+					 zesFabricPortGetFabricErrorCounters),
+	CYAML_FIELD_UINT("zesFabricPortGetMultiPortThroughput", CYAML_FLAG_OPTIONAL, sysman_fabric_port_rv_t,
+					 zesFabricPortGetMultiPortThroughput),
+	CYAML_FIELD_END};
 
 static const cyaml_schema_field_t zes_fabric_port_id_fields[] = {
 	CYAML_FIELD_UINT("FabricId", CYAML_FLAG_OPTIONAL, zes_fabric_port_id_t, fabricId),
@@ -683,6 +614,15 @@ static const cyaml_schema_field_t sysman_fabric_port_fields[] = {
 static const cyaml_schema_value_t sysman_fabric_port_schema = {
 	CYAML_VALUE_MAPPING(CYAML_FLAG_DEFAULT, sysman_fabric_port_t, sysman_fabric_port_fields)};
 
+static const cyaml_schema_field_t sysman_fan_rv_fields[] = {
+	CYAML_FIELD_UINT("zesFanGetProperties", CYAML_FLAG_OPTIONAL, sysman_fan_rv_t, zesFanGetProperties),
+	CYAML_FIELD_UINT("zesFanGetConfig", CYAML_FLAG_OPTIONAL, sysman_fan_rv_t, zesFanGetConfig),
+	CYAML_FIELD_UINT("zesFanSetDefaultMode", CYAML_FLAG_OPTIONAL, sysman_fan_rv_t, zesFanSetDefaultMode),
+	CYAML_FIELD_UINT("zesFanSetFixedSpeedMode", CYAML_FLAG_OPTIONAL, sysman_fan_rv_t, zesFanSetFixedSpeedMode),
+	CYAML_FIELD_UINT("zesFanSetSpeedTableMode", CYAML_FLAG_OPTIONAL, sysman_fan_rv_t, zesFanSetSpeedTableMode),
+	CYAML_FIELD_UINT("zesFanGetState", CYAML_FLAG_OPTIONAL, sysman_fan_rv_t, zesFanGetState),
+	CYAML_FIELD_END};
+
 static const cyaml_schema_field_t zes_fan_properties_fields[] = {
 	CYAML_FIELD_BOOL("OnSubdevice", CYAML_FLAG_OPTIONAL, zes_fan_properties_t, onSubdevice),
 	CYAML_FIELD_UINT("SubdeviceId", CYAML_FLAG_OPTIONAL, zes_fan_properties_t, subdeviceId),
@@ -725,6 +665,14 @@ static const cyaml_schema_field_t sysman_fan_fields[] = {
 static const cyaml_schema_value_t sysman_fan_schema = {
 	CYAML_VALUE_MAPPING(CYAML_FLAG_DEFAULT, sysman_fan_t, sysman_fan_fields)};
 
+static const cyaml_schema_field_t sysman_firmware_rv_fields[] = {
+	CYAML_FIELD_UINT("zesFirmwareGetProperties", CYAML_FLAG_OPTIONAL, sysman_firmware_rv_t, zesFirmwareGetProperties),
+	CYAML_FIELD_UINT("zesFirmwareFlash", CYAML_FLAG_OPTIONAL, sysman_firmware_rv_t, zesFirmwareFlash),
+	CYAML_FIELD_UINT("zesFirmwareGetFlashProgress", CYAML_FLAG_OPTIONAL, sysman_firmware_rv_t,
+					 zesFirmwareGetFlashProgress),
+	CYAML_FIELD_UINT("zesFirmwareGetConsoleLogs", CYAML_FLAG_OPTIONAL, sysman_firmware_rv_t, zesFirmwareGetConsoleLogs),
+	CYAML_FIELD_END};
+
 static const cyaml_schema_field_t zes_firmware_properties_fields[] = {
 	CYAML_FIELD_BOOL("OnSubdevice", CYAML_FLAG_OPTIONAL, zes_firmware_properties_t, onSubdevice),
 	CYAML_FIELD_UINT("SubdeviceId", CYAML_FLAG_OPTIONAL, zes_firmware_properties_t, subdeviceId),
@@ -742,6 +690,16 @@ static const cyaml_schema_field_t sysman_firmware_fields[] = {
 	CYAML_FIELD_STRING("Log", CYAML_FLAG_OPTIONAL, sysman_firmware_t, log, 0), CYAML_FIELD_END};
 static const cyaml_schema_value_t sysman_firmware_schema = {
 	CYAML_VALUE_MAPPING(CYAML_FLAG_DEFAULT, sysman_firmware_t, sysman_firmware_fields)};
+
+static const cyaml_schema_field_t sysman_freq_rv_fields[] = {
+	CYAML_FIELD_UINT("zesFrequencyGetProperties", CYAML_FLAG_OPTIONAL, sysman_freq_rv_t, zesFrequencyGetProperties),
+	CYAML_FIELD_UINT("zesFrequencyGetAvailableClocks", CYAML_FLAG_OPTIONAL, sysman_freq_rv_t,
+					 zesFrequencyGetAvailableClocks),
+	CYAML_FIELD_UINT("zesFrequencyGetRange", CYAML_FLAG_OPTIONAL, sysman_freq_rv_t, zesFrequencyGetRange),
+	CYAML_FIELD_UINT("zesFrequencySetRange", CYAML_FLAG_OPTIONAL, sysman_freq_rv_t, zesFrequencySetRange),
+	CYAML_FIELD_UINT("zesFrequencyGetState", CYAML_FLAG_OPTIONAL, sysman_freq_rv_t, zesFrequencyGetState),
+	CYAML_FIELD_UINT("zesFrequencyGetThrottleTime", CYAML_FLAG_OPTIONAL, sysman_freq_rv_t, zesFrequencyGetThrottleTime),
+	CYAML_FIELD_END};
 
 static const cyaml_schema_field_t zes_freq_properties_fields[] = {
 	CYAML_FIELD_UINT("Type", CYAML_FLAG_OPTIONAL, zes_freq_properties_t, type),
@@ -784,6 +742,12 @@ static const cyaml_schema_field_t sysman_freq_fields[] = {
 static const cyaml_schema_value_t sysman_freq_schema = {
 	CYAML_VALUE_MAPPING(CYAML_FLAG_DEFAULT, sysman_freq_t, sysman_freq_fields)};
 
+static const cyaml_schema_field_t sysman_led_rv_fields[] = {
+	CYAML_FIELD_UINT("zesLedGetProperties", CYAML_FLAG_OPTIONAL, sysman_led_rv_t, zesLedGetProperties),
+	CYAML_FIELD_UINT("zesLedGetState", CYAML_FLAG_OPTIONAL, sysman_led_rv_t, zesLedGetState),
+	CYAML_FIELD_UINT("zesLedSetState", CYAML_FLAG_OPTIONAL, sysman_led_rv_t, zesLedSetState),
+	CYAML_FIELD_UINT("zesLedSetColor", CYAML_FLAG_OPTIONAL, sysman_led_rv_t, zesLedSetColor), CYAML_FIELD_END};
+
 static const cyaml_schema_field_t zes_led_properties_fields[] = {
 	CYAML_FIELD_BOOL("OnSubdevice", CYAML_FLAG_OPTIONAL, zes_led_properties_t, onSubdevice),
 	CYAML_FIELD_UINT("SubdeviceId", CYAML_FLAG_OPTIONAL, zes_led_properties_t, subdeviceId),
@@ -807,6 +771,12 @@ static const cyaml_schema_field_t sysman_led_fields[] = {
 	CYAML_FIELD_END};
 static const cyaml_schema_value_t sysman_led_schema = {
 	CYAML_VALUE_MAPPING(CYAML_FLAG_DEFAULT, sysman_led_t, sysman_led_fields)};
+
+static const cyaml_schema_field_t sysman_mem_rv_fields[] = {
+	CYAML_FIELD_UINT("zesMemoryGetProperties", CYAML_FLAG_OPTIONAL, sysman_mem_rv_t, zesMemoryGetProperties),
+	CYAML_FIELD_UINT("zesMemoryGetState", CYAML_FLAG_OPTIONAL, sysman_mem_rv_t, zesMemoryGetState),
+	CYAML_FIELD_UINT("zesMemoryGetBandwidth", CYAML_FLAG_OPTIONAL, sysman_mem_rv_t, zesMemoryGetBandwidth),
+	CYAML_FIELD_END};
 
 static const cyaml_schema_field_t sysman_mem_properties_info_fields[] = {
 	CYAML_FIELD_UINT("Type", CYAML_FLAG_OPTIONAL, sysman_mem_properties_info_t, base.type),
@@ -841,6 +811,15 @@ static const cyaml_schema_field_t sysman_mem_fields[] = {
 static const cyaml_schema_value_t sysman_mem_schema = {
 	CYAML_VALUE_MAPPING(CYAML_FLAG_DEFAULT, sysman_mem_t, sysman_mem_fields)};
 
+static const cyaml_schema_field_t sysman_perf_rv_fields[] = {
+	CYAML_FIELD_UINT("zesPerformanceFactorGetProperties", CYAML_FLAG_OPTIONAL, sysman_perf_rv_t,
+					 zesPerformanceFactorGetProperties),
+	CYAML_FIELD_UINT("zesPerformanceFactorGetConfig", CYAML_FLAG_OPTIONAL, sysman_perf_rv_t,
+					 zesPerformanceFactorGetConfig),
+	CYAML_FIELD_UINT("zesPerformanceFactorSetConfig", CYAML_FLAG_OPTIONAL, sysman_perf_rv_t,
+					 zesPerformanceFactorSetConfig),
+	CYAML_FIELD_END};
+
 static const cyaml_schema_field_t zes_perf_properties_fields[] = {
 	CYAML_FIELD_BOOL("OnSubdevice", CYAML_FLAG_OPTIONAL, zes_perf_properties_t, onSubdevice),
 	CYAML_FIELD_UINT("SubdeviceId", CYAML_FLAG_OPTIONAL, zes_perf_properties_t, subdeviceId),
@@ -853,6 +832,18 @@ static const cyaml_schema_field_t sysman_perf_fields[] = {
 	CYAML_FIELD_FLOAT("Config", CYAML_FLAG_OPTIONAL, sysman_perf_t, config), CYAML_FIELD_END};
 static const cyaml_schema_value_t sysman_perf_schema = {
 	CYAML_VALUE_MAPPING(CYAML_FLAG_DEFAULT, sysman_perf_t, sysman_perf_fields)};
+
+static const cyaml_schema_field_t sysman_power_rv_fields[] = {
+	CYAML_FIELD_UINT("zesPowerGetProperties", CYAML_FLAG_OPTIONAL, sysman_power_rv_t, zesPowerGetProperties),
+	CYAML_FIELD_UINT("zesPowerGetEnergyCounter", CYAML_FLAG_OPTIONAL, sysman_power_rv_t, zesPowerGetEnergyCounter),
+	CYAML_FIELD_UINT("zesPowerGetLimitsExt", CYAML_FLAG_OPTIONAL, sysman_power_rv_t, zesPowerGetLimitsExt),
+	CYAML_FIELD_UINT("zesPowerSetLimitsExt", CYAML_FLAG_OPTIONAL, sysman_power_rv_t, zesPowerSetLimitsExt),
+	CYAML_FIELD_UINT("zesPowerGetEnergyThreshold", CYAML_FLAG_OPTIONAL, sysman_power_rv_t, zesPowerGetEnergyThreshold),
+	CYAML_FIELD_UINT("zesPowerSetEnergyThreshold", CYAML_FLAG_OPTIONAL, sysman_power_rv_t, zesPowerSetEnergyThreshold),
+	CYAML_FIELD_UINT("zesPowerGetUsage", CYAML_FLAG_OPTIONAL, sysman_power_rv_t, zesPowerGetUsage),
+	CYAML_FIELD_UINT("zesPowerGetLimitsExt2", CYAML_FLAG_OPTIONAL, sysman_power_rv_t, zesPowerGetLimitsExt2),
+	CYAML_FIELD_UINT("zesPowerSetLimitsExt2", CYAML_FLAG_OPTIONAL, sysman_power_rv_t, zesPowerSetLimitsExt2),
+	CYAML_FIELD_END};
 
 static const cyaml_schema_field_t zes_power_limit_ext_desc_fields[] = {
 	CYAML_FIELD_UINT("Level", CYAML_FLAG_OPTIONAL, zes_power_limit_ext_desc_t, level),
@@ -916,6 +907,10 @@ static const cyaml_schema_field_t sysman_power_fields[] = {
 static const cyaml_schema_value_t sysman_power_schema = {
 	CYAML_VALUE_MAPPING(CYAML_FLAG_DEFAULT, sysman_power_t, sysman_power_fields)};
 
+static const cyaml_schema_field_t sysman_psu_rv_fields[] = {
+	CYAML_FIELD_UINT("zesPsuGetProperties", CYAML_FLAG_OPTIONAL, sysman_psu_rv_t, zesPsuGetProperties),
+	CYAML_FIELD_UINT("zesPsuGetState", CYAML_FLAG_OPTIONAL, sysman_psu_rv_t, zesPsuGetState), CYAML_FIELD_END};
+
 static const cyaml_schema_field_t zes_psu_properties_fields[] = {
 	CYAML_FIELD_BOOL("OnSubdevice", CYAML_FLAG_OPTIONAL, zes_psu_properties_t, onSubdevice),
 	CYAML_FIELD_UINT("SubdeviceId", CYAML_FLAG_OPTIONAL, zes_psu_properties_t, subdeviceId),
@@ -936,6 +931,15 @@ static const cyaml_schema_field_t sysman_psu_fields[] = {
 	CYAML_FIELD_END};
 static const cyaml_schema_value_t sysman_psu_schema = {
 	CYAML_VALUE_MAPPING(CYAML_FLAG_DEFAULT, sysman_psu_t, sysman_psu_fields)};
+
+static const cyaml_schema_field_t sysman_ras_rv_fields[] = {
+	CYAML_FIELD_UINT("zesRasGetProperties", CYAML_FLAG_OPTIONAL, sysman_ras_rv_t, zesRasGetProperties),
+	CYAML_FIELD_UINT("zesRasGetConfig", CYAML_FLAG_OPTIONAL, sysman_ras_rv_t, zesRasGetConfig),
+	CYAML_FIELD_UINT("zesRasSetConfig", CYAML_FLAG_OPTIONAL, sysman_ras_rv_t, zesRasSetConfig),
+	CYAML_FIELD_UINT("zesRasGetState", CYAML_FLAG_OPTIONAL, sysman_ras_rv_t, zesRasGetState),
+	CYAML_FIELD_UINT("zesRasGetStateExp", CYAML_FLAG_OPTIONAL, sysman_ras_rv_t, zesRasGetStateExp),
+	CYAML_FIELD_UINT("zesRasClearStateExp", CYAML_FLAG_OPTIONAL, sysman_ras_rv_t, zesRasClearStateExp),
+	CYAML_FIELD_END};
 
 static const cyaml_schema_field_t zes_ras_properties_fields[] = {
 	CYAML_FIELD_UINT("Type", CYAML_FLAG_OPTIONAL, zes_ras_properties_t, type),
@@ -971,6 +975,15 @@ static const cyaml_schema_field_t sysman_ras_fields[] = {
 static const cyaml_schema_value_t sysman_ras_schema = {
 	CYAML_VALUE_MAPPING(CYAML_FLAG_DEFAULT, sysman_ras_t, sysman_ras_fields)};
 
+static const cyaml_schema_field_t sysman_vf_rv_fields[] = {
+	CYAML_FIELD_UINT("zesVFManagementGetVFCapabilitiesExp2", CYAML_FLAG_OPTIONAL, sysman_vf_rv_t,
+					 zesVFManagementGetVFCapabilitiesExp2),
+	CYAML_FIELD_UINT("zesVFManagementGetVFMemoryUtilizationExp2", CYAML_FLAG_OPTIONAL, sysman_vf_rv_t,
+					 zesVFManagementGetVFMemoryUtilizationExp2),
+	CYAML_FIELD_UINT("zesVFManagementGetVFEngineUtilizationExp2", CYAML_FLAG_OPTIONAL, sysman_vf_rv_t,
+					 zesVFManagementGetVFEngineUtilizationExp2),
+	CYAML_FIELD_END};
+
 static const cyaml_schema_field_t zes_vf_exp2_capabilities_fields[] = {
 	CYAML_FIELD_MAPPING("Address", CYAML_FLAG_OPTIONAL, zes_vf_exp2_capabilities_t, address, zes_pci_address_fields),
 	CYAML_FIELD_UINT("VfDeviceMemSize", CYAML_FLAG_OPTIONAL, zes_vf_exp2_capabilities_t, vfDeviceMemSize),
@@ -1001,6 +1014,20 @@ static const cyaml_schema_field_t sysman_vf_fields[] = {
 	CYAML_FIELD_END};
 static const cyaml_schema_value_t sysman_vf_schema = {
 	CYAML_VALUE_MAPPING(CYAML_FLAG_DEFAULT, sysman_vf_t, sysman_vf_fields)};
+
+static const cyaml_schema_field_t sysman_sched_rv_fields[] = {
+	CYAML_FIELD_UINT("zesSchedulerGetProperties", CYAML_FLAG_OPTIONAL, sysman_sched_rv_t, zesSchedulerGetProperties),
+	CYAML_FIELD_UINT("zesSchedulerGetCurrentMode", CYAML_FLAG_OPTIONAL, sysman_sched_rv_t, zesSchedulerGetCurrentMode),
+	CYAML_FIELD_UINT("zesSchedulerGetTimeoutModeProperties", CYAML_FLAG_OPTIONAL, sysman_sched_rv_t,
+					 zesSchedulerGetTimeoutModeProperties),
+	CYAML_FIELD_UINT("zesSchedulerGetTimesliceModeProperties", CYAML_FLAG_OPTIONAL, sysman_sched_rv_t,
+					 zesSchedulerGetTimesliceModeProperties),
+	CYAML_FIELD_UINT("zesSchedulerSetTimeoutMode", CYAML_FLAG_OPTIONAL, sysman_sched_rv_t, zesSchedulerSetTimeoutMode),
+	CYAML_FIELD_UINT("zesSchedulerSetTimesliceMode", CYAML_FLAG_OPTIONAL, sysman_sched_rv_t,
+					 zesSchedulerSetTimesliceMode),
+	CYAML_FIELD_UINT("zesSchedulerSetExclusiveMode", CYAML_FLAG_OPTIONAL, sysman_sched_rv_t,
+					 zesSchedulerSetExclusiveMode),
+	CYAML_FIELD_END};
 
 static const cyaml_schema_field_t zes_sched_properties_fields[] = {
 	CYAML_FIELD_BOOL("OnSubdevice", CYAML_FLAG_OPTIONAL, zes_sched_properties_t, onSubdevice),
@@ -1033,6 +1060,12 @@ static const cyaml_schema_field_t sysman_sched_fields[] = {
 static const cyaml_schema_value_t sysman_sched_schema = {
 	CYAML_VALUE_MAPPING(CYAML_FLAG_DEFAULT, sysman_sched_t, sysman_sched_fields)};
 
+static const cyaml_schema_field_t sysman_standby_rv_fields[] = {
+	CYAML_FIELD_UINT("zesStandbyGetProperties", CYAML_FLAG_OPTIONAL, sysman_standby_rv_t, zesStandbyGetProperties),
+	CYAML_FIELD_UINT("zesStandbyGetMode", CYAML_FLAG_OPTIONAL, sysman_standby_rv_t, zesStandbyGetMode),
+	CYAML_FIELD_UINT("zesStandbySetMode", CYAML_FLAG_OPTIONAL, sysman_standby_rv_t, zesStandbySetMode),
+	CYAML_FIELD_END};
+
 static const cyaml_schema_field_t zes_standby_properties_fields[] = {
 	CYAML_FIELD_UINT("Type", CYAML_FLAG_OPTIONAL, zes_standby_properties_t, type),
 	CYAML_FIELD_BOOL("OnSubdevice", CYAML_FLAG_OPTIONAL, zes_standby_properties_t, onSubdevice),
@@ -1045,6 +1078,13 @@ static const cyaml_schema_field_t sysman_standby_fields[] = {
 	CYAML_FIELD_UINT("Mode", CYAML_FLAG_OPTIONAL, sysman_standby_t, mode), CYAML_FIELD_END};
 static const cyaml_schema_value_t sysman_standby_schema = {
 	CYAML_VALUE_MAPPING(CYAML_FLAG_DEFAULT, sysman_standby_t, sysman_standby_fields)};
+
+static const cyaml_schema_field_t sysman_temp_rv_fields[] = {
+	CYAML_FIELD_UINT("zesTemperatureGetProperties", CYAML_FLAG_OPTIONAL, sysman_temp_rv_t, zesTemperatureGetProperties),
+	CYAML_FIELD_UINT("zesTemperatureGetConfig", CYAML_FLAG_OPTIONAL, sysman_temp_rv_t, zesTemperatureGetConfig),
+	CYAML_FIELD_UINT("zesTemperatureSetConfig", CYAML_FLAG_OPTIONAL, sysman_temp_rv_t, zesTemperatureSetConfig),
+	CYAML_FIELD_UINT("zesTemperatureGetState", CYAML_FLAG_OPTIONAL, sysman_temp_rv_t, zesTemperatureGetState),
+	CYAML_FIELD_END};
 
 static const cyaml_schema_field_t zes_temp_properties_fields[] = {
 	CYAML_FIELD_UINT("Type", CYAML_FLAG_OPTIONAL, zes_temp_properties_t, type),
@@ -1076,6 +1116,12 @@ static const cyaml_schema_field_t sysman_temp_fields[] = {
 	CYAML_FIELD_END};
 static const cyaml_schema_value_t sysman_temp_schema = {
 	CYAML_VALUE_MAPPING(CYAML_FLAG_DEFAULT, sysman_temp_t, sysman_temp_fields)};
+
+static const cyaml_schema_field_t sysman_diag_rv_fields[] = {
+	CYAML_FIELD_UINT("zesDiagnosticsGetProperties", CYAML_FLAG_OPTIONAL, sysman_diag_rv_t, zesDiagnosticsGetProperties),
+	CYAML_FIELD_UINT("zesDiagnosticsGetTests", CYAML_FLAG_OPTIONAL, sysman_diag_rv_t, zesDiagnosticsGetTests),
+	CYAML_FIELD_UINT("zesDiagnosticsRunTests", CYAML_FLAG_OPTIONAL, sysman_diag_rv_t, zesDiagnosticsRunTests),
+	CYAML_FIELD_END};
 
 static const cyaml_schema_field_t zes_diag_properties_fields[] = {
 	CYAML_FIELD_BOOL("OnSubdevice", CYAML_FLAG_OPTIONAL, zes_diag_properties_t, onSubdevice),
@@ -1153,6 +1199,19 @@ static const cyaml_schema_field_t sysman_device_state_fields[] = {
 static const cyaml_schema_value_t sysman_device_state_schema = {
 	CYAML_VALUE_MAPPING(CYAML_FLAG_DEFAULT, sysman_device_state_t, sysman_device_state_fields)};
 
+static const cyaml_schema_field_t sysman_intel_info_log_rv_fields[] = {
+	CYAML_FIELD_UINT("zesIntelInfoLogGetPropertiesExp", CYAML_FLAG_OPTIONAL, sysman_intel_info_log_rv_t,
+					 zesIntelInfoLogGetPropertiesExp),
+	CYAML_FIELD_UINT("zesIntelInfoLogCreateInstanceExp", CYAML_FLAG_OPTIONAL, sysman_intel_info_log_rv_t,
+					 zesIntelInfoLogCreateInstanceExp),
+	CYAML_FIELD_UINT("zesIntelInfoLogInstanceReadWithMetadataExp", CYAML_FLAG_OPTIONAL, sysman_intel_info_log_rv_t,
+					 zesIntelInfoLogInstanceReadWithMetadataExp),
+	CYAML_FIELD_UINT("zesIntelInfoLogInstancePeekWithMetadataExp", CYAML_FLAG_OPTIONAL, sysman_intel_info_log_rv_t,
+					 zesIntelInfoLogInstancePeekWithMetadataExp),
+	CYAML_FIELD_UINT("zesIntelInfoLogInstanceDeleteExp", CYAML_FLAG_OPTIONAL, sysman_intel_info_log_rv_t,
+					 zesIntelInfoLogInstanceDeleteExp),
+	CYAML_FIELD_END};
+
 static const cyaml_schema_field_t zes_intel_info_log_properties_exp_fields[] = {
 	CYAML_FIELD_UINT("InfoLogType", CYAML_FLAG_OPTIONAL, zes_intel_info_log_properties_exp_t, infoLogType),
 	CYAML_FIELD_UINT("InfoLogFormat", CYAML_FLAG_OPTIONAL, zes_intel_info_log_properties_exp_t, infoLogFormat),
@@ -1202,6 +1261,19 @@ static const cyaml_schema_value_t sysman_intel_info_log_schema = {
 static const cyaml_schema_field_t sysman_driver_properties_info_fields[] = {
 	CYAML_FIELD_UINT("DriverVersion", CYAML_FLAG_OPTIONAL, sysman_driver_properties_info_t, base.driverVersion),
 	CYAML_FIELD_MAPPING("Uuid", CYAML_FLAG_OPTIONAL, sysman_driver_properties_info_t, uuid, sysman_uuid_fields),
+	CYAML_FIELD_END};
+
+static const cyaml_schema_field_t sysman_info_log_rv_fields[] = {
+	CYAML_FIELD_UINT("zesInfoLogGetPropertiesExt", CYAML_FLAG_OPTIONAL, sysman_info_log_rv_t,
+					 zesInfoLogGetPropertiesExt),
+	CYAML_FIELD_UINT("zesInfoLogCreateInstanceExt", CYAML_FLAG_OPTIONAL, sysman_info_log_rv_t,
+					 zesInfoLogCreateInstanceExt),
+	CYAML_FIELD_UINT("zesInfoLogInstanceReadWithMetadataExt", CYAML_FLAG_OPTIONAL, sysman_info_log_rv_t,
+					 zesInfoLogInstanceReadWithMetadataExt),
+	CYAML_FIELD_UINT("zesInfoLogInstancePeekWithMetadataExt", CYAML_FLAG_OPTIONAL, sysman_info_log_rv_t,
+					 zesInfoLogInstancePeekWithMetadataExt),
+	CYAML_FIELD_UINT("zesInfoLogInstanceDeleteExt", CYAML_FLAG_OPTIONAL, sysman_info_log_rv_t,
+					 zesInfoLogInstanceDeleteExt),
 	CYAML_FIELD_END};
 
 static const cyaml_schema_field_t zes_info_log_ext_properties_fields[] = {
@@ -1270,15 +1342,15 @@ static const cyaml_schema_field_t sysman_drivers_state_fields[] = {
 static const cyaml_schema_value_t sysman_drivers_state_schema = {
 	CYAML_VALUE_MAPPING(CYAML_FLAG_DEFAULT, sysman_drivers_state_t, sysman_drivers_state_fields)};
 
+static const cyaml_schema_field_t sysman_system_rv_fields[] = {
+	CYAML_FIELD_UINT("zesInit", CYAML_FLAG_OPTIONAL, sysman_system_rv_t, zesInit),
+	CYAML_FIELD_UINT("zesDriverGet", CYAML_FLAG_OPTIONAL, sysman_system_rv_t, zesDriverGet),
+	CYAML_FIELD_UINT("zelLoaderTranslateHandle", CYAML_FLAG_OPTIONAL, sysman_system_rv_t, zelLoaderTranslateHandle),
+	CYAML_FIELD_END};
+
 static const cyaml_schema_field_t sysman_state_fields[] = {
-	{.key = "Drivers",
-	 .value = {.type = CYAML_SEQUENCE,
-			   .flags = SYSMAN_NULLABLE_PTR_FLAGS,
-			   .data_size = sizeof(sysman_drivers_state_t),
-			   .sequence = {.entry = &sysman_drivers_state_schema, .min = 0, .max = CYAML_UNLIMITED}},
-	 .data_offset = offsetof(sysman_state_t, system.drivers),
-	 .count_offset = offsetof(sysman_state_t, system.drivers_count),
-	 .count_size = sizeof(uint32_t)},
+	CYAML_FIELD_SEQUENCE_COUNT("Drivers", SYSMAN_NULLABLE_PTR_FLAGS, sysman_state_t, system.drivers,
+							   system.drivers_count, &sysman_drivers_state_schema, 0, CYAML_UNLIMITED),
 	CYAML_FIELD_MAPPING("ReturnValues", CYAML_FLAG_OPTIONAL, sysman_state_t, return_values, sysman_system_rv_fields),
 	CYAML_FIELD_END};
 static const cyaml_schema_value_t sysman_state_schema = {
