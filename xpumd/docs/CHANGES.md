@@ -20,6 +20,7 @@ Contents:
 * Metric updates:
   * Disabling metrics skips also the GPU driver queries needed only by them,
     and the frequency sampling when no enabled metric needs it
+* GPU event log records include `hw.serial_number` attribute, for more reliable device identification (when available)
 
 
 ## XPUM 2.4.0

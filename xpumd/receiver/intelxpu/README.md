@@ -151,6 +151,7 @@ A `DEVICE_ATTACH` event also triggers a full rescan of the device.
 | `hw.id` | string | Device UUID |
 | `hw.name` | string | Device name, e.g. `gpu-1` |
 | `hw.model` | string | Device model name |
+| `hw.serial_number` | string | Device serial number (OEM serial ID as fallback) |
 | `pci.bdf` | string | PCI Bus:Device.Function address of the device |
 | `pci.device_id` | string | PCI device ID |
 | `pci.vendor_id` | string | PCI vendor ID |

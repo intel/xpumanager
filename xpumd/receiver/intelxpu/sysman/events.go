@@ -357,6 +357,7 @@ func appendDeviceEventLogs(sl plog.ScopeLogs, dev *device, flags l0sysman.EventT
 		lrAttrs.PutStr("hw.id", attrs.HwID)
 		lrAttrs.PutStr("hw.name", attrs.HwName)
 		lrAttrs.PutStr("hw.model", attrs.HwModel)
+		lrAttrs.PutStr("hw.serial_number", attrs.HwSerialNumber)
 		lrAttrs.PutStr("pci.bdf", attrs.PciBDF)
 		lrAttrs.PutStr("pci.device_id", attrs.PciDeviceID)
 		lrAttrs.PutStr("pci.vendor_id", attrs.PciVendorID)
