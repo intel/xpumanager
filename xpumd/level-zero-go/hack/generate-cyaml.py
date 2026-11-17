@@ -127,6 +127,7 @@ class StructDecl:
     """One typedef struct."""
 
     name: str
+    file: str  # base name of the declaring header
     members: tuple[Member, ...]
     unparsed: tuple[str, ...]  # member declarations not understood
 
@@ -244,16 +245,20 @@ class Headers:
     @classmethod
     def from_files(cls, paths: Iterable[str | Path]) -> Headers:
         """Parse header files, in order."""
-        return cls.from_texts(Path(p).read_text(encoding="utf-8") for p in paths)
+        return cls.from_texts(
+            (Path(p).name, Path(p).read_text(encoding="utf-8")) for p in paths
+        )
 
     @classmethod
-    def from_texts(cls, texts: Iterable[str]) -> Headers:
-        """Parse header texts, in order."""
+    def from_texts(cls, texts: Iterable[tuple[str, str]]) -> Headers:
+        """Parse (file name, header text) pairs, in order."""
         h = cls()
-        for text in texts:
+        for file, text in texts:
             for name, body in _struct_bodies(text):
                 members, unparsed = _parse_members(name, body)
-                h.structs[name] = StructDecl(name, tuple(members), tuple(unparsed))
+                h.structs[name] = StructDecl(
+                    name, file, tuple(members), tuple(unparsed)
+                )
             for m in _ENUM_RE.finditer(text):
                 h.enums.add(m.group(2))
                 gen = re.search(r"//\s*gen:(.*)", m.group(3))
@@ -559,6 +564,19 @@ def schema_var(ctype: str) -> str:
     return var_name(ctype, "_schema")
 
 
+def include_guard(file_name: str) -> str:
+    """Include guard macro for a generated header."""
+    return re.sub(r"\W", "_", file_name).upper()
+
+
+@dataclass(frozen=True)
+class GenFiles:
+    """Names of the generated files, for #includes and include guards."""
+
+    state_header: str  # declares the root struct
+    state_schemas: str
+
+
 NULLABLE = "SYSMAN_NULLABLE_PTR_FLAGS"
 
 # A NULL pointer saves as an absent key. An empty or null value loads as NULL.
@@ -656,15 +674,16 @@ def _join(*blocks: str | Iterable[str]) -> str:
     return "\n".join(b if isinstance(b, str) else "\n".join(b) for b in blocks).rstrip("\n") + "\n"
 
 
-def render_state_schemas(model: Model) -> str:
+def render_state_schemas(model: Model, files: GenFiles) -> str:
     """Return the state schema header."""
+    guard = include_guard(files.state_schemas)
     return _join(
         _c_banner(),
         "",
-        "#ifndef SYSMAN_STATE_CYAML_H",
-        "#define SYSMAN_STATE_CYAML_H",
+        f"#ifndef {guard}",
+        f"#define {guard}",
         "",
-        '#include "sysman_state.h"',
+        f'#include "{files.state_header}"',
         "",
         "#include <cyaml/cyaml.h>",
         "",
@@ -673,7 +692,7 @@ def render_state_schemas(model: Model) -> str:
         render_schemas(model.state, model.root, model.enum_tables),
         f"#undef {NULLABLE}",
         "",
-        "#endif /* SYSMAN_STATE_CYAML_H */",
+        f"#endif /* {guard} */",
     )
 
 
@@ -716,7 +735,15 @@ def _write(path: str, text: str) -> None:
 
 def run(args: argparse.Namespace) -> None:
     """Generate the files args ask for."""
-    model = build_model(Headers.from_files(args.header_files), args.root_struct)
+    headers = Headers.from_files(args.header_files)
+    model = build_model(headers, args.root_struct)
+    # Without an output file, assume the conventional name.
+    files = GenFiles(
+        state_header=headers.structs[args.root_struct].file,
+        state_schemas=Path(args.output_file).name
+        if args.output_file
+        else var_name(args.root_struct, "_cyaml.h"),
+    )
     n_rv = sum(is_return_values(m.name) for m in model.state)
     log.info(
         "State: %d mappings (%d return values), %d enums",
@@ -725,7 +752,7 @@ def run(args: argparse.Namespace) -> None:
         len(model.enum_tables),
     )
 
-    text = render_state_schemas(model)
+    text = render_state_schemas(model, files)
     if args.output_file:
         _write(args.output_file, text)
     else:
