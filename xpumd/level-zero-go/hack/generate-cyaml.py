@@ -132,9 +132,10 @@ class StructDecl:
     unparsed: tuple[str, ...]  # member declarations not understood
 
 
-# Member declaration: type [*] name [[size]]
+# Member declaration: [const] type [*] name [[size]]
 _MEMBER_RE = re.compile(
-    r"""^(?P<type>\w[\w\s]*?)
+    r"""^(?:const\s+)?
+        (?P<type>\w[\w\s]*?)
         (?:\s+|\s*(?P<ptr>\*)\s*)
         (?P<name>\w+)
         (?:\[(?P<size>\w+)\])?
@@ -530,8 +531,6 @@ def _check_parsed(decl: StructDecl) -> None:
 def _check_field(f: Field, context: str) -> None:
     if f.kind is Kind.CHAR and f.storage is Storage.INLINE and not f.size:
         raise GenError(f"{context}: a single char is not supported")
-    if f.storage is Storage.POINTER and f.kind in (Kind.CHAR, Kind.BOOL):
-        raise GenError(f"{context}: a pointer to {f.type} is not supported")
     has_elem_schema = f.kind in (Kind.MAPPING, Kind.ENUM_NAME) or f.type in SCALAR_ELEM_TYPES
     if f.storage in SEQ_STORAGES and not has_elem_schema:
         raise GenError(f"{context}: no schema for element type {f.type}")
@@ -602,6 +601,8 @@ def cyaml_field(f: Field, container: str) -> str:  # pylint: disable=too-many-re
             return f"CYAML_FIELD_MAPPING({key}, CYAML_FLAG_OPTIONAL, {target}, {fields_var(f.type)})"
         case Storage.INLINE, _:
             return f"CYAML_FIELD_{_CYAML_SCALAR[f.kind]}({key}, CYAML_FLAG_OPTIONAL, {target})"
+        case Storage.POINTER, Kind.CHAR:
+            return f"CYAML_FIELD_STRING_PTR({key}, {NULLABLE}, {target}, 0, CYAML_UNLIMITED)"
         case Storage.POINTER, Kind.MAPPING:
             return f"CYAML_FIELD_MAPPING_PTR({key}, {NULLABLE}, {target}, {fields_var(f.type)})"
         case Storage.POINTER, _:
