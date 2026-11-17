@@ -104,7 +104,8 @@ on how to configure OTel exporter for gRPC or HTTP transport.
 If collection of the GPU info logs (CPER records that the GPU driver exposes
 via kernel tracefs) is enabled (`infoLogs.enabled`), the tracefs of the host is
 mounted (as writable) to the xpumd container, and the container runs
-AppArmor unconfined (the default profile denies the tracefs writes). See
+AppArmor unconfined and with the `spc_t` SELinux type (the defaults deny
+the tracefs writes). See
 [Intel XPU receiver README](../../receiver/intelxpu/README.md#gpu-info-logs)
 for details on the info log collection.
 

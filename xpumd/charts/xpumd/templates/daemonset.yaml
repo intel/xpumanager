@@ -63,9 +63,11 @@ spec:
           # Required also for all other metrics than frequency, memory usage, power
           runAsUser: 0
           {{- if .Values.infoLogs.enabled }}
-          # The default AppArmor profile denies tracefs writes
+          # The default AppArmor profile and SELinux type deny tracefs writes
           appArmorProfile:
             type: Unconfined
+          seLinuxOptions:
+            type: spc_t
           {{- end }}
           {{- if eq .Values.gpuAccess "privileged" }}
           # Privileged mode grants the device access that a GPU resource request would.
