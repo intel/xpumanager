@@ -71,13 +71,16 @@ mounted for the info log functionality:
 ```bash
 docker run --rm --device /dev/dri --cap-drop ALL --cap-add PERFMON \
            -v /sys/kernel/tracing:/sys/kernel/tracing \
+           --security-opt apparmor=unconfined --security-opt label=disable \
            registry.local/level-zero-go/list-sysman-exp:latest /entrypoint -infolog-dump
 ```
 
 > [!NOTE]
 > The info log functionality does not require any additional capabilities, but the
 > container has to run as root (the default) as the tracefs of the host is only
-> accessible to root. `PERFMON` is needed for the engine information.
+> accessible to root. AppArmor and SELinux confinement are disabled as the
+> default container profile and label deny the tracefs writes. `PERFMON` is
+> needed for the engine information.
 
 ## Development
 

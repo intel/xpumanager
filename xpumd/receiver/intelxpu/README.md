@@ -168,7 +168,10 @@ decoding the CPER sections is separate from XPUMD.
 Collection is event driven.
 
 Collecting requires elevated privileges: the CPER records need read/write access
-to the kernel tracing filesystem (`/sys/kernel/tracing`).
+to the kernel tracing filesystem (`/sys/kernel/tracing`). In a container, that
+means running as root with the host tracefs mounted writable, and without
+AppArmor / SELinux confinement, as the default container profile and label deny
+the tracefs writes.
 
 Records reported by the driver as dropped (lost due to its collection
 buffer overflow), are counted in the

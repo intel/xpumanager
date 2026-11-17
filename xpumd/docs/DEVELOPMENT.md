@@ -155,6 +155,19 @@ docker run -it --rm --user 0 --cap-drop ALL --cap-add PERFMON --cap-add NET_ADMI
   --config /etc/xpumd/config.yaml
 ```
 
+Collecting the GPU info logs (after setting `info_logs.enabled: true` in
+the config) needs also the host tracefs mounted writable, without AppArmor /
+SELinux confinement:
+
+```bash
+docker run -it --rm --user 0 --cap-drop ALL --cap-add PERFMON --cap-add NET_ADMIN \
+  --volume /sys/kernel/tracing:/sys/kernel/tracing \
+  --security-opt apparmor=unconfined --security-opt label=disable \
+  --volume $PWD/config-example.yaml:/etc/xpumd/config.yaml:ro \
+  --device /dev/dri --publish 8080:8080 registry.local/xpumd:latest \
+  --config /etc/xpumd/config.yaml
+```
+
 Query Prometheus metrics:
 
 ```bash

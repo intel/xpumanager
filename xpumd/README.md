@@ -177,6 +177,13 @@ metrics:
   - Docker options: `--cap-add NET_ADMIN`
   - Adds GPU events: RAS errors which the driver gets over DRM netlink
   - Without it, event listening fails and all events are lost
+* Writable host tracefs, without AppArmor / SELinux confinement:
+  - Docker options: `--user 0 --volume /sys/kernel/tracing:/sys/kernel/tracing
+    --security-opt apparmor=unconfined --security-opt label=disable`
+  - Adds GPU info logs (CPER records), when enabled in the
+    [`intel_xpu` receiver config](receiver/intelxpu/README.md#gpu-info-logs)
+  - The default AppArmor profile and SELinux label deny the tracefs writes
+  - Requires also NET_ADMIN, for listening to the info log events
 * Access to MEI devices:
   - Docker options: `$(for dev in /dev/mei[0-9]*; do [ -e "$dev" ] && echo "--device $dev"; done)`
   - Required for information on subset of the firmware types

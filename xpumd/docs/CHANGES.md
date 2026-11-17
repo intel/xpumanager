@@ -21,6 +21,9 @@ Contents:
   * Disabling metrics skips also the GPU driver queries needed only by them,
     and the frequency sampling when no enabled metric needs it
 * GPU event log records include `hw.serial_number` attribute, for more reliable device identification (when available)
+* XPUMD privileges: GPU info log collection requires running without AppArmor /
+  SELinux confinement, as the defaults deny the tracefs writes. The Helm chart
+  does that (AppArmor `Unconfined`, SELinux `spc_t`) when `infoLogs.enabled`
 
 
 ## XPUM 2.4.0
