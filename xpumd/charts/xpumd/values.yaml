@@ -132,7 +132,9 @@ infoLogs:
   # -- Collect the GPU info logs, i.e. the CPER records that the GPU driver
   # exposes via the kernel tracing filesystem. Mounts the tracing
   # filesystem of the node writable to the container, which the daemon needs
-  # root privileges to configure (the default, see `securityContextOverride`)
+  # root privileges to configure (the default, see `securityContextOverride`).
+  # Also runs the container without AppArmor confinement, as the default
+  # profile denies the tracefs writes.
   enabled: false
   # -- Host path of the kernel tracing filesystem, mounted (writable) to the
   # container when the info logs are enabled

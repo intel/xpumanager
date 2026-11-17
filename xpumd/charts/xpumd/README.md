@@ -100,7 +100,8 @@ on how to configure OTel exporter for gRPC or HTTP transport.
 
 If collection of the GPU info logs (CPER records that the GPU driver exposes
 via kernel tracefs) is enabled (`infoLogs.enabled`), the tracefs of the host is
-mounted (as writable) to the xpumd container. See
+mounted (as writable) to the xpumd container, and the container runs
+AppArmor unconfined (the default profile denies the tracefs writes). See
 [Intel XPU receiver README](../../receiver/intelxpu/README.md#gpu-info-logs)
 for details on the info log collection.
 
@@ -236,7 +237,7 @@ And add following option to chart install:
 | image.repository | string | `"ghcr.io/intel/xpumanager/xpumd"` | Image repository |
 | image.tag | string | `""` | Image tag, defaults to Chart.AppVersion |
 | imagePullSecrets | list | `[]` | [Image pull secrets](https://kubernetes.io/docs/concepts/containers/images#specifying-imagepullsecrets-on-a-pod) |
-| infoLogs.enabled | bool | `false` | Collect the GPU info logs, i.e. the CPER records that the GPU driver exposes via the kernel tracing filesystem. Mounts the tracing filesystem of the node writable to the container, which the daemon needs root privileges to configure (the default, see `securityContextOverride`) |
+| infoLogs.enabled | bool | `false` | Collect the GPU info logs, i.e. the CPER records that the GPU driver exposes via the kernel tracing filesystem. Mounts the tracing filesystem of the node writable to the container, which the daemon needs root privileges to configure (the default, see `securityContextOverride`). Also runs the container without AppArmor confinement, as the default profile denies the tracefs writes. |
 | infoLogs.tracefsPath | string | `"/sys/kernel/tracing"` | Host path of the kernel tracing filesystem, mounted (writable) to the container when the info logs are enabled |
 | initContainers | list | `[]` | Init containers to run |
 | livenessProbe | object | `{}` | [Liveness probe](https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/) of the xpumd container. NOTE: requires the `health_check` extension to be enabled in `config.service.extensions` |

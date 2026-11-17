@@ -62,6 +62,11 @@ spec:
           # - https://kubernetes.io/blog/2021/11/09/non-root-containers-and-devices/
           # Required also for all other metrics than frequency, memory usage, power
           runAsUser: 0
+          {{- if .Values.infoLogs.enabled }}
+          # The default AppArmor profile denies tracefs writes
+          appArmorProfile:
+            type: Unconfined
+          {{- end }}
           {{- if eq .Values.gpuAccess "privileged" }}
           # Privileged mode grants the device access that a GPU resource request would.
           # It is also the only way to access devices that appeared on the node after the
