@@ -11,9 +11,6 @@ import logging
 import re
 from typing import Any, Dict, List, Tuple, Union
 
-import jsonschema
-from jsonpath_ng.ext import parse
-
 logger = logging.getLogger("CLITestRunner")
 
 
@@ -297,7 +294,15 @@ def _parse_json(output: str) -> Tuple[Any, str]:
 
 
 def validate_json_output(output: str, expectations: Dict[str, Any]) -> Tuple[bool, str]:
-    """Validate JSON output against json_schema and/or json_path_checks."""
+    """Validate JSON output against json_schema and/or json_path_checks.
+
+    Return whether it passed, and a message saying so or why not.  Output that
+    is not JSON fails.  json_schema needs the optional jsonschema package and
+    json_path_checks the optional jsonpath-ng package: without the package,
+    the schema check, or every JSONPath check, fails with a message naming it.
+    An import that fails with anything but ImportError raises, and so does a
+    json_schema that is not a valid schema (jsonschema.SchemaError).
+    """
     json_data, err = _parse_json(output)
     if err:
         logger.debug(f"JSON parse failed. First 200 chars: {output[:200]}")
@@ -306,16 +311,40 @@ def validate_json_output(output: str, expectations: Dict[str, Any]) -> Tuple[boo
     failures = []
 
     if 'json_schema' in expectations:
+        # Imported on its own so that the except clause below never has to
+        # evaluate a name the import failed to bind.
         try:
-            jsonschema.validate(instance=json_data, schema=expectations['json_schema'])
-        except jsonschema.ValidationError as e:
-            failures.append(f"JSON schema validation failed: {e.message}")
+            import jsonschema
+        except ImportError as e:
+            failures.append(
+                f"JSON schema validation requires the optional 'jsonschema' package: {e}"
+            )
+        else:
+            try:
+                jsonschema.validate(instance=json_data, schema=expectations['json_schema'])
+            except jsonschema.ValidationError as e:
+                failures.append(f"JSON schema validation failed: {e.message}")
 
-    for check in expectations.get('json_path_checks', []):
+    path_checks = expectations.get('json_path_checks', [])
+    # Imported once, and on its own so that an import failing with anything but
+    # ImportError escapes instead of being reported below as an evaluation
+    # error.  A missing package fails every check.
+    missing_jsonpath = ""
+    if path_checks:
+        try:
+            from jsonpath_ng.ext import parse
+        except ImportError as e:
+            missing_jsonpath = f"JSONPath validation requires the optional 'jsonpath-ng' package: {e}"
+
+    for check in path_checks:
         path = check.get('path')
         expected_type = check.get('expected')
         expected_value = check.get('value')
         description = check.get('description', path)
+
+        if missing_jsonpath:
+            failures.append(f"{description}: {missing_jsonpath}")
+            continue
 
         try:
             matches = parse(path).find(json_data)

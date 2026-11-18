@@ -6,7 +6,8 @@
 #
 # Runs all YAML test suites in the suite directory via run_tests.py.
 # Captures both stdout and stderr for every command under test.
-# Writes a per-issue report file for every test failure.
+# Writes a per-issue report file for every test failure, and an output file
+# with the command and its output for every test that ran.
 #
 # Usage:
 #   ./run_e2e.sh [options]
@@ -18,8 +19,8 @@
 #   -s <dir>        Directory holding the YAML test suites
 #                   (default: auto-detected — the one subdirectory of this
 #                    script's directory that contains *.yaml suites)
-#   -o <dir>        Output directory for logs and issue files
-#                   (default: e2e_results_<timestamp>)
+#   -o <dir>        Output directory for the log, the reports, the issue files
+#                   and the output files (default: e2e_results_<timestamp>)
 #   -j <N>          Run up to N tests in parallel (default: 1)
 #   -t <tags>       Comma-separated tags to run (e.g. sanity,error)
 #   -v              Verbose: show stdout/stderr of each test command
@@ -87,6 +88,7 @@ log "Binary: $BINARY"
 TIMESTAMP="$(date +%Y%m%d_%H%M%S)"
 OUTPUT_DIR="${OUTPUT_DIR:-${SCRIPT_DIR}/e2e_results_${TIMESTAMP}}"
 ISSUES_DIR="${OUTPUT_DIR}/issues"
+OUTPUTS_DIR="${OUTPUT_DIR}/outputs"
 LOG_FILE="${OUTPUT_DIR}/run_e2e_${TIMESTAMP}.log"
 JUNIT_XML="${OUTPUT_DIR}/junit.xml"
 SUMMARY_JSON="${OUTPUT_DIR}/summary.json"
@@ -94,6 +96,7 @@ SUMMARY_JSON="${OUTPUT_DIR}/summary.json"
 mkdir -p "$OUTPUT_DIR" "$ISSUES_DIR"
 log "Output directory: $OUTPUT_DIR"
 log "Issue files:      $ISSUES_DIR"
+log "Output files:     $OUTPUTS_DIR"
 log "Log file:         $LOG_FILE"
 log "JUnit XML:        $JUNIT_XML"
 log "Summary JSON:     $SUMMARY_JSON"
@@ -162,6 +165,7 @@ ARGS=(
     --config  "$E2E_TESTS_DIR"
     --binary  "$BINARY"
     --issues-dir "$ISSUES_DIR"
+    --outputs-dir "$OUTPUTS_DIR"
     --log-file   "$LOG_FILE"
     --junit-xml  "$JUNIT_XML"
     --summary-json "$SUMMARY_JSON"

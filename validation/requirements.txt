@@ -2,7 +2,10 @@
 
 # Core dependencies
 pyyaml>=6.0
+colorama>=0.4.6       # Colored terminal output (cross-platform, including Windows)
+
+# Optional: needed only by suites that use json_schema (jsonschema) or
+# json_path_checks (jsonpath-ng); without them those checks fail and say why
 jsonschema>=4.17.0
 jsonpath-ng>=1.5.3
-colorama>=0.4.6       # Colored terminal output (cross-platform, including Windows)
 

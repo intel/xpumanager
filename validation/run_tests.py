@@ -32,7 +32,26 @@ from pathlib import Path
 # Add the validation/ directory so lib is importable as a package
 sys.path.insert(0, str(Path(__file__).parent))
 
-from lib.runner import CLITestRunner
+from lib.runner import CLITestRunner, PROBES_FILE
+
+
+def same_directory(first, second):
+    """Return True if two directory paths name the same directory, existing or not."""
+    first, second = Path(first).resolve(), Path(second).resolve()
+    if first == second:
+        return True
+    try:
+        return first.samefile(second)
+    except OSError:
+        return False
+
+
+def failure_reason(error):
+    """Return why a configuration failed: the test that raised and its message, or the error."""
+    raised = getattr(error, 'test_result', None)
+    if raised is not None:
+        return f"{raised.test_name}: {raised.message}"
+    return f"{type(error).__name__}: {error}"
 
 
 def expand_config_paths(config_args, recursive=False):
@@ -255,6 +274,20 @@ Parameterization (command tests):
     )
 
     parser.add_argument(
+        '--outputs-dir',
+        default=None,
+        metavar='PATH',
+        help='Write one file for every test that ran, passed or failed, into this directory: '
+             'its command, return code, start time, duration and stdout and stderr (for a '
+             'workflow, those of every step); a stream longer than 1,000,000 characters keeps '
+             'its first and last 500,000. Files are named after the test, as issue files are; '
+             'the Test: line says which test a file is, and the summary JSON names each '
+             "test's file. Skipped tests get none; the commands the runner runs to decide on "
+             'skips and device variants go to probes.txt. The directory is created if it does '
+             'not exist, and must not be the --issues-dir directory.'
+    )
+
+    parser.add_argument(
         '--junit-xml',
         default=None,
         metavar='PATH',
@@ -270,7 +303,22 @@ Parameterization (command tests):
     )
     
     args = parser.parse_args()
-    
+
+    if args.outputs_dir and args.issues_dir and same_directory(args.outputs_dir, args.issues_dir):
+        parser.error('--outputs-dir and --issues-dir must be different directories: '
+                     "a failed test's issue file would replace its output file")
+
+    # The names of the reports written straight into the outputs directory,
+    # which no test's output file may take (see below); the probes file's is
+    # the runner's own.
+    reports_in_outputs = [
+        Path(report).name for report in (args.log_file, args.summary_json, args.junit_xml)
+        if report and args.outputs_dir and same_directory(Path(report).parent, args.outputs_dir)
+    ]
+    if any(name.casefold() == PROBES_FILE.casefold() for name in reports_in_outputs):
+        parser.error(f'--log-file, --summary-json and --junit-xml cannot be {PROBES_FILE} in '
+                     '--outputs-dir: the runner keeps its probes there')
+
     # Expand config paths (handles multiple args, comma-separated, globs, and directories)
     config_paths = expand_config_paths(args.config, recursive=args.recursive)
     
@@ -307,8 +355,11 @@ Parameterization (command tests):
     runner = CLITestRunner(binary_path=binary_path, verbose=args.verbose,
                           platform_type=args.platform, max_workers=args.parallel,
                           log_file=args.log_file,
-                          issues_dir=args.issues_dir)
-    
+                          issues_dir=args.issues_dir,
+                          outputs_dir=args.outputs_dir)
+    for name in reports_in_outputs:
+        runner.reserve_output_name(name)
+
     # Show parallel mode if enabled
     if args.parallel > 1:
         print(f"Running tests in parallel mode with {args.parallel} workers\n")
@@ -350,7 +401,12 @@ Parameterization (command tests):
     # Run tests from all config files
     all_results = []
     failed_configs = []
-    
+    # Why each of them failed, for the summary JSON.
+    failed_config_errors = {}
+    # Before the first configuration, so that a run none of whose
+    # configurations loads leaves no earlier run's probes reading as its own.
+    runner.remove_leftover_probes()
+
     for config_path in config_paths:
         try:
             if len(config_paths) > 1:
@@ -370,7 +426,9 @@ Parameterization (command tests):
                 import traceback
                 traceback.print_exc()
             failed_configs.append(config_path)
-    
+            failed_config_errors[str(config_path)] = failure_reason(e)
+    runner.close()
+
     # Print combined summary
     if len(config_paths) > 1:
         print(f"\n\n{'='*70}")
@@ -391,7 +449,12 @@ Parameterization (command tests):
         runner.write_junit_xml(all_results, args.junit_xml)
 
     if args.summary_json:
-        runner.write_summary_json(all_results, args.summary_json)
+        runner.write_summary_json(
+            all_results,
+            args.summary_json,
+            failed_configs=failed_configs,
+            failed_config_errors=failed_config_errors,
+        )
     
     # Return non-zero exit code if any test failed or configs couldn't be loaded
     if any(not r.passed for r in all_results) or failed_configs:

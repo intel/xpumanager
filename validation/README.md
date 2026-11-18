@@ -105,7 +105,8 @@ Usage: run_e2e.sh [options]
               Default: auto-detected (the one subdirectory of validation/
               that contains *.yaml suites)
               Override with: XPU_SMI_SUITES=/path/to/suites ./run_e2e.sh
-  -o <dir>    Output directory for logs and issue files
+  -o <dir>    Output directory for the log, the reports, the issue files
+              and the output files
               Default: e2e_results_<timestamp>/
   -j <N>      Run up to N tests in parallel  (default: 1)
   -t <tags>   Comma-separated tags to run, e.g. sanity,error
@@ -188,6 +189,7 @@ python run_tests.py -c <suites>/ -r --list-tests
 | `-k / --test-name` | Run only tests whose name contains a given substring — reproduce a single failing test, e.g. `-k dump_date_prefix -v` |
 | `-j / --parallel` | Thread-pool size for concurrent test execution |
 | `--issues-dir` | Write a `.txt` report file per failure into this directory |
+| `--outputs-dir` | Write a `.txt` file per test that ran, passed or failed, with its command and output |
 | `--junit-xml` | Write a JUnit XML report for CI dashboards |
 | `--summary-json` | Write a machine-readable JSON summary of every result |
 | `--log-file` | Plain-text timestamped log (in addition to console output) |
@@ -224,7 +226,54 @@ Explanation:
 ```
 
 Each file contains everything needed to reproduce the issue: the exact command,
-what was expected, what was observed, and why it fails.
+what was expected, what was observed, and why it fails. A variant of a
+`parallel: true` test that raised an exception gets one too, its expectations
+shown as written: the check may have raised on one of them. Any other test's
+exception ends its suite before an issue file is written (see `--summary-json`
+below). Asking for the files changes no outcome: a file that cannot be written
+is left out, with a warning in the log.
+
+`--outputs-dir` keeps the evidence of passing tests too: one file per test that
+ran, `<outputs-dir>/<test_name>.txt`, with its result, command, return code,
+start time (UTC), duration and stdout and stderr, and for a workflow those of
+every step. The file of a `script:` or `wrapper:` test also shows the script
+or wrapper as the shell ran it, variables and `{command}` filled in, and that
+of a `hooks:` test each hook that ran; a hook's own output is not captured. A
+stream longer than 1,000,000 characters keeps its first and last 500,000, with
+the number of characters left out between them. A command stopped at its
+timeout keeps what it printed until then, its stderr after the timeout note,
+even once it had closed or redirected both its streams.
+Output is decoded with the locale's encoding (UTF-8 on most Linux systems, the
+ANSI code page on Windows), and what that encoding cannot decode is kept, and
+checked, with the odd bytes escaped (`\xff`), whether the command finished or
+timed out. A retried test's file shows its last attempt and says when the first
+one started. A test that raised an exception gets a file too, with what it had
+run and printed by then, workflow steps up to the one that raised, and
+`(not recorded)` for what it had not; so does a suite setup that failed
+(`<suite>::setup`). Asking for the files changes no outcome: a file that
+cannot be written is left out, with a warning in the log.
+
+The file name is sanitised as for issue files: `_` for any character but
+letters, digits and `_-[]=,.`, and on Windows a leading `_` for a name that
+would be a device's, such as `nul` or `com1`. Names that sanitise alike, or
+differ only in case, get `.2.txt`, `.3.txt` and so on in the order the tests
+finish; the `Test:` line, any further lines of the name indented under it as
+under every field, says which test a file belongs to, and so does the
+summary JSON's `output_file`. Skipped tests run nothing and get no file; the
+commands the runner runs to decide on skips and device variants go to
+`<outputs-dir>/probes.txt`, so a test named `probes` gets `probes.2.txt`. So
+does a test whose file would take the name of a `--log-file`,
+`--summary-json` or `--junit-xml` written into the directory, and none of
+those may be `probes.txt`. No output file is written through a link or a
+FIFO left under its name, nor is `probes.txt`, which stays open for the run:
+once its name is no longer that file, the runner keeps no more probes and says
+so in the log. The `--log-file`, `--summary-json` and `--junit-xml` reports
+are written by name, in the directory or not, through whatever is left there.
+The directory itself is trusted. Before its first configuration, a
+run removes the `probes.txt` an earlier run left, and each output file
+replaces what an earlier run left under its name; files left under other names
+stay. So give every run a directory of its own, runs that overlap in time
+above all. The directory must not be the `--issues-dir` one.
 
 ---
 
@@ -276,12 +325,16 @@ test_suite:
 | `stderr_empty` | Boolean — when `true`, stderr must be empty after `.strip()` |
 | `combined_not_contains` | List of literals banned from stdout+stderr combined |
 | `combined_not_matches_regex` | List of regexes banned from stdout+stderr combined |
-| `json_schema` | JSON Schema object validated against stdout (with `output_format: json`) |
-| `json_path_checks` | List of `{ path, expected, value? }` JSONPath checks |
+| `json_schema` | JSON Schema object validated against stdout (with `output_format: json`); needs the optional `jsonschema` package |
+| `json_path_checks` | List of `{ path, expected, value? }` JSONPath checks; needs the optional `jsonpath-ng` package |
 | `csv_required_columns` | List of header names that must be present (with `output_format: csv`) |
 | `csv_min_rows` | Minimum data-row count |
 | `csv_row_count` | Exact data-row count |
 | `csv_column_not_empty` | List of columns whose every cell must be non-empty |
+
+`requirements.txt` installs both optional packages. Without `jsonschema` a
+`json_schema` check fails, and without `jsonpath-ng` every `json_path_checks`
+entry does, each with a message naming the package it needs.
 
 Set `output_format` (test-level, outside `expect:`) to one of:
 
@@ -417,15 +470,38 @@ See `example_test_schema.yaml` for full annotated examples of:
 
 ### Reports for CI
 
-`run_tests.py` produces three machine-readable artifacts:
+`run_tests.py` produces these reports:
 
 | Flag | Output |
 |------|--------|
 | `--issues-dir DIR`    | Per-failure plain-text reports with command, expected vs actual |
+| `--outputs-dir DIR`   | Per-test plain-text files, passed tests included: command, rc, stdout/stderr (the first and last 500,000 characters of a stream over 1,000,000) |
 | `--junit-xml PATH`    | JUnit XML — drop-in for any CI dashboard |
-| `--summary-json PATH` | Single JSON file with totals + per-test rc/duration/message |
+| `--summary-json PATH` | Single JSON file with totals, the configurations that failed and why, and per-test rc/duration/message/start/finish/output file/raised |
 
-`run_e2e.sh` always writes all three under its output directory.
+The summary JSON holds `total`, `passed`, `failed` and `duration` over the
+results; `failed_configs`, the configuration files that could not be loaded or
+whose run raised an exception, whose results are in no count (`run_tests.py`
+exits 1 when there are any), and `failed_config_errors`, which maps each of
+them to why: the test that raised and its message, or the error that stopped
+the configuration; and in `tests` one entry per result with `name`, `passed`,
+`message`, `duration`, `command`, `return_code`, `started` and `finished`
+(ISO 8601 UTC, `null` for a test that never started), `output_file`: the name
+of the test's file in `--outputs-dir`, relative to it, or `null` when none was
+written (no `--outputs-dir`, a skipped test, a write that failed), and
+`raised`: `true` for a test that raised an exception instead of returning its
+result. Only a variant of a `parallel: true` test is reported so; any other
+test's exception ends its suite, which goes to `failed_configs`.
+
+A `<suite>::setup` entry and a raised test carry what ran as far as it was
+recorded, as any other result does: the setup's shell command or the test's
+command in `command`, its exit status in `return_code` and how long it ran in
+`duration`. In the JUnit report every failed result's `<failure>` body is its
+command, then `STDOUT:` and `STDERR:` with the first 2000 characters of each,
+and its `time` how long it ran, a failed setup and a raised `parallel: true`
+variant included.
+
+`run_e2e.sh` always writes all of them under its output directory.
 
 ---
 

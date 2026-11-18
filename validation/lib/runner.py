@@ -8,20 +8,24 @@ Ties together executor, validators, resolver, and models to run
 test suites defined in YAML configuration files.
 """
 
+import contextlib
 import itertools
 import json
 import logging
+import ntpath
 import os
 import platform
 import re
 import subprocess
 import sys
 import textwrap
+import threading
 import time
 import yaml
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
+from datetime import datetime, timezone
+from pathlib import Path, PureWindowsPath
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 from .models import (
     TestType, StepType, WorkflowStep,
@@ -32,8 +36,110 @@ from .validators import (
     validate_return_code, validate_plaintext, validate_json_output,
     validate_combined_output, validate_stderr, validate_csv_output,
 )
-from .executor import execute_command, execute_with_script, execute_with_hooks, _full_binary
+from .executor import (
+    execute_command, execute_with_script, execute_with_hooks, _full_binary,
+    _error_result, _run_captured, _timeout_result,
+)
 from .resolver import DependencyResolver
+
+#: Characters of each stream an output file keeps: the head and the tail, with
+#: what was left out counted between them.
+OUTPUT_STREAM_LIMIT = 1_000_000
+#: The output file of the commands the runner runs to decide on skips and device
+#: variants.
+PROBES_FILE = "probes.txt"
+#: What an output file says in place of what was never recorded: the command, return
+#: code and output of a test or step that raised before its command ran.
+NOT_RECORDED = "(not recorded)"
+
+
+def _utc_iso(seconds: Optional[float]) -> Optional[str]:
+    """Return *seconds* since the epoch as ISO 8601 UTC with milliseconds, or None."""
+    if seconds is None:
+        return None
+    moment = datetime.fromtimestamp(seconds, timezone.utc)
+    return moment.strftime("%Y-%m-%dT%H:%M:%S.") + f"{moment.microsecond // 1000:03d}Z"
+
+
+def _names_a_device(file_name: str) -> bool:
+    """Return whether Windows takes *file_name* for a DOS device (NUL, CON, COM1, ...), not a file.
+
+    It does whatever the case, and whatever follows the first '.'.  The check
+    runs on any OS; Python 3.13 deprecates PureWindowsPath.is_reserved for
+    ntpath.isreserved.
+    """
+    if sys.version_info >= (3, 13):
+        return ntpath.isreserved(file_name)
+    return PureWindowsPath(file_name).is_reserved()
+
+
+def _safe_file_name(test_name: str, windows: bool = platform.system() == "Windows") -> str:
+    """Return *test_name* as a file name stem, '_' for anything but word characters and -[]=,.
+
+    On Windows (*windows*) a stem whose file would be a DOS device, as a test
+    named "nul" or "com1" would, gets a leading '_'.
+    """
+    stem = re.sub(r'[^\w\-\[\]=,.]', '_', test_name)
+    if windows and _names_a_device(f"{stem}.txt"):
+        stem = f"_{stem}"
+    return stem
+
+
+def _create_fresh(path: Path, flags: int = 0) -> int:
+    """Create a new file at *path*, never opening anything left in its place; return its descriptor.
+
+    Unlink what has the name, never following a link, and create the file with
+    O_EXCL, so that if anything takes the name in between -- a symlink, a FIFO,
+    a hard link to another file -- the open fails instead of opening it.  The
+    descriptor is open for writing, with *flags* besides.
+
+    Only the name is checked: the directory holding it is trusted.
+    """
+    path.unlink(missing_ok=True)
+    flags |= os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_BINARY', 0)
+    return os.open(path, flags, 0o644)
+
+
+def _write_text(descriptor: int, text: str) -> None:
+    """Write *text* as UTF-8 through the open *descriptor*, and leave it open."""
+    with os.fdopen(descriptor, 'w', encoding='utf-8', errors='backslashreplace',
+                   closefd=False) as handle:
+        handle.write(text)
+
+
+def _write_fresh(path: Path, text: str) -> None:
+    """Write *text* to a new file at *path* (see _create_fresh), and leave none should that fail.
+
+    A file the write did not finish would pass for the whole of *text*, so it
+    is removed, once closed, as Windows needs -- if *path* still names it.
+    """
+    descriptor = _create_fresh(path)
+    made: Optional[os.stat_result] = None
+    try:
+        made = os.fstat(descriptor)
+        _write_text(descriptor, text)
+        made = None
+    finally:
+        os.close(descriptor)
+        if made is not None:
+            with contextlib.suppress(OSError):
+                if os.path.samestat(os.lstat(path), made):
+                    os.unlink(path)
+
+
+def _keep_ends(text: str, limit: int = OUTPUT_STREAM_LIMIT) -> str:
+    """Return *text*, or only its two ends when it is longer than *limit* characters."""
+    if len(text) <= limit:
+        return text
+    half = limit // 2
+    omitted = len(text) - 2 * half
+    noun = "character" if omitted == 1 else "characters"
+    return f"{text[:half]}\n[... {omitted} {noun} omitted ...]\n{text[-half:]}"
+
+
+def _labelled(label: str, text: str) -> str:
+    """Return *label* and *text* as an output file line, more lines of *text* indented under it."""
+    return f"{label:<13}" + "\n             ".join(text.splitlines() or [""])
 
 
 class CLITestRunner:
@@ -42,7 +148,8 @@ class CLITestRunner:
     def __init__(self, binary_path: str = "xpu-smi", verbose: bool = False,
                  platform_type: str = "BMG", max_workers: int = 1,
                  log_file: Optional[str] = None,
-                 issues_dir: Optional[str] = None):
+                 issues_dir: Optional[str] = None,
+                 outputs_dir: Optional[str] = None):
         self.binary_path = binary_path
         self.verbose = verbose
         self.is_windows = platform.system() == "Windows"
@@ -51,6 +158,18 @@ class CLITestRunner:
         self.max_workers = max_workers
         self.log_file = log_file
         self.issues_dir = Path(issues_dir) if issues_dir else None
+        self.outputs_dir = Path(outputs_dir) if outputs_dir else None
+        # Output file names taken in this run, casefolded: on Windows and macOS
+        # names that differ only in case are one file.  The probes file's name
+        # is reserved, and so are those reserve_output_name is given.
+        self._output_names = {PROBES_FILE.casefold()}
+        self._output_lock = threading.Lock()
+        # The probes file's descriptor, open from the run's first probe until
+        # close() (see _keep_probe); why probes are no longer kept, once they
+        # are not; and whether the probes file an earlier run left is gone.
+        self._probes_descriptor: Optional[int] = None
+        self._probes_stopped: Optional[str] = None
+        self._leftover_probes_removed = False
         self.logger = self._setup_logger()
         self.results: List[TestResult] = []
         self.workflow_context: Dict[str, Any] = {}
@@ -58,6 +177,8 @@ class CLITestRunner:
 
         if self.issues_dir:
             self.issues_dir.mkdir(parents=True, exist_ok=True)
+        if self.outputs_dir:
+            self.outputs_dir.mkdir(parents=True, exist_ok=True)
 
     # ------------------------------------------------------------------
     # Setup
@@ -120,6 +241,118 @@ class CLITestRunner:
     def execute_command(self, command: str, timeout: int = 30,
                         background: bool = False) -> Dict[str, Any]:
         return execute_command(self.binary_path, command, timeout, background)
+
+    def _probe(self, purpose: str, command: str, timeout: int = 10) -> Dict[str, Any]:
+        """Run one of the commands the runner runs to decide on skips and device variants.
+
+        What it printed decides which variants a test gets and which tests are
+        skipped, so it belongs with the evidence: it is kept in PROBES_FILE
+        (see _keep_probe).  Keeping it never raises, so it changes nothing the
+        probe decides: a record that cannot be kept is lost with a warning.
+        """
+        started = time.time()
+        result = self.execute_command(command, timeout=timeout)
+        if self.outputs_dir:
+            try:
+                self._keep_probe("\n".join([
+                    f"=== {purpose} ===",
+                    f"Started:     {_utc_iso(started)}",
+                    f"Command:     {_full_binary(self.binary_path)} {command}",
+                    f"Return code: {result.get('return_code')}",
+                    "--- stdout ---", _keep_ends(result.get('stdout', '')).rstrip("\n"),
+                    "--- stderr ---", _keep_ends(result.get('stderr', '')).rstrip("\n"),
+                ]) + "\n\n")
+            except Exception as e:
+                self.logger.warning(f"Could not keep the output of {command}: {e}")
+        return result
+
+    def _keep_probe(self, record: str) -> None:
+        """Append *record* to PROBES_FILE, which the run's first probe creates.
+
+        The file is created as output files are (see _create_fresh), and its
+        descriptor stays open until close(): every record is written through
+        it, never by opening the name again, so none goes into anything a case
+        leaves under the name.  The open descriptor also keeps the file's
+        inode allocated, so no file made later can take its inode number (on
+        Windows the open file cannot even be removed).  Before each later
+        record the name must still be that file, os.lstat against os.fstat;
+        once it is not, the file is closed (see _close_probes_file), no more
+        probes are kept, and OSError says why.
+        """
+        assert self.outputs_dir is not None, "only _probe keeps probes, and only with an outputs directory"
+        path = self.outputs_dir / PROBES_FILE
+        with self._output_lock:
+            if self._probes_stopped:
+                raise OSError(self._probes_stopped)
+            if self._probes_descriptor is None:
+                self._probes_descriptor = _create_fresh(path, os.O_APPEND)
+                # Creating it unlinked what an earlier run left.
+                self._leftover_probes_removed = True
+            else:
+                try:
+                    same = os.path.samestat(os.lstat(path), os.fstat(self._probes_descriptor))
+                except FileNotFoundError:
+                    same = False
+                if not same:
+                    descriptor, self._probes_descriptor = self._probes_descriptor, None
+                    self._probes_stopped = (f"{path} is no longer the file this run created, "
+                                            "so no more probes are kept")
+                    self._close_probes_file(descriptor)
+                    raise OSError(self._probes_stopped)
+            _write_text(self._probes_descriptor, record)
+
+    def _close_probes_file(self, descriptor: int) -> None:
+        """Close *descriptor*, the probes file's, which the caller holds no more; never raise.
+
+        close(2) can fail -- NFS reports a delayed write error there -- and
+        release the descriptor all the same, so that a later open may get its
+        number: the caller lets go of it first, and a failure is a warning.
+        """
+        try:
+            os.close(descriptor)
+        except OSError as e:
+            self.logger.warning(f"Could not close {PROBES_FILE}: {e}")
+
+    def close(self) -> None:
+        """Close the probes file, open since the run's first probe; no probe is kept after this.
+
+        Call it once the runner is done, as run_tests.py does: on Windows an
+        open file cannot be removed, nor the directory holding it.  It never
+        raises: a close that fails is a warning (see _close_probes_file).
+        """
+        with self._output_lock:
+            descriptor, self._probes_descriptor = self._probes_descriptor, None
+            self._probes_stopped = "the runner is closed"
+            if descriptor is not None:
+                self._close_probes_file(descriptor)
+
+    def remove_leftover_probes(self) -> None:
+        """Remove the probes file an earlier run left, unless this run already has.
+
+        Otherwise a run that probes nothing leaves that file reading as its own.
+        run_tests.py calls this before its first configuration, and
+        run_test_suite before each suite: the first call removes the file,
+        unless the run's first probe has already made it anew, and later calls
+        do nothing.  The name is unlinked, never followed.  Listing the tests
+        calls neither, and leaves the file alone.
+        """
+        with self._output_lock:
+            if not self.outputs_dir or self._leftover_probes_removed:
+                return
+            self._leftover_probes_removed = True
+            try:
+                (self.outputs_dir / PROBES_FILE).unlink(missing_ok=True)
+            except OSError as e:
+                self.logger.warning(f"Could not remove the {PROBES_FILE} an earlier run left: {e}")
+
+    def reserve_output_name(self, name: str) -> None:
+        """Give no test's output file *name*, as PROBES_FILE is given none.
+
+        For a report written straight into the outputs directory: a test whose
+        file would take its name, in any case, gets the next number instead.
+        """
+        with self._output_lock:
+            self._output_names.add(name.casefold())
 
     def validate_return_code(self, actual: int, expected) -> bool:
         return validate_return_code(actual, expected)
@@ -209,6 +442,38 @@ class CLITestRunner:
 
     def run_workflow_step(self, step: WorkflowStep, workflow_context: Dict[str, Any],
                           global_settings: Dict[str, Any], variables: Dict[str, Any]) -> StepResult:
+        """Run one workflow step, or skip it when its condition is false, and return its result.
+
+        The result's command is what ran, as _run_workflow_step records it.  An
+        exception the step raises propagates unchanged, carrying the step's
+        failed result as its workflow_step_result attribute: with what the step
+        ran and printed if its command had run by then, and None for each of
+        them if it had not.
+        """
+        ran: Dict[str, Any] = {}
+        try:
+            return self._run_workflow_step(step, workflow_context, global_settings, variables, ran)
+        except Exception as error:
+            # For run_test's output file.
+            setattr(error, 'workflow_step_result', StepResult(
+                step_name=step.name, passed=False, message=f"Exception: {error}",
+                command=ran.get('command'), return_code=ran.get('return_code'),
+                stdout=ran.get('stdout'), stderr=ran.get('stderr'),
+                background=ran.get('background', False),
+            ))
+            raise
+
+    def _run_workflow_step(self, step: WorkflowStep, workflow_context: Dict[str, Any],
+                           global_settings: Dict[str, Any], variables: Dict[str, Any],
+                           ran: Dict[str, Any]) -> StepResult:
+        """Do run_workflow_step's work, and fill *ran* as soon as the step's command has run.
+
+        *ran* gets the executor's result -- return_code, stdout and stderr --
+        and in command what ran: the script as the executor reports the shell
+        ran it, or the binary's command line; for a background step also
+        whether it started (see StepResult.background).  The step's result
+        records the same.
+        """
         start_time = time.time()
 
         if step.condition and not self.evaluate_condition(step.condition, workflow_context):
@@ -230,6 +495,7 @@ class CLITestRunner:
             _preview = (step.script.strip().splitlines() or [''])[0]
             self.logger.info(f"    Script: {_preview} ...")
             result = self._execute_with_script(command, step.script, timeout, variables)
+            ran.update(result, command=result['script'])
             expected_rc = step.expect.get('return_code', 0)
             if not validate_return_code(result['return_code'], expected_rc):
                 step_result = StepResult(
@@ -238,6 +504,7 @@ class CLITestRunner:
                     duration=time.time() - start_time,
                     return_code=result['return_code'],
                     stdout=result['stdout'], stderr=result['stderr'],
+                    command=ran['command'],
                 )
             else:
                 step_result = StepResult(
@@ -245,6 +512,7 @@ class CLITestRunner:
                     duration=time.time() - start_time,
                     return_code=result['return_code'],
                     stdout=result['stdout'], stderr=result['stderr'],
+                    command=ran['command'],
                 )
             if step.store_result:
                 workflow_context[step.store_result] = step_result.return_code
@@ -252,11 +520,16 @@ class CLITestRunner:
                 workflow_context[step.store_output_as] = step_result.stdout
             return step_result
 
-        # Always display the step's command line (pass or fail) for re-runs.
-        self.logger.info(f"    Command: {_full_binary(self.binary_path)} {command}")
+        # The command line execute_command runs.  Always display it (pass or
+        # fail) for re-runs.
+        full_command = f"{_full_binary(self.binary_path)} {command}"
+        self.logger.info(f"    Command: {full_command}")
 
         if step.step_type == StepType.BACKGROUND:
             result = self.execute_command(command, timeout, background=True)
+            # One that started has no return code yet; one that could not start
+            # has the error, which the output file shows.
+            ran.update(result, command=full_command, background=result.get('return_code') is None)
             if 'process' in result:
                 workflow_context[f"_bg_process_{step.name}"] = result['process']
             expected_rc = step.expect.get('startup_return_code', 0)
@@ -271,9 +544,11 @@ class CLITestRunner:
                 duration=time.time() - start_time,
                 return_code=result.get('return_code', 0),
                 stdout=result.get('stdout', ''), stderr=result.get('stderr', ''),
+                command=full_command, background=ran['background'],
             )
         else:
             result = self.execute_command(command, timeout)
+            ran.update(result, command=full_command)
             expected_rc = step.expect.get('return_code', 0)
             if not validate_return_code(result['return_code'], expected_rc):
                 step_result = StepResult(
@@ -282,6 +557,7 @@ class CLITestRunner:
                     duration=time.time() - start_time,
                     return_code=result['return_code'],
                     stdout=result['stdout'], stderr=result['stderr'],
+                    command=full_command,
                 )
             else:
                 if step.output_format == 'json':
@@ -298,6 +574,7 @@ class CLITestRunner:
                     duration=time.time() - start_time,
                     return_code=result['return_code'],
                     stdout=result['stdout'], stderr=result['stderr'],
+                    command=full_command,
                 )
 
         if step.store_result:
@@ -328,6 +605,12 @@ class CLITestRunner:
 
     def run_workflow(self, test_config: Dict[str, Any],
                      global_settings: Dict[str, Any]) -> TestResult:
+        """Run a workflow test's steps in order and return its result.
+
+        An exception a step raises propagates unchanged, carrying as its
+        workflow_step_results attribute the results of the steps before it and,
+        last, that of the step that raised (see run_workflow_step).
+        """
         test_name = test_config.get('name', 'unnamed_workflow')
         description = test_config.get('description', '')
         skip = self._check_os_platform(test_config)
@@ -409,8 +692,8 @@ class CLITestRunner:
                 else:
                     self.logger.error(red("    [FAIL]") + f" {step.name}: {step_result.message}")
                     if self.verbose:
-                        self.logger.debug(f"      Stdout: {step_result.stdout[:200]}")
-                        self.logger.debug(f"      Stderr: {step_result.stderr[:200]}")
+                        self.logger.debug(f"      Stdout: {(step_result.stdout or '')[:200]}")
+                        self.logger.debug(f"      Stderr: {(step_result.stderr or '')[:200]}")
 
                 if not step_result.passed:
                     if step.critical:
@@ -420,6 +703,12 @@ class CLITestRunner:
                         workflow_failed = True
                         if not continue_on_step_failure:
                             break
+        except Exception as error:
+            # For run_test's output file: the steps that ran, the one that raised last.
+            raised_step = getattr(error, 'workflow_step_result', None)
+            setattr(error, 'workflow_step_results',
+                    step_results + ([raised_step] if raised_step is not None else []))
+            raise
         finally:
             for key, process in workflow_context.items():
                 if key.startswith('_bg_process_') and hasattr(process, 'terminate'):
@@ -448,6 +737,14 @@ class CLITestRunner:
 
     def run_single_command_test(self, test_config: Dict[str, Any],
                                 global_settings: Dict[str, Any]) -> TestResult:
+        """Run a command test: with its hooks if it has any, else its script, else its wrapper.
+
+        Record in the result's ran what the shell ran besides the command, as
+        the executor reports it.  An exception raised once the command has run
+        -- by a check of its output, say -- propagates unchanged, carrying the
+        failed result as its command_test_result attribute, with what ran and
+        what it printed.
+        """
         test_name = test_config.get('name', 'unnamed_test')
         description = test_config.get('description', '')
         command = test_config.get('command', '')
@@ -489,34 +786,48 @@ class CLITestRunner:
         script = test_config.get('script')
         hooks = test_config.get('hooks')
 
+        # What the shell ran besides the command, as the executor reports it,
+        # for the output file.
         if hooks:
             result = self._execute_with_hooks(command, hooks, timeout, variables)
+            ran = [(f"Hook {name} (its output is not captured)", snippet)
+                   for name, snippet in result.pop('hooks_run', {}).items()]
         elif script:
             result = self._execute_with_script(command, script, timeout, variables)
+            ran = [("Script", result.pop('script', ''))]
         elif wrapper:
-            wrapped = self.resolve_variables(wrapper, variables).replace(
-                '{command}', f"{_full_binary(self.binary_path)} {command}"
-            )
-            r = subprocess.run(wrapped, shell=True, capture_output=True, text=True,
-                               timeout=timeout, env=os.environ.copy())
-            result = {'return_code': r.returncode, 'stdout': r.stdout,
-                      'stderr': r.stderr, 'success': r.returncode == 0}
+            # A wrapper runs as a script does, {command} being the full binary
+            # invocation: a timeout keeps the output until then, and any other
+            # failure of the subprocess fails the test instead of ending the
+            # suite.  Its variables are filled in before that, so a wrapper
+            # they cannot be filled into -- shell braces beside variables, say
+            # -- raises, as a script does.
+            result = self._execute_with_script(command, wrapper, timeout, variables)
+            ran = [("Wrapper", result.pop('script', ''))]
         else:
             result = self.execute_command(command, timeout)
+            ran = []
 
-        duration = time.time() - start_time
+        tr = TestResult(test_name, False, "", time.time() - start_time, result,
+                        command=f"{_full_binary(self.binary_path)} {command}",
+                        expect_config=expectations, ran=ran)
+        try:
+            tr.passed, tr.message = self._check_command_result(result, output_format, expectations)
+        except Exception as error:
+            # For run_test's output file: the command ran, and printed this.
+            setattr(error, 'command_test_result', tr)
+            raise
+        return tr
 
-        full_command = f"{_full_binary(self.binary_path)} {command}"
-
+    def _check_command_result(self, result: Dict[str, Any], output_format: str,
+                              expectations: Dict[str, Any]) -> Tuple[bool, str]:
+        """Return whether a command test's *result* meets its *expectations*, and a message saying so."""
         expected_rc = expectations.get('return_code', 0)
         if not validate_return_code(result['return_code'], expected_rc):
             msg = f"Return code mismatch: expected {expected_rc}, got {result['return_code']}"
             if result['stderr']:
                 msg += f"\nStderr: {result['stderr'][:200]}"
-            tr = TestResult(test_name, False, msg, duration, result)
-            tr.command = full_command
-            tr.expect_config = expectations
-            return tr
+            return False, msg
 
         if output_format == 'json':
             rc = result['return_code']
@@ -555,23 +866,51 @@ class CLITestRunner:
                 success = False
                 message = cmsg
 
-        tr = TestResult(test_name, success, message, duration, result)
-        tr.command = full_command
-        tr.expect_config = expectations
-        return tr
+        return success, message
 
     def run_test(self, test_config: Dict[str, Any],
                  global_settings: Dict[str, Any]) -> TestResult:
+        """Run a test, retried up to max_retries times while it fails, and keep its output file.
+
+        An exception the test raises propagates unchanged after the test's file
+        is written, and carries that failed result, marked raised, as its
+        test_result attribute.  The result has the last attempt's duration and
+        what that attempt ran and printed as far as it was recorded: a command
+        test's command, return code and output once its command ran (see
+        run_single_command_test), a workflow's steps up to the one that raised
+        (see run_workflow).
+        """
         max_retries = test_config.get('max_retries', global_settings.get('max_retries', 0))
-        result = self._run_test_once(test_config, global_settings)
-        for attempt in range(1, max_retries + 1):
-            if result.passed:
-                break
-            self.logger.warning(
-                f"Retrying {test_config.get('name', 'unnamed')} "
-                f"(attempt {attempt}/{max_retries})"
-            )
+        started = attempt_started = time.time()
+        attempts = 1
+        try:
             result = self._run_test_once(test_config, global_settings)
+            for attempt in range(1, max_retries + 1):
+                if result.passed:
+                    break
+                self.logger.warning(
+                    f"Retrying {test_config.get('name', 'unnamed')} "
+                    f"(attempt {attempt}/{max_retries})"
+                )
+                attempts += 1
+                attempt_started = time.time()
+                result = self._run_test_once(test_config, global_settings)
+        except Exception as error:
+            # It ran, so it keeps its file; whoever catches this reports it.
+            failed = getattr(error, 'command_test_result', None) or TestResult(
+                test_config.get('name', 'unnamed_test'), False,
+                step_results=getattr(error, 'workflow_step_results', []))
+            failed.passed, failed.message, failed.raised = False, f"Exception: {error}", True
+            failed.started_at, failed.finished_at = started, time.time()
+            failed.duration = failed.finished_at - attempt_started
+            self._write_output_file(failed, attempts, attempt_started)
+            # For _run_tests_parallel, which reports the test rather than the
+            # exception, and run_tests.py, which says why its suite failed.
+            setattr(error, 'test_result', failed)
+            raise
+        result.started_at = started
+        result.finished_at = time.time()
+        self._write_output_file(result, attempts, attempt_started)
         return result
 
     def _run_test_once(self, test_config: Dict[str, Any],
@@ -589,7 +928,7 @@ class CLITestRunner:
 
     def _auto_discover_device_ids(self) -> List[int]:
         try:
-            result = self.execute_command("discovery -j", timeout=10)
+            result = self._probe("Device discovery", "discovery -j")
             if result['success'] and result['stdout']:
                 data = json.loads(result['stdout'])
                 return sorted(
@@ -610,7 +949,7 @@ class CLITestRunner:
 
         if name == "amc":
             try:
-                result = self.execute_command("discovery --listamcversions -j", timeout=10)
+                result = self._probe("Capability probe: amc", "discovery --listamcversions -j")
                 if result['return_code'] == 0 and result['stdout'].strip():
                     data = json.loads(result['stdout'])
                     if isinstance(data, dict):
@@ -746,17 +1085,123 @@ class CLITestRunner:
         return expanded
 
     # ------------------------------------------------------------------
-    # Issue file generation
+    # Output and issue file generation
     # ------------------------------------------------------------------
 
+    def _write_output_file(self, result: TestResult, attempts: int = 1,
+                           attempt_started: Optional[float] = None) -> None:
+        """Keep what a test ran and everything it printed, passed or failed.
+
+        Write one file per test that ran, so that a passing result can be
+        checked by hand as well as a failing one, and set result.output_file to
+        its name once it is written.  A skipped test runs nothing of its own
+        and gets none; the commands the runner runs to decide on skips and
+        device variants are in PROBES_FILE.  Never raise: asking for the
+        evidence must change no outcome, so a file that cannot be made or
+        written is left out with a warning.
+        """
+        if not self.outputs_dir or (
+            result.message.startswith("Skipped") and not result.details and not result.step_results
+        ):
+            return
+        try:
+            text = self._output_file_text(result, attempts, attempt_started)
+            # Named after the test, as issue files are.  Names that sanitise
+            # alike, or differ only in case, get .2, .3 and so on in one run, in
+            # the order the tests finish; the Test: line says which test a file
+            # is.  A file an earlier run left under the same name is replaced.
+            safe_name = _safe_file_name(result.test_name)
+            with self._output_lock:
+                for number in itertools.count(1):
+                    name = f"{safe_name}.txt" if number == 1 else f"{safe_name}.{number}.txt"
+                    if name.casefold() not in self._output_names:
+                        self._output_names.add(name.casefold())
+                        break
+            _write_fresh(self.outputs_dir / name, text)
+        except Exception as e:
+            self.logger.warning(f"Could not write the output file of {result.test_name}: {e}")
+            return
+        result.output_file = name
+
+    def _output_file_text(self, result: TestResult, attempts: int,
+                          attempt_started: Optional[float]) -> str:
+        """Return the text of *result*'s output file (see _write_output_file).
+
+        What was never recorded -- what a test that raised had not run yet --
+        reads NOT_RECORDED, never as an empty stream.
+        """
+        outcome = f"{'passed' if result.passed else 'failed'}: {result.message}"
+        lines = [
+            _labelled("Test:", result.test_name),
+            _labelled("Result:", outcome),
+            f"Started:     {_utc_iso(attempt_started or result.started_at)}",
+            f"Duration:    {result.duration:.3f}s",
+        ]
+        if attempts > 1:
+            lines.append(f"Attempts:    {attempts}; only the last is shown, the earlier ones failed; "
+                         f"the first started {_utc_iso(result.started_at)}")
+
+        def kept(stream: Optional[str]) -> str:
+            return NOT_RECORDED if stream is None else _keep_ends(stream).rstrip("\n")
+
+        def streams(stdout: Optional[str], stderr: Optional[str]) -> List[str]:
+            return ["--- stdout ---", kept(stdout), "--- stderr ---", kept(stderr)]
+
+        if result.step_results:
+            for number, step in enumerate(result.step_results, 1):
+                state = "skipped" if step.skipped else ("passed" if step.passed else "failed")
+                # More lines of the message indented under the header, as _labelled does.
+                header = f"=== Step {number}: {step.step_name}: {state}: {step.message} ==="
+                lines += ["", "\n             ".join(header.splitlines())]
+                if step.skipped:
+                    continue
+                lines.append(_labelled("Command:", step.command or NOT_RECORDED))
+                if step.background:
+                    lines += ["Return code: (none: a background step is still running when it ends)",
+                              f"(no output kept: a background step's output goes to {os.devnull})"]
+                else:
+                    return_code = NOT_RECORDED if step.return_code is None else step.return_code
+                    lines += [f"Return code: {return_code}", *streams(step.stdout, step.stderr)]
+        else:
+            details = result.details or {}
+            lines += [_labelled("Command:", result.command or NOT_RECORDED),
+                      f"Return code: {details.get('return_code', NOT_RECORDED)}"]
+            # What the shell ran besides the command, as run_single_command_test
+            # recorded it when it ran.
+            for label, text in result.ran:
+                lines.append(f"{label}:")
+                lines += [f"  {line}" for line in text.splitlines()]
+            lines += ["", *streams(details.get('stdout'), details.get('stderr'))]
+        return "\n".join(lines) + "\n"
+
     def _write_issue_file(self, result: TestResult) -> None:
-        """Write a per-issue report file for a failed test."""
+        """Write a per-issue report file for a failed test.
+
+        Never raise: the file is evidence of the failure and must change no
+        outcome, as _write_output_file's must not.  A file that cannot be
+        rendered or written is left out with a warning; raising here would end
+        the suite, when the check of a parallel variant had raised on the very
+        expectation the file renders.
+        """
         if not self.issues_dir:
             return
+        try:
+            # Sanitize test name to a safe filename
+            issue_path = self.issues_dir / f"{_safe_file_name(result.test_name)}.txt"
+            issue_path.write_text(self._issue_file_text(result), encoding='utf-8')
+        except Exception as e:
+            self.logger.warning(f"Could not write the issue file of {result.test_name}: {e}")
+            return
+        self.logger.debug(f"  Issue file written: {issue_path}")
 
-        # Sanitize test name to a safe filename
-        safe_name = re.sub(r'[^\w\-\[\]=,.]', '_', result.test_name)
-        issue_path = self.issues_dir / f"{safe_name}.txt"
+    def _issue_file_text(self, result: TestResult) -> str:
+        """Return the text of *result*'s issue file (see _write_issue_file).
+
+        An expectation is shown as written, a value that is not the list its
+        key takes as one entry: the check may have raised on that very value.
+        """
+        def each(value: Any) -> List[Any]:
+            return value if isinstance(value, list) else [value]
 
         stdout = result.details.get('stdout', '')
         stderr = result.details.get('stderr', '')
@@ -768,18 +1213,21 @@ class CLITestRunner:
         if 'return_code' in ec:
             expected_parts.append(f"  return_code: {ec['return_code']}")
         if 'stdout_contains' in ec:
-            for p in ec['stdout_contains']:
+            for p in each(ec['stdout_contains']):
                 expected_parts.append(f"  stdout contains: {p!r}")
         if 'stdout_not_contains' in ec:
-            for p in ec['stdout_not_contains']:
+            for p in each(ec['stdout_not_contains']):
                 expected_parts.append(f"  stdout NOT contains: {p!r}")
         if 'stdout_or_stderr_contains' in ec:
-            for p in ec['stdout_or_stderr_contains']:
+            for p in each(ec['stdout_or_stderr_contains']):
                 expected_parts.append(f"  stdout or stderr contains: {p!r}")
         if 'json_schema' in ec:
             expected_parts.append("  JSON schema validation (see YAML)")
         if 'json_path_checks' in ec:
-            for chk in ec['json_path_checks']:
+            for chk in each(ec['json_path_checks']):
+                if not isinstance(chk, dict):
+                    expected_parts.append(f"  JSONPath {chk!r}")
+                    continue
                 expected_parts.append(f"  JSONPath {chk.get('path')} {chk.get('expected')}"
                                       + (f" {chk.get('value')!r}" if 'value' in chk else ""))
         # New validator keys (stderr, csv, combined, regex)
@@ -823,12 +1271,7 @@ class CLITestRunner:
             "Explanation:",
             f"  {result.message}",
         ]
-
-        try:
-            issue_path.write_text('\n'.join(lines) + '\n', encoding='utf-8')
-            self.logger.debug(f"  Issue file written: {issue_path}")
-        except OSError as e:
-            self.logger.warning(f"  Could not write issue file {issue_path}: {e}")
+        return '\n'.join(lines) + '\n'
 
     # ------------------------------------------------------------------
     # Suite execution
@@ -838,22 +1281,35 @@ class CLITestRunner:
                        filter_tags: Optional[List[str]] = None,
                        exclude_tags: Optional[List[str]] = None,
                        filter_names: Optional[List[str]] = None) -> List[TestResult]:
-        """Run all tests in a test suite with dependency resolution."""
+        """Run all tests in a test suite with dependency resolution.
+
+        A setup that fails is reported as the test '<suite>::setup', with what
+        it ran and printed, its times and its output file, and the suite's
+        tests do not run.
+        """
         test_suite = config.get('test_suite', {})
         suite_name = test_suite.get('name', 'Unknown Suite')
         global_settings = test_suite.get('settings', {})
         tests = test_suite.get('tests', [])
+        self.remove_leftover_probes()
 
         # Suite-level hooks (setup/teardown). If setup fails the suite is
         # skipped, but teardown still runs so any partial state (scratch dirs,
         # daemons, mounts) created by the failed setup is cleaned up.
         suite_setup = test_suite.get('setup')
         suite_teardown = test_suite.get('teardown')
-        if suite_setup and not self._run_suite_hook(suite_setup, "suite-setup"):
+        setup_started = time.time()
+        setup_outcome: Dict[str, Any] = {}
+        if suite_setup and not self._run_suite_hook(suite_setup, "suite-setup", outcome=setup_outcome):
             self.logger.error(f"Suite setup failed for {suite_name}; skipping suite")
+            failed_setup = TestResult(f"{suite_name}::setup", False, "Suite setup failed",
+                                      details=setup_outcome, command=str(suite_setup))
+            failed_setup.started_at, failed_setup.finished_at = setup_started, time.time()
+            failed_setup.duration = failed_setup.finished_at - setup_started
+            self._write_output_file(failed_setup)
             if suite_teardown:
                 self._run_suite_hook(suite_teardown, "suite-teardown")
-            return [TestResult(f"{suite_name}::setup", False, "Suite setup failed")]
+            return [failed_setup]
 
         # Expand parameterized tests
         tests = [t for raw in tests for t in self.expand_parameterized_test(raw)]
@@ -1055,7 +1511,8 @@ class CLITestRunner:
                         break
                 except Exception as e:
                     self.logger.error(f"Test {test_name} raised exception: {e}")
-                    results[idx] = TestResult(test_name, False, f"Exception: {e}")
+                    results[idx] = getattr(e, 'test_result', None) or TestResult(
+                        test_name, False, f"Exception: {e}", raised=True)
 
         return [r for r in results if r is not None]
 
@@ -1156,12 +1613,33 @@ class CLITestRunner:
         Path(path).write_text('\n'.join(out) + '\n', encoding='utf-8')
         self.logger.info(f"JUnit XML written: {path}")
 
-    def write_summary_json(self, results: List[TestResult], path: str) -> None:
-        """Write a machine-readable summary of all results."""
+    def write_summary_json(
+        self,
+        results: List[TestResult],
+        path: str,
+        failed_configs: Optional[List[Union[str, Path]]] = None,
+        failed_config_errors: Optional[Dict[str, str]] = None,
+    ) -> None:
+        """Write a machine-readable summary of all results.
+
+        Besides the counts and one entry per result, list in failed_configs the
+        configuration files that could not be loaded or whose run raised; their
+        results are in no count.  failed_config_errors maps each of them, as
+        failed_configs names it, to why it failed, as *failed_config_errors*
+        gives it, or to None.  Each entry gives when the test started and
+        finished in UTC, None for one never started, in output_file the name
+        of its file in the outputs directory, relative to it, or None when none
+        was written, and in raised whether the test raised an exception instead
+        of returning its result (see run_test).
+        """
+        configs = [str(item) for item in (failed_configs or [])]
+        errors = failed_config_errors or {}
         data = {
             "total":   len(results),
             "passed":  sum(1 for r in results if r.passed),
             "failed":  sum(1 for r in results if not r.passed),
+            "failed_configs": configs,
+            "failed_config_errors": {config: errors.get(config) for config in configs},
             "duration": round(sum(r.duration for r in results), 3),
             "tests":   [
                 {
@@ -1171,6 +1649,10 @@ class CLITestRunner:
                     "duration":   round(r.duration, 3),
                     "command":    r.command,
                     "return_code": (r.details or {}).get('return_code'),
+                    "started":    _utc_iso(r.started_at),
+                    "finished":   _utc_iso(r.finished_at),
+                    "output_file": r.output_file,
+                    "raised":     r.raised,
                 }
                 for r in results
             ],
@@ -1183,23 +1665,34 @@ class CLITestRunner:
     # Suite-level setup / teardown hooks
     # ------------------------------------------------------------------
 
-    def _run_suite_hook(self, hook_cmd: str, label: str, timeout: int = 60) -> bool:
-        """Run a suite-level setup or teardown shell command. Returns True on success."""
+    def _run_suite_hook(self, hook_cmd: str, label: str, timeout: int = 60,
+                        outcome: Optional[Dict[str, Any]] = None) -> bool:
+        """Run a suite-level setup or teardown shell command. Returns True on success.
+
+        Fill *outcome*, when given, with the result as the executors report one:
+        return_code, stdout, stderr and success.  As there, what the locale's
+        encoding cannot decode is kept with the odd bytes escaped, a timeout
+        keeps what the command printed until then, and a command that cannot
+        be run at all gives the error as its stderr.
+        """
         if not hook_cmd:
             return True
         self.logger.info(f"[{label}] {hook_cmd}")
+        result: Dict[str, Any]
         try:
-            r = subprocess.run(hook_cmd, shell=True, capture_output=True, text=True,
-                               timeout=timeout, env=os.environ.copy())
+            r = _run_captured(hook_cmd, timeout, os.environ.copy())
+            result = {'return_code': r.returncode, 'stdout': r.stdout,
+                      'stderr': r.stderr, 'success': r.returncode == 0}
             if r.returncode != 0:
                 self.logger.error(f"[{label}] failed (rc={r.returncode}): {r.stderr[:400]}")
-                return False
-            if r.stdout.strip():
+            elif r.stdout.strip():
                 self.logger.debug(f"[{label}] stdout: {r.stdout[:400]}")
-            return True
-        except subprocess.TimeoutExpired:
+        except subprocess.TimeoutExpired as e:
             self.logger.error(f"[{label}] timed out after {timeout}s")
-            return False
+            result = _timeout_result(timeout, e)
         except Exception as e:
             self.logger.error(f"[{label}] error: {e}")
-            return False
+            result = _error_result(e)
+        if outcome is not None:
+            outcome.update(result)
+        return result['success']
