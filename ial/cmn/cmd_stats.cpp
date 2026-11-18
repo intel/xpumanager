@@ -21,10 +21,12 @@
 #include <assert.h>
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cinttypes>
 #include <cmath>
 #include <functional>
 #include <future>
+#include <memory>
 #include <numeric>
 #include <optional>
 #include <ranges>
@@ -1452,12 +1454,101 @@ void cmdStats::addVrTemperatureJson(const DeviceMetrics &metrics, nlohmann::orde
 }
 
 /**
+ * @brief Read the configured GPU frequency range of each tile that has GPU frequency samples
+ *
+ * The range holds the limits within which the driver requests GPU clocks (set with
+ * `config --frequencyrange`, or the driver default); the clock itself can be lower, e.g. when idle
+ * or throttled. It is read once per run, from the same frequency domains the clock is sampled
+ * from and keyed the same way (frequency::getFreqRangePerTile()), and kept only for the tiles in
+ * @p gpuFrequencyPerTile, so every range sits next to the sampled clock of the same tile. A tile
+ * without a readable range is left out and logged at debug level only: the range is context for
+ * the sampled clock, so a missing one is no error.
+ *
+ * @param [in] frequencyHandler The HAL frequency instance; nullptr leaves @p ranges empty
+ * @param [in] gpuFrequencyPerTile Map of tile_id -> GPU frequency samples; only the tile IDs are used
+ * @param [out] ranges Map of tile_id -> range as Level Zero reported it; cleared first
+ */
+void cmdStats::collectGpuFrequencyRanges(frequency *frequencyHandler,
+										 const std::map<uint32_t, std::vector<double>> &gpuFrequencyPerTile,
+										 std::map<uint32_t, FrequencyRange> &ranges)
+{
+	TRACING();
+	ranges.clear();
+	if (frequencyHandler == nullptr) {
+		DBG("Frequency handler not available.\n");
+		return;
+	}
+
+	std::map<uint32_t, zes_freq_range_t> tileRanges;
+	frequencyHandler->getFreqRangePerTile(ZES_FREQ_DOMAIN_GPU, tileRanges);
+	for (const auto &[tileId, _] : gpuFrequencyPerTile) {
+		const auto range = tileRanges.find(tileId);
+		if (range == tileRanges.end()) {
+			DBG("Tile {} GPU frequency range not available\n", tileId);
+			continue;
+		}
+		ranges[tileId] = {.min = range->second.min, .max = range->second.max};
+	}
+}
+
+/**
+ * @brief Write the usable GPU frequency ranges into the stats JSON
+ *
+ * Adds `frequency.gpu_frequency_range_mhz.tile_<id>` with `min` and `max` in MHz for each tile
+ * in @p ranges. A tile is left out, with the reason logged at debug level, when a bound is not a
+ * finite number, the lower bound is negative or the upper bound is not positive: Level Zero
+ * reports a bound that is not limited as a negative value, and printing it would show a limit
+ * that is not there. A left-out tile gets no row in the table, which shows N/A only when no tile
+ * is left.
+ *
+ * @param [in] ranges Map of tile_id -> configured range, as collectGpuFrequencyRanges() read it
+ * @param [in,out] deviceJson Device statistics JSON object to add the ranges to
+ */
+void cmdStats::populateGpuFrequencyRangeJson(const std::map<uint32_t, FrequencyRange> &ranges,
+											 nlohmann::ordered_json &deviceJson)
+{
+	TRACING();
+	for (const auto &[tileId, range] : ranges) {
+		if (!std::isfinite(range.min) || !std::isfinite(range.max) || range.min < 0.0 || range.max <= 0.0) {
+			DBG("Tile {} GPU frequency range {:.0f}-{:.0f} MHz has no usable limit; not shown\n", tileId, range.min,
+				range.max);
+			continue;
+		}
+		auto &tileRangeJson = deviceJson["frequency"]["gpu_frequency_range_mhz"][makeTileKey(tileId)];
+		tileRangeJson["min"] = range.min;
+		tileRangeJson["max"] = range.max;
+	}
+}
+
+/**
+ * @brief Write the sampling window into the stats JSON
+ *
+ * Adds `sampling.samples`, the number of sampling rounds taken, and `sampling.interval_ms`, the
+ * pause before each round. Most metrics get one value per round; memory and PCIe throughput are
+ * taken between consecutive rounds and get one fewer. With two rounds 100 ms apart (the default),
+ * a steady value and those throughputs show four equal values; the window makes that visible.
+ *
+ * @param [in] sampleCount Number of sampling rounds taken, after the minimum of two is applied
+ * @param [in] sampleInterval Pause before each sampling round
+ * @param [in,out] deviceJson Device statistics JSON object to add the window to
+ */
+void cmdStats::populateSamplingJson(size_t sampleCount, std::chrono::milliseconds sampleInterval,
+									nlohmann::ordered_json &deviceJson)
+{
+	TRACING();
+	deviceJson["sampling"]["samples"] = sampleCount;
+	deviceJson["sampling"]["interval_ms"] = sampleInterval.count();
+}
+
+/**
  * @brief Collect device statistics (engine utilizations + static memory)
  *
  * This function orchestrates the complete statistics collection process for a single
  * device. After collection completes, it computes summary statistics (min/max/avg/current)
  * and populates both the DeviceMetrics structure and the JSON output object. This is the
- * main entry point for stats command data collection.
+ * main entry point for stats command data collection. The JSON also records the sampling
+ * window and the configured GPU frequency range of each sampled tile, the context needed to
+ * read those statistics.
  *
  * @param [in] device The device to collect statistics from
  * @param [in] sampleCount Number of samples to collect
@@ -1648,6 +1739,8 @@ ze_result_t cmdStats::collectDeviceStats(devInfo *device, size_t sampleCount, st
 		}
 	}
 
+	collectGpuFrequencyRanges(frequencyHandler, metrics.gpuFrequencyPerTile, metrics.gpuFrequencyRangePerTile);
+
 	// PCIe is supported but the timestamp didn't advance
 	// across any sample window, so no delta samples were pushed. Write 0 to distinguish
 	// from the N/A case (unsupported or handler unavailable)
@@ -1703,6 +1796,7 @@ ze_result_t cmdStats::collectDeviceStats(devInfo *device, size_t sampleCount, st
 	deviceJson["timestamps"]["start"] = metrics.startTimeIso;
 	deviceJson["timestamps"]["end"] = metrics.endTimeIso;
 	deviceJson["timestamps"]["elapsed_seconds"] = metrics.elapsedSeconds;
+	populateSamplingJson(actualSampleCount, sampleInterval, deviceJson);
 
 	populateEngineStats(computeEngines, "compute_engines", deviceJson, metrics.computeEngineDetails);
 	populateEngineStats(renderEngines, "render_engines", deviceJson, metrics.renderEngineDetails);
@@ -1741,6 +1835,7 @@ ze_result_t cmdStats::collectDeviceStats(devInfo *device, size_t sampleCount, st
 			tileFreqJson["current"] = stats.current;
 		}
 	}
+	populateGpuFrequencyRangeJson(metrics.gpuFrequencyRangePerTile, deviceJson);
 
 	for (const auto &[tileId, samples] : metrics.mediaFrequencyPerTile) {
 		SummaryStats stats = computeSummaryStats(samples);
@@ -2139,6 +2234,20 @@ void StatsTextPrinter::printDeviceTable(const nlohmann::ordered_json &deviceJson
 	table.addRow("Start Time", startTime);
 	table.addRow("End Time", endTime);
 	table.addRow("Elapsed Time (seconds)", xpum::compat::format("{:.2f}", elapsedSeconds));
+
+	// The avg/min/max/current below come from these rounds: one value per round for most metrics,
+	// one fewer for memory and PCIe throughput. With the default two, 100 ms apart, a steady value
+	// and those throughputs show the same number four times.
+	std::string sampling = "N/A";
+	if (const auto *window = getNestedJson(deviceJson, {"sampling"}); window != nullptr && window->is_object()) {
+		const auto samples = window->find("samples");
+		const auto interval = window->find("interval_ms");
+		if (samples != window->end() && samples->is_number_integer() && interval != window->end() &&
+			interval->is_number_integer()) {
+			sampling = xpum::compat::format("{} ({} ms interval)", samples->get<uint64_t>(), interval->get<int64_t>());
+		}
+	}
+	table.addRow("Samples", sampling);
 	table.addRow("Health Status", deviceJson.value("health_status", "N/A"));
 
 	// The label names the domain the reading actually came from, because getEnergyPerTile() takes
@@ -2177,6 +2286,8 @@ void StatsTextPrinter::printDeviceTable(const nlohmann::ordered_json &deviceJson
 	addPerTileMetricRows(table, deviceJson, "GPU Power (W)", {"power", "gpu_power_w"}, 0);
 
 	addPerTileMetricRows(table, deviceJson, "GPU Frequency (MHz)", {"frequency", "gpu_frequency_mhz"}, 0);
+	// The sampled min/max above are not the limits; the configured range follows so they are not mistaken for it.
+	addPerTileRangeRows(table, deviceJson, "GPU Frequency Range (MHz)", {"frequency", "gpu_frequency_range_mhz"}, 0);
 
 	addPerTileMetricRows(table, deviceJson, "Media Frequency (MHz)", {"frequency", "media_frequency_mhz"}, 0);
 
@@ -2380,6 +2491,71 @@ void StatsTextPrinter::addPerTileSensorMetricRows(TableBuilder &table, const nlo
 	}
 
 	if (firstRow) {
+		table.addRow(label, "N/A");
+	}
+}
+
+/**
+ * @brief Add per-tile range rows to the table
+ *
+ * Adds one "Tile <id>: <min> - <max>" row per tile_<id> object that holds a numeric min and
+ * max, in tile order; as in addPerTileMetricRows(), only the first row carries the label. A
+ * single N/A row is added instead when the path is missing or holds no such tile entry.
+ *
+ * @param [in,out] table TableBuilder to add rows to
+ * @param [in] json JSON object containing device statistics
+ * @param [in] label The label for the metric
+ * @param [in] path Vector of keys representing the path to the per-tile range objects
+ * @param [in] precision Decimal places for formatting (default: 0)
+ */
+void StatsTextPrinter::addPerTileRangeRows(TableBuilder &table, const nlohmann::ordered_json &json,
+										   const std::string &label, const std::vector<std::string> &path,
+										   int precision)
+{
+	using TileEntry = std::pair<uint32_t, const nlohmann::ordered_json *>;
+	std::vector<TileEntry> tiles;
+	if (const nlohmann::ordered_json *metric = getNestedJson(json, path); metric != nullptr && metric->is_object()) {
+		constexpr std::string_view tilePrefix = "tile_";
+		for (auto it = metric->begin(); it != metric->end(); ++it) {
+			const std::string_view key = it.key();
+			if (!key.starts_with(tilePrefix)) {
+				continue;
+			}
+			const std::string_view digits = key.substr(tilePrefix.size());
+			const char *digitsEnd = std::to_address(digits.end());
+			uint32_t tileId = 0;
+			const auto [parsedEnd, ec] = std::from_chars(digits.data(), digitsEnd, tileId);
+			if (ec == std::errc{} && parsedEnd == digitsEnd) {
+				tiles.emplace_back(tileId, &it.value());
+			}
+		}
+	}
+	std::ranges::sort(tiles, {}, &TileEntry::first);
+
+	bool firstTile = true;
+	for (const auto &[tileId, range] : tiles) {
+		if (!range->is_object()) {
+			continue;
+		}
+		const auto minIt = range->find("min");
+		const auto maxIt = range->find("max");
+		if (minIt == range->end() || maxIt == range->end() || !minIt->is_number() || !maxIt->is_number()) {
+			continue;
+		}
+
+		std::ostringstream oss;
+		oss << std::fixed << std::setprecision(precision);
+		oss << "Tile " << tileId << ": " << minIt->get<double>() << " - " << maxIt->get<double>();
+
+		if (firstTile) {
+			table.addRow(label, oss.str());
+			firstTile = false;
+		} else {
+			table.addRow("", oss.str());
+		}
+	}
+
+	if (firstTile) {
 		table.addRow(label, "N/A");
 	}
 }

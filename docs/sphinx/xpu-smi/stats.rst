@@ -62,7 +62,8 @@ Options
 .. option:: --samples <count>
 
    Number of samples to collect before computing the displayed statistics.
-   Default: ``2``.
+   Default: ``2``. At least two sampling rounds are always taken, so
+   ``--samples 1`` also takes two; the ``Samples`` row shows the number taken.
 
 .. option:: --interval <milliseconds>
 
@@ -79,6 +80,10 @@ The following metrics are reported per device and per tile where applicable:
 
    * - Metric
      - Notes
+   * - Samples
+     - Device level; the number of sampling rounds taken and the ``--interval``
+       pause before each, e.g. ``2 (100 ms interval)``. In JSON:
+       ``sampling.samples`` and ``sampling.interval_ms``
    * - GPU Utilization (%)
      - Busiest engine on the tile; device average for multi-tile
    * - Compute / Render / Media / Copy Engine Utilization (%)
@@ -89,6 +94,12 @@ The following metrics are reported per device and per tile where applicable:
      - Per tile and device
    * - GPU Frequency (MHz)
      - Per tile and device
+   * - GPU Frequency Range (MHz)
+     - Per tile; the range the driver requests GPU clocks within, as
+       ``min - max``: the range ``config --frequencyrange`` sets, or the driver
+       default. It is read, not sampled. In JSON:
+       ``frequency.gpu_frequency_range_mhz.tile_<id>`` with ``min`` and ``max``.
+       A tile without a usable range has no line; ``N/A`` when no tile has one
    * - Media Frequency (MHz)
      - Per tile and device
    * - GPU Core Temperature (°C)
@@ -120,6 +131,27 @@ The following metrics are reported per device and per tile where applicable:
        package- or GPU-level power domain
    * - Offline Memory Pages
      - Count; shown with ``--list-offline-pages``
+
+Reading the Statistics
+----------------------
+
+Most per-tile metrics are shown as ``avg``, ``min``, ``max`` and ``current``:
+the average, lowest and highest of the values measured during this run, and the
+last one. Most metrics, such as power, clock and temperature, give one value
+per sampling round. Memory and PCIe throughput are measured between
+consecutive rounds, so they have one value fewer, and some values are measured
+once over the whole run. They describe this run only, not a limit of the
+device. With the default of two rounds 100 ms apart, a value that holds steady,
+such as the clock of an idle or fully loaded GPU, shows the same number four
+times, and so do memory and PCIe throughput; use ``--samples`` and
+``--interval`` to measure over a longer window.
+
+In particular, the ``min`` and ``max`` of ``GPU Frequency (MHz)`` are the
+lowest and highest clock seen, not the frequency range. The range set with
+``xpu-smi config --frequencyrange``, or the driver default, is shown in the
+``GPU Frequency Range (MHz)`` row below it. The driver requests clocks within
+that range, but the clock can be lower: 0 MHz when the GPU is idle and powered
+down, or less when it is held back by power or thermal limits.
 
 Examples
 --------

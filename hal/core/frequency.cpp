@@ -381,6 +381,46 @@ ze_result_t frequency::getCurVoltagePerTile(zes_freq_domain_t domain, std::map<u
 }
 
 /**
+ * @brief Gets the configured frequency range of each tile/subdevice for a specific domain
+ *
+ * Enumerates the frequency domains like getCurFreqPerTile() and keys each range the same way, by
+ * the domain's subdevice ID or 0 for a domain that is not on a subdevice, so a range always pairs
+ * with the current frequency of the same domain. Unlike getFreqRangeForTile(), it needs no
+ * tile-to-subdevice mapping. A domain whose properties or range cannot be read is left out and
+ * the reason logged at debug level.
+ *
+ * @param [in] domain The frequency domain type to query (GPU, Media, etc.)
+ * @param [out] tileRanges Map of tile_id -> configured range in MHz; cleared first
+ */
+void frequency::getFreqRangePerTile(zes_freq_domain_t domain, std::map<uint32_t, zes_freq_range_t> &tileRanges)
+{
+	TRACING();
+	tileRanges.clear();
+
+	for (const zes_freq_handle_t handle : getFrequencyHandles()) {
+		zes_freq_properties_t properties = {};
+		ze_result_t result = getProperties(handle, &properties);
+		if (result != ZE_RESULT_SUCCESS) {
+			DBG("Failed to get properties for a frequency domain: 0x{:X} ({})\n", result, l0_error_to_string(result));
+			continue;
+		}
+		if (properties.type != domain) {
+			continue;
+		}
+
+		const uint32_t tileId = properties.onSubdevice ? properties.subdeviceId : 0;
+		zes_freq_range_t range = {};
+		result = zesFrequencyGetRange(handle, &range);
+		if (result != ZE_RESULT_SUCCESS) {
+			DBG("Failed to get the range of the tile {} frequency domain: 0x{:X} ({})\n", tileId, result,
+				l0_error_to_string(result));
+			continue;
+		}
+		tileRanges[tileId] = range;
+	}
+}
+
+/**
  * @brief Sets the frequency range for all frequency domains
  *
  * This function configures the minimum and maximum frequency limits for

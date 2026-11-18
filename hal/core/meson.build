@@ -173,6 +173,19 @@ if get_option('with_tests')
     install: false,
   )
   test('ras_tests', ras_test)
+
+  # Defines the Level Zero frequency calls itself, so it runs without a GPU.
+  frequency_test = executable(
+    'frequency_test',
+    files('test/frequency_test.cpp'),
+    include_directories: [global_inc, hal_core_inc, oal_inc_dirs],
+    link_with: libxpum_static,
+    dependencies: [doctest_dep, levelzero_dep, igsc_dep, nlohmann_json_dep],
+    link_args: is_linux ? ['-pie'] : [],
+    build_by_default: true,
+    install: false,
+  )
+  test('frequency_tests', frequency_test)
   message('Temperature unit tests enabled')
 
   memory_test = executable(

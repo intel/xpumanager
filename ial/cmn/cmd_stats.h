@@ -53,6 +53,18 @@ struct SummaryStats
 	double avg = 0.0;
 };
 
+/**
+ * @brief Configured GPU frequency range of one tile, as Level Zero reports it
+ *
+ * The limits set with `config --frequencyrange` (or the driver default), not the lowest and
+ * highest clock sampled during the run, which SummaryStats::min and SummaryStats::max hold.
+ */
+struct FrequencyRange
+{
+	double min = 0.0; ///< Lower limit in MHz; negative means Level Zero reports no lower limit
+	double max = 0.0; ///< Upper limit in MHz; negative means Level Zero reports no upper limit
+};
+
 struct MemoryCounters
 {
 	uint64_t read = 0;
@@ -205,6 +217,9 @@ struct DeviceMetrics
 	std::map<uint32_t, std::vector<double>> compositeTempPerTile; // tile_id -> composite temp samples in Celsius
 	std::map<uint32_t, std::vector<double>> fanSpeedPercentSamplesPerFan; // fan_id -> fan speed samples in percent
 
+	/// tile_id -> configured GPU frequency range, read once per run for the tiles in gpuFrequencyPerTile
+	std::map<uint32_t, FrequencyRange> gpuFrequencyRangePerTile;
+
 	std::map<uint32_t, std::vector<double>> memoryReadKBpsPerTile;	// tile_id -> read throughput samples in kB/s
 	std::map<uint32_t, std::vector<double>> memoryWriteKBpsPerTile; // tile_id -> write throughput samples in kB/s
 	std::map<uint32_t, std::vector<double>> memoryBandwidthPercentPerTile; // tile_id -> bandwidth utilization samples %
@@ -273,6 +288,8 @@ private:
 	static void addPerTileSensorMetricRows(TableBuilder &table, const nlohmann::ordered_json &json,
 										   const std::string &label, const std::vector<std::string> &path,
 										   int precision = 0);
+	static void addPerTileRangeRows(TableBuilder &table, const nlohmann::ordered_json &json, const std::string &label,
+									const std::vector<std::string> &path, int precision = 0);
 	static void addPerFanMetricRows(TableBuilder &table, const nlohmann::ordered_json &json, const std::string &label,
 									const std::vector<std::string> &path, int precision = 0);
 	static void addMetricRow(TableBuilder &table, const nlohmann::ordered_json &deviceJson, const std::string &label,
@@ -356,6 +373,17 @@ public:
 	// VR temperature JSON for stats. Public so it can be unit tested without a GPU: it only
 	// reads the samples already collected in DeviceMetrics.
 	static void addVrTemperatureJson(const DeviceMetrics &metrics, nlohmann::ordered_json &deviceJson);
+
+	// Context for reading the sampled values: the configured GPU frequency range and the sampling
+	// window. Public so they can be unit tested without a GPU: a default-constructed frequency HAL
+	// has no frequency domains and needs no Level Zero handle.
+	static void collectGpuFrequencyRanges(frequency *frequencyHandler,
+										  const std::map<uint32_t, std::vector<double>> &gpuFrequencyPerTile,
+										  std::map<uint32_t, FrequencyRange> &ranges);
+	static void populateGpuFrequencyRangeJson(const std::map<uint32_t, FrequencyRange> &ranges,
+											  nlohmann::ordered_json &deviceJson);
+	static void populateSamplingJson(size_t sampleCount, std::chrono::milliseconds sampleInterval,
+									 nlohmann::ordered_json &deviceJson);
 
 protected:
 	[[nodiscard]] CommandPlan needs(std::span<char *const> cmdArgs) const override;
