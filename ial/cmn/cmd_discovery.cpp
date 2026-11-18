@@ -2021,6 +2021,11 @@ ze_result_t cmdDiscovery::memoryEccState(devInfo *d, std::string *outputLine)
 		return ZE_RESULT_SUCCESS;
 	}
 
+	if (result == ZE_RESULT_ERROR_INSUFFICIENT_PERMISSIONS) {
+		*outputLine = NA_REQUIRES_ROOT;
+		return ZE_RESULT_SUCCESS;
+	}
+
 	// Fallback to device property flag if Sysman API is not available
 	auto zeDevProp = ze_device_properties_t{};
 	result = d->dev->getDevProps(d->deviceHdl, &zeDevProp);

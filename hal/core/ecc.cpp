@@ -130,16 +130,32 @@ bool ecc::configurable(zes_device_handle_t device)
  *
  * @param device Handle to the Level Zero Sysman device
  * @param eccState[out] Pointer to structure to store ECC state information
- * @return ze_result_t ZE_RESULT_SUCCESS on successful state retrieval, error code otherwise
+ * @return ze_result_t ZE_RESULT_SUCCESS on successful state retrieval,
+ *                    ZE_RESULT_ERROR_INSUFFICIENT_PERMISSIONS if the caller lacks the privileges to query ECC,
+ *                    error code otherwise
  */
 ze_result_t ecc::getState(zes_device_handle_t device, zes_device_ecc_properties_t *eccState)
 {
 	TRACING();
-	if (!available(device)) {
+	ze_bool_t eccAvailable = false;
+	ze_result_t result = zesDeviceEccAvailable(device, &eccAvailable);
+	if (result == ZE_RESULT_ERROR_INSUFFICIENT_PERMISSIONS) {
+		DBG("Insufficient privileges to query ECC availability\n");
+		return result;
+	}
+	if (result != ZE_RESULT_SUCCESS) {
+		if (result == ZE_RESULT_ERROR_UNSUPPORTED_FEATURE) {
+			DBG("ECC availability query unsupported on this device: 0x{:X}\n", result);
+		} else {
+			ERR("Failed to check ECC availability: 0x{:X} ({})\n", result, l0_error_to_string(result));
+		}
+		return ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
+	}
+	if (!eccAvailable) {
 		return ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
 	}
 
-	ze_result_t result = zesDeviceGetEccState(device, eccState);
+	result = zesDeviceGetEccState(device, eccState);
 	if (result != ZE_RESULT_SUCCESS) {
 		ERR("Failed to get ECC state: 0x{:X} ({})\n", result, l0_error_to_string(result));
 		return result;
