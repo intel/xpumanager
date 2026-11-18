@@ -102,10 +102,16 @@ func (e *engine) scrape(mb *metadata.MetricsBuilder, ts pcommon.Timestamp) bool 
 
 	// TODO: L0 spec does not provide activity counter / timestamp width info:
 	// https://oneapi-src.github.io/level-zero-spec/level-zero/1.17.24/sysman/api.html#zes-engine-stats-t
-	// => For now assume their values to wrap at full type width
-	timeDiff := u64CounterDiff(e.state.counter.Timestamp, counter.Timestamp)
-	actDiff := u64CounterDiff(e.state.counter.ActiveTime, counter.ActiveTime)
+	// => For now skip samples where either counter goes backwards
+	prev := e.state.counter
 	e.state.counter = &counter
+	timeDiff, okT := u64CounterDiff(prev.Timestamp, counter.Timestamp)
+	actDiff, okA := u64CounterDiff(prev.ActiveTime, counter.ActiveTime)
+	if !okT || !okA {
+		e.logger.Debugw("Engine counter reset, sample skipped",
+			"prev", *prev, "cur", counter, "attributes", e.attributes)
+		return true
+	}
 
 	// nothing to report
 	if timeDiff == 0 {

@@ -148,10 +148,16 @@ func (power *power) scrapeEnergy(mb *metadata.MetricsBuilder, ts pcommon.Timesta
 	)
 
 	// TODO: Sysman spec states neither timestamp nor counter bits,
-	// so their values are assumed to wrap at full type width
-	tdiff := u64CounterDiff(power.state.counter.Timestamp, counter.Timestamp)
-	ediff := u64CounterDiff(power.state.counter.Energy, counter.Energy)
+	// so samples where either counter goes backwards are skipped
+	prev := power.state.counter
 	power.state.counter = &counter
+	tdiff, okT := u64CounterDiff(prev.Timestamp, counter.Timestamp)
+	ediff, okE := u64CounterDiff(prev.Energy, counter.Energy)
+	if !okT || !okE {
+		power.logger.Debugw("Energy counter reset, sample skipped",
+			"prev", *prev, "cur", counter, "attributes", power.attributes)
+		return true
+	}
 	if tdiff == 0 {
 		return true
 	}

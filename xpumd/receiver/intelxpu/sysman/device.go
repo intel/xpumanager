@@ -756,12 +756,17 @@ func (d *device) scrapePciStats(mb *metadata.MetricsBuilder, ts pcommon.Timestam
 	)
 
 	// TODO: Sysman spec states neither timestamp nor counter bits,
-	// so their values are assumed to wrap at full type width
-	timeDiff := u64CounterDiff(d.state.pci.stats.Timestamp, stats.Timestamp)
-	rxDiff := u64CounterDiff(d.state.pci.stats.RxCounter, stats.RxCounter)
-	txDiff := u64CounterDiff(d.state.pci.stats.TxCounter, stats.TxCounter)
+	// so samples where any counter goes backwards are skipped
+	prev := d.state.pci.stats
 	d.state.pci.stats = &stats
-
+	timeDiff, okT := u64CounterDiff(prev.Timestamp, stats.Timestamp)
+	rxDiff, okRx := u64CounterDiff(prev.RxCounter, stats.RxCounter)
+	txDiff, okTx := u64CounterDiff(prev.TxCounter, stats.TxCounter)
+	if !okT || !okRx || !okTx {
+		d.logger.Debugw("PCI BW counter reset, sample skipped",
+			"prev", *prev, "cur", stats, "attributes", d.attributes)
+		return true
+	}
 	if timeDiff == 0 {
 		return true
 	}

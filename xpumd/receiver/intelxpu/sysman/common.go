@@ -44,11 +44,11 @@ func isPciVF(bdf string) bool {
 }
 
 // u64CounterDiff returns diff from old to new value, assuming that if
-// new<old, counter has wrapped at math.MaxUint64
-func u64CounterDiff(oldVal, newVal uint64) uint64 {
+// new<old, counter has wrapped at math.MaxUint64 (and returns false)
+func u64CounterDiff(oldVal, newVal uint64) (uint64, bool) {
 	if oldVal <= newVal {
-		return newVal - oldVal
+		return newVal - oldVal, true
 	}
 	// it's a wrap!
-	return (math.MaxUint64 - oldVal) + newVal + 1
+	return (math.MaxUint64 - oldVal) + newVal + 1, false
 }

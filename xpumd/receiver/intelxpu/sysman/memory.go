@@ -245,11 +245,17 @@ func (m *memory) scrapeBW(mb *metadata.MetricsBuilder, ts pcommon.Timestamp) boo
 	// TODO: Go bindings do not provide BW counter value width info:
 	// - Deprecated: https://oneapi-src.github.io/level-zero-spec/level-zero/1.17.24/sysman/api.html#zes-mem-ext-bandwidth-t
 	// - Experimental: https://oneapi-src.github.io/level-zero-spec/level-zero/1.17.24/sysman/api.html#zes-mem-bandwidth-counter-bits-exp-properties-t
-	// => For now assume their values to wrap at full type width
-	timeDiff := u64CounterDiff(m.state.counter.Timestamp, counter.Timestamp)
-	rxDiff := u64CounterDiff(m.state.counter.ReadCounter, counter.ReadCounter)
-	txDiff := u64CounterDiff(m.state.counter.WriteCounter, counter.WriteCounter)
+	// => For now skip samples where any counter goes backwards
+	prev := m.state.counter
 	m.state.counter = &counter
+	timeDiff, okT := u64CounterDiff(prev.Timestamp, counter.Timestamp)
+	rxDiff, okRx := u64CounterDiff(prev.ReadCounter, counter.ReadCounter)
+	txDiff, okTx := u64CounterDiff(prev.WriteCounter, counter.WriteCounter)
+	if !okT || !okRx || !okTx {
+		m.logger.Debugw("Memory BW counter reset, sample skipped",
+			"prev", *prev, "cur", counter, "attributes", m.attributes)
+		return true
+	}
 	if timeDiff == 0 {
 		return true
 	}
