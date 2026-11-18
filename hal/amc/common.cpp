@@ -90,6 +90,39 @@ uint8_t crc8Smbus(const uint8_t *data, size_t len)
 }
 
 /**
+ * @brief Computes the CRC-32 DSP0267 specifies for PackageHeaderChecksum and PackagePayloadChecksum
+ *
+ * Shared by the AMC package parser (pldm_fwpackage.cpp) and the package extractor (pldmextraction.cpp).
+ * Reflected CRC-32, polynomial 0xEDB88320, init and xorout 0xFFFFFFFF.
+ *
+ * @param data Start of the buffer
+ * @param len Length of the buffer in bytes
+ *
+ * @return uint32_t CRC-32 over the buffer
+ */
+uint32_t pldmPkgCrc32(const uint8_t *data, size_t len)
+{
+	static const std::array<uint32_t, 256> table = [] {
+		std::array<uint32_t, 256> t{};
+		// Range-for, not t[i]: MSVC /analyze can't prove i < 256 for operator[] here (C28020)
+		uint32_t i = 0;
+		for (uint32_t &entry : t) {
+			uint32_t c = i++;
+			for (int k = 0; k < 8; k++) {
+				c = (c & 1) ? (c >> 1) ^ 0xEDB88320u : (c >> 1);
+			}
+			entry = c;
+		}
+		return t;
+	}();
+	uint32_t crc = 0xFFFFFFFFu;
+	for (size_t i = 0; i < len; i++) {
+		crc = table[(crc ^ data[i]) & 0xFF] ^ (crc >> 8);
+	}
+	return ~crc;
+}
+
+/**
  * @brief Print hexadecimal dump of a buffer
  *
  * Outputs the contents of a buffer in hexadecimal format for debugging purposes.

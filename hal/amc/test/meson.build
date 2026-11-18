@@ -19,6 +19,20 @@ mctp_packet_test = executable(
 
 test('mctp_packet_test', mctp_packet_test)
 
+# DSP0267 firmware update package parsing, format revisions 0x01 to 0x04, on packages built in memory
+pldm_fwpackage_test = executable(
+  'pldm_fwpackage_test',
+  'pldm_fwpackage_test.cpp',
+  include_directories: [global_inc, amc_inc, oal_inc_dirs],
+  link_with: amc_lib,
+  dependencies: [doctest_dep, levelzero_dep, oal_dep, igsc_dep, nlohmann_json_dep, compat_dep],
+  link_args: is_linux ? ['-pie'] : [],
+  build_by_default: true,
+  install: false,
+)
+
+test('pldm_fwpackage_test', pldm_fwpackage_test)
+
 # Every AMC path over the MCTP transport, against a scripted AMC (amc_simulator.h) behind the AmcBus interface:
 # MCTP control and PLDM discovery, retries with the same Instance ID, reply matching, multi-packet FRU replies.
 amc_transport_test = executable(

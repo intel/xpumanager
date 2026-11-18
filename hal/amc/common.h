@@ -210,6 +210,7 @@ void amcNoteProgress() noexcept;
 [[nodiscard]] uint8_t amcRandomInstanceId();
 
 uint8_t crc8Smbus(const uint8_t *data, size_t len);
+uint32_t pldmPkgCrc32(const uint8_t *data, size_t len);
 void hexdump(const uint8_t buff[], unsigned int len);
 unsigned int bytesToInt(uint8_t byte1, uint8_t byte2, uint8_t byte3, uint8_t byte4);
 

@@ -20,6 +20,7 @@
  */
 
 #include "pldmextraction.h"
+#include "common.h"
 
 #include <cstring>
 #include <stdexcept>
@@ -40,28 +41,6 @@ struct ComponentImageInfo
 	uint32_t size = 0;				  /**< length of raw image in bytes */
 	std::string versionString;		  /**< ComponentVersionString */
 };
-
-/**
- * @brief Computes the CRC-32 DSP0267 specifies for the package checksums
- *
- * Reflected CRC-32, polynomial 0xEDB88320, init and xorout 0xFFFFFFFF -- the algorithm used for
- * both PackageHeaderChecksum and PackagePayloadChecksum.
- *
- * @param data Start of the buffer to checksum
- * @param len Length of the buffer in bytes
- * @return uint32_t CRC-32 over the buffer
- */
-uint32_t crc32(const uint8_t *data, size_t len)
-{
-	uint32_t crc = 0xFFFFFFFFu;
-	for (size_t i = 0; i < len; ++i) {
-		crc ^= data[i];
-		for (int k = 0; k < 8; ++k) {
-			crc = (crc & 1) ? (crc >> 1) ^ 0xEDB88320u : (crc >> 1);
-		}
-	}
-	return ~crc;
-}
 
 /**
  * @brief Forward-only cursor over the package buffer, with bounds checking
@@ -215,7 +194,7 @@ const std::vector<PackageUuid> &knownPackageUuids()
 		// DSP0267 v1.2.0 (format revision 3)
 		{"DSP0267 v1.2.0",
 		 3,
-		 {0x31, 0x19, 0xce, 0x2f, 0xe8, 0x0a, 0x44, 0x93, 0x98, 0x83, 0xc9, 0x35, 0x62, 0x9e, 0x6d, 0x59}},
+		 {0x31, 0x19, 0xce, 0x2f, 0xe8, 0x0a, 0x4a, 0x99, 0xaf, 0x6d, 0x46, 0xf8, 0xb1, 0x21, 0xf6, 0xbf}},
 		// DSP0267 v1.3.0 (format revision 4)
 		{"DSP0267 v1.3.0",
 		 4,
@@ -310,7 +289,7 @@ ParsedPackage parsePackageHeader(const uint8_t *data, size_t len)
 	// --- Firmware Device ID Records ---
 	// Each record is prefixed by RecordLength, so we can skip whole records without decoding their
 	// internals. That also covers the fields later revisions appended inside the record
-	// (FirmwareDevicePackageData in v1.1.0, ReferenceManifestData in v1.2.0).
+	// (ReferenceManifestLength and ReferenceManifestData in v1.3.0, revision 4).
 	uint8_t deviceRecordCount = reader.readU8();
 	for (uint8_t i = 0; i < deviceRecordCount; ++i) {
 		size_t recordStart = reader.position();
@@ -359,9 +338,9 @@ ParsedPackage parsePackageHeader(const uint8_t *data, size_t len)
 		component.versionString = reader.readString(versionLen);
 
 		// ComponentOpaqueDataLength + ComponentOpaqueData were added in PackageHeaderFormatRevision
-		// >= 2. Skip them so the loop stays aligned on newer packages; older packages don't have
-		// these bytes.
-		if (formatRevision >= 2) {
+		// 3 (DSP0267 v1.2.0); v1.1.0 (revision 2) packages don't have these bytes. Skip them so the
+		// loop stays aligned on newer packages.
+		if (formatRevision >= 3) {
 			uint32_t opaqueLen = reader.readU32();
 			reader.skip(opaqueLen);
 		}
@@ -850,13 +829,13 @@ Result verifyChecksums(const uint8_t *data, size_t len, ChecksumStatus *out) noe
 
 	ChecksumStatus status;
 	status.storedHeader = pkg.headerChecksum;
-	status.computedHeader = crc32(pkg.raw, pkg.headerSize - trailerSize);
+	status.computedHeader = pldmPkgCrc32(pkg.raw, pkg.headerSize - trailerSize);
 	status.headerOk = status.computedHeader == status.storedHeader;
 
 	status.payloadPresent = pkg.hasPayloadChecksum;
 	if (status.payloadPresent) {
 		status.storedPayload = pkg.payloadChecksum;
-		status.computedPayload = crc32(pkg.raw + pkg.headerSize, pkg.rawLen - pkg.headerSize);
+		status.computedPayload = pldmPkgCrc32(pkg.raw + pkg.headerSize, pkg.rawLen - pkg.headerSize);
 		status.payloadOk = status.computedPayload == status.storedPayload;
 	}
 
