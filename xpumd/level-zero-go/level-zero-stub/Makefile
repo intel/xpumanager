@@ -29,7 +29,7 @@ $(LIB): $(OBJS)
 	ln -sf $(LIB) $(SOLINK)
 
 # Objects go into a shared library, hence -fPIC
-%.o: %.c sysman_state.h sysman_state_cyaml.h zes_stub.h
+%.o: %.c sysman_state.h sysman_state_cyaml.h sysman_internal.h zes_stub.h
 	$(CC) $(CFLAGS) -fPIC -c -o $@ $<
 
 $(TESTS): %: %.c $(LIB) zes_stub.h

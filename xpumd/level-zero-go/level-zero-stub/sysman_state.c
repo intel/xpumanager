@@ -5,6 +5,7 @@
  */
 
 #include "sysman_state.h"
+#include "sysman_internal.h"
 #include "sysman_state_cyaml.h"
 
 #include <stdio.h>
@@ -26,11 +27,6 @@ static char g_config_path[PATH_MAX];
 
 // Guards access to g_sysman_state and g_config_path.
 static pthread_mutex_t g_state_lock = PTHREAD_MUTEX_INITIALIZER;
-
-#define LOG_ERROR(fmt, ...) fprintf(stderr, "stub: ERROR: " fmt "\n", ##__VA_ARGS__)
-// Like perror() but consistent with LOG_ERROR
-#define LOG_ERRNO(fmt, ...) fprintf(stderr, "stub: ERROR: " fmt ": %s\n", ##__VA_ARGS__, strerror(errno))
-#define LOG_INFO(fmt, ...) fprintf(stderr, "stub: INFO: " fmt "\n", ##__VA_ARGS__)
 
 // ------------------------------------------------------------------
 // Config file watcher
@@ -567,7 +563,7 @@ static void free_system_state(sysman_system_state_t *sys)
 	memset(sys, 0, sizeof(*sys));
 }
 
-static const cyaml_config_t cyaml_cfg = {
+const cyaml_config_t g_sysman_cyaml_cfg = {
 	.log_fn = cyaml_log,
 	.mem_fn = cyaml_mem,
 	.log_level = CYAML_LOG_WARNING,
@@ -723,7 +719,8 @@ static int sysman_state_load_locked(const char *path)
 	}
 
 	sysman_state_t *parsed = NULL;
-	cyaml_err_t err = cyaml_load_file(resolved, &cyaml_cfg, &sysman_state_schema, (cyaml_data_t **)&parsed, NULL);
+	cyaml_err_t err =
+		cyaml_load_file(resolved, &g_sysman_cyaml_cfg, &sysman_state_schema, (cyaml_data_t **)&parsed, NULL);
 	if (err != CYAML_OK) {
 		LOG_ERROR("YAML parse error in '%s': %s", resolved, cyaml_strerror(err));
 		return -1;
