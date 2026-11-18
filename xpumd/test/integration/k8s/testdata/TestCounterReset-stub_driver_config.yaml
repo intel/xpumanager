@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: MIT
+
+Drivers:
+  - Devices:
+      - Properties:
+          Core:
+            Type: 1       # ZE_DEVICE_TYPE_GPU
+            VendorId: 0x8086
+            DeviceId: 0x0bd5
+            Uuid:
+              Id: "12345678-0000-0000-0000-000000000000"
+          ModelName: "Super 3000"
+          VendorName: "ACME Inc."
+
+        PCI:
+          Properties:
+            Address:
+              Domain: 0
+              Bus: 5
+              Device: 0
+              Function: 0
+            MaxSpeed:
+              Gen: 4
+              Width: 16
+              MaxBandwidth: 32000000000
+            HaveBandwidthCounters: true
+          Stats:
+            RxCounter: 3000000
+            TxCounter: 6000000
+            Timestamp: 1000000
+
+        EngineGroups:
+          - Properties:
+              Type: 1  # ZES_ENGINE_GROUP_COMPUTE_ALL
+              OnSubdevice: false
+              SubdeviceId: 0
+            Activity:
+              ActiveTime: 750000
+              Timestamp: 1000000
+
+        MemoryModules:
+          - Properties:
+              Type: 0  # ZES_MEM_TYPE_HBM
+              OnSubdevice: false
+              SubdeviceId: 0
+              Location: 1  # ZES_MEM_LOC_DEVICE
+              PhysicalSize: 17179869184
+            Bandwidth:
+              ReadCounter: 2147483648
+              WriteCounter: 1073741824
+              MaxBandwidth: 512000000000
+              Timestamp: 1000000
+
+        PowerDomains:
+          - Properties:
+              OnSubdevice: false
+              SubdeviceId: 0
+              CanControl: false
+              ExtendedProperties:
+                Domain: 2  # ZES_POWER_DOMAIN_PACKAGE
+            EnergyCounter:
+              Energy: 55000000
+              Timestamp: 1000000

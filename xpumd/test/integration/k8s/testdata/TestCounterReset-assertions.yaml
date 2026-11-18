@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: MIT
+
+# Rates and ratios derived from counter diffs. Absent while the counters do not
+# advance or when they go backwards (reset).
+_templates:
+  derived_metrics: &derived_metrics
+    - name: hw_gpu_io_rate_bytes_per_second
+    - name: hw_gpu_bandwidth_utilization_ratio
+    - name: hw_gpu_utilization_ratio
+    - name: hw_memory_io_rate_bytes_per_second
+    - name: hw_memory_bandwidth_utilization_ratio
+    - name: hw_power_watts
+
+InitialState:
+  metrics_assertions:
+    - name: hw_gpu_io_bytes_total
+      value: 3000000
+      labels: {hw_name: gpu-1-pci, network_io_direction: receive}
+    - name: hw_memory_io_bytes_total
+      value: 2147483648
+      labels: {hw_name: mem-1, network_io_direction: receive}
+    - name: hw_energy_joules_total
+      value: 55
+      labels: {hw_name: power-1}
+  metrics_absent: *derived_metrics
+
+Reset:
+  metrics_assertions:
+    - name: hw_gpu_io_bytes_total
+      value: 1000000
+      labels: {hw_name: gpu-1-pci, network_io_direction: receive}
+    - name: hw_memory_io_bytes_total
+      value: 1073741824
+      labels: {hw_name: mem-1, network_io_direction: receive}
+    - name: hw_energy_joules_total
+      value: 5
+      labels: {hw_name: power-1}
+  metrics_absent: *derived_metrics
+
+AfterReset:
+  metrics_assertions:
+    # 6 MB of rx+tx over 1 s
+    - name: hw_gpu_io_rate_bytes_per_second
+      value: 6000000
+      labels: {hw_name: gpu-1-pci}
+    - name: hw_gpu_bandwidth_utilization_ratio
+      value: 0.0001875
+      labels: {hw_name: gpu-1-pci}
+    # 250 ms active over 1 s
+    - name: hw_gpu_utilization_ratio
+      value: 0.25
+      labels: {hw_name: engine-1-compute-all}
+    # 1.5 GiB of rd+wr over 1 s, limit 512 GB/s
+    - name: hw_memory_io_rate_bytes_per_second
+      value: 1610612736
+      labels: {hw_name: mem-1}
+    - name: hw_memory_bandwidth_utilization_ratio
+      value: 0.003145728
+      labels: {hw_name: mem-1}
+    # 50 J over 1 s
+    - name: hw_power_watts
+      value: 50
+      labels: {hw_name: power-1}
