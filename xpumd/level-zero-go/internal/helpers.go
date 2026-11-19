@@ -67,3 +67,8 @@ func DurationToMillisecondsUint64(d time.Duration) uint64 {
 	}
 	return uint64(d.Milliseconds())
 }
+
+// TrimToCount trims a slice to the given length.
+func TrimToCount[T any, N ~uint32 | ~uint64](s []T, n N) []T {
+	return s[:min(uint64(n), uint64(len(s)))]
+}

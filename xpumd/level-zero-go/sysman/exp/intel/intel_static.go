@@ -70,6 +70,7 @@ func (z *Driver) EnumInfoLogs() ([]*InfoLog, error) {
 	}
 	handles := make([]infoLogHandle, count)
 	ret := zesIntelDriverEnumInfoLogsExp(z.handle, &count, handles)
+	handles = internal.TrimToCount(handles, count)
 
 	infoLogs := make([]*InfoLog, len(handles))
 	for i, handle := range handles {

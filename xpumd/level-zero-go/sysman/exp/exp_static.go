@@ -9,6 +9,7 @@ package exp
 
 import (
 	"github.com/intel/level-zero-go/core"
+	"github.com/intel/level-zero-go/internal"
 )
 
 // GetStateExp wraps the (experimental) zesRasGetStateExp function:
@@ -22,7 +23,7 @@ func (z *Ras) GetStateExp() ([]RasStateExp, error) {
 		if ret = zesRasGetStateExp(z.handle, &count, nil); ret == core.RESULT_SUCCESS {
 			states := make([]RasStateExp, count)
 			if ret = zesRasGetStateExp(z.handle, &count, states); ret == core.RESULT_SUCCESS {
-				return states, ret.ToError()
+				return internal.TrimToCount(states, count), ret.ToError()
 			}
 		}
 	}
@@ -73,6 +74,7 @@ func (z *Device) EnumEnabledVFExp() ([]*VirtualFunction, error) {
 	}
 	handles := make([]vfHandle, count)
 	ret := zesDeviceEnumEnabledVFExp(z.handle, &count, handles)
+	handles = internal.TrimToCount(handles, count)
 	vfs := make([]*VirtualFunction, len(handles))
 	for i, h := range handles {
 		vfs[i] = &VirtualFunction{handle: h, device: z}
@@ -100,7 +102,7 @@ func (z *VirtualFunction) GetMemoryUtilizationExp() ([]VfUtilMemExp2, error) {
 		util[i].stype = _STRUCTURE_TYPE_VF_UTIL_MEM_EXP2
 	}
 	ret := zesVFManagementGetVFMemoryUtilizationExp2(z.handle, &count, util)
-	return util, ret.ToError()
+	return internal.TrimToCount(util, count), ret.ToError()
 }
 
 // GetEngineUtilizationExp wraps the (experimental) zesVFManagementGetVFEngineUtilizationExp2 function:
@@ -115,5 +117,5 @@ func (z *VirtualFunction) GetEngineUtilizationExp() ([]VfUtilEngineExp2, error) 
 		util[i].stype = _STRUCTURE_TYPE_VF_UTIL_ENGINE_EXP2
 	}
 	ret := zesVFManagementGetVFEngineUtilizationExp2(z.handle, &count, util)
-	return util, ret.ToError()
+	return internal.TrimToCount(util, count), ret.ToError()
 }

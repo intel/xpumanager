@@ -40,6 +40,7 @@ func DriverGet() ([]*Driver, error) {
 	}
 	handles := make([]driverHandle, count)
 	ret := zesDriverGet(&count, handles)
+	handles = internal.TrimToCount(handles, count)
 	if ret != core.RESULT_SUCCESS {
 		return nil, ret.ToError()
 	}
@@ -76,6 +77,7 @@ func (z *Driver) GetExtensionProperties() ([]DriverExtensionProperties, error) {
 	}
 	extensions := make([]DriverExtensionProperties, count)
 	ret := zesDriverGetExtensionProperties(z.handle, &count, extensions)
+	extensions = internal.TrimToCount(extensions, count)
 	return extensions, ret.ToError()
 }
 
@@ -88,6 +90,7 @@ func (z *Driver) DeviceGet() ([]*Device, error) {
 	}
 	handles := make([]deviceHandle, count)
 	ret := zesDeviceGet(z.handle, &count, handles)
+	handles = internal.TrimToCount(handles, count)
 	if ret != core.RESULT_SUCCESS {
 		return nil, ret.ToError()
 	}
@@ -277,6 +280,7 @@ func (z *Device) ProcessesGetState() ([]ProcessState, error) {
 	}
 	processes := make([]ProcessState, count)
 	ret := zesDeviceProcessesGetState(z.handle, &count, processes)
+	processes = internal.TrimToCount(processes, count)
 	return processes, ret.ToError()
 }
 
@@ -373,6 +377,7 @@ func (z *Device) PciGetBars() ([]PciBarProperties, error) {
 	}
 	bars := make([]PciBarProperties, count)
 	ret := zesDevicePciGetBars(z.handle, &count, bars)
+	bars = internal.TrimToCount(bars, count)
 	return bars, ret.ToError()
 }
 
@@ -497,6 +502,7 @@ func (z *Device) EnumOverclockDomains() ([]*Overclock, error) {
 	}
 	handles := make([]overclockHandle, count)
 	ret := zesDeviceEnumOverclockDomains(z.handle, &count, handles)
+	handles = internal.TrimToCount(handles, count)
 	return handlesToWrappers[Overclock](handles, z), ret.ToError()
 }
 
@@ -602,6 +608,7 @@ func (z *Device) EnumDiagnosticTestSuites() ([]*Diagnostics, error) {
 	}
 	handles := make([]diagHandle, count)
 	ret := zesDeviceEnumDiagnosticTestSuites(z.handle, &count, handles)
+	handles = internal.TrimToCount(handles, count)
 	return handlesToWrappers[Diagnostics](handles, z), ret.ToError()
 }
 
@@ -623,6 +630,7 @@ func (z *Diagnostics) GetTests() ([]DiagTest, error) {
 	}
 	tests := make([]DiagTest, count)
 	ret := zesDiagnosticsGetTests(z.handle, &count, tests)
+	tests = internal.TrimToCount(tests, count)
 	return tests, ret.ToError()
 }
 
@@ -643,6 +651,7 @@ func (z *Device) EnumEngineGroups() ([]*Engine, error) {
 	}
 	handles := make([]engineHandle, count)
 	ret := zesDeviceEnumEngineGroups(z.handle, &count, handles)
+	handles = internal.TrimToCount(handles, count)
 	engines := handlesToWrappers[Engine](handles, z)
 	return engines, ret.ToError()
 }
@@ -686,6 +695,7 @@ func (z *Engine) GetActivityExt() ([]EngineStats, error) {
 	}
 	stats := make([]EngineStats, count)
 	ret := zesEngineGetActivityExt(z.handle, &count, stats)
+	stats = internal.TrimToCount(stats, count)
 	return stats, ret.ToError()
 }
 
@@ -698,6 +708,7 @@ func (z *Device) EnumFabricPorts() ([]*FabricPort, error) {
 	}
 	handles := make([]fabricPortHandle, count)
 	ret := zesDeviceEnumFabricPorts(z.handle, &count, handles)
+	handles = internal.TrimToCount(handles, count)
 	return handlesToWrappers[FabricPort](handles, z), ret.ToError()
 }
 
@@ -765,6 +776,7 @@ func (z *Device) EnumFans() ([]*Fan, error) {
 	}
 	handles := make([]fanHandle, count)
 	ret := zesDeviceEnumFans(z.handle, &count, handles)
+	handles = internal.TrimToCount(handles, count)
 	return handlesToWrappers[Fan](handles, z), ret.ToError()
 }
 
@@ -822,6 +834,7 @@ func (z *Device) EnumFirmwares() ([]*Firmware, error) {
 	}
 	handles := make([]firmwareHandle, count)
 	ret := zesDeviceEnumFirmwares(z.handle, &count, handles)
+	handles = internal.TrimToCount(handles, count)
 	return handlesToWrappers[Firmware](handles, z), ret.ToError()
 }
 
@@ -870,7 +883,7 @@ func (z *Firmware) GetConsoleLogs() (string, error) {
 	if ret != core.RESULT_SUCCESS {
 		return "", ret.ToError()
 	}
-	logs = string(buf)
+	logs = string(internal.TrimToCount(buf, size))
 	return logs, nil
 }
 
@@ -883,6 +896,7 @@ func (z *Device) EnumFrequencyDomains() ([]*Frequency, error) {
 	}
 	handles := make([]freqHandle, count)
 	ret := zesDeviceEnumFrequencyDomains(z.handle, &count, handles)
+	handles = internal.TrimToCount(handles, count)
 	return handlesToWrappers[Frequency](handles, z), ret.ToError()
 }
 
@@ -903,6 +917,7 @@ func (z *Frequency) GetAvailableClocks() ([]float64, error) {
 	}
 	clocks := make([]float64, count)
 	ret := zesFrequencyGetAvailableClocks(z.handle, &count, clocks)
+	clocks = internal.TrimToCount(clocks, count)
 	return clocks, ret.ToError()
 }
 
@@ -946,6 +961,7 @@ func (z *Device) EnumLeds() ([]*Led, error) {
 	}
 	handles := make([]ledHandle, count)
 	ret := zesDeviceEnumLeds(z.handle, &count, handles)
+	handles = internal.TrimToCount(handles, count)
 	return handlesToWrappers[Led](handles, z), ret.ToError()
 }
 
@@ -988,6 +1004,7 @@ func (z *Device) EnumMemoryModules() ([]*Memory, error) {
 	}
 	handles := make([]memHandle, count)
 	ret := zesDeviceEnumMemoryModules(z.handle, &count, handles)
+	handles = internal.TrimToCount(handles, count)
 	return handlesToWrappers[Memory](handles, z), ret.ToError()
 }
 
@@ -1045,6 +1062,7 @@ func (z *Device) EnumPerformanceFactorDomains() ([]*Performance, error) {
 	}
 	handles := make([]perfHandle, count)
 	ret := zesDeviceEnumPerformanceFactorDomains(z.handle, &count, handles)
+	handles = internal.TrimToCount(handles, count)
 	return handlesToWrappers[Performance](handles, z), ret.ToError()
 }
 
@@ -1080,6 +1098,7 @@ func (z *Device) EnumPowerDomains() ([]*Power, error) {
 	}
 	handles := make([]pwrHandle, count)
 	ret := zesDeviceEnumPowerDomains(z.handle, &count, handles)
+	handles = internal.TrimToCount(handles, count)
 	powers := handlesToWrappers[Power](handles, z)
 	return powers, ret.ToError()
 }
@@ -1165,6 +1184,7 @@ func (z *Power) GetLimitsExt() ([]PowerLimitExtDesc, error) {
 	}
 	limits := make([]PowerLimitExtDesc, count)
 	ret := zesPowerGetLimitsExt(z.handle, &count, limits)
+	limits = internal.TrimToCount(limits, count)
 	return limits, ret.ToError()
 }
 
@@ -1202,6 +1222,7 @@ func (z *Device) EnumPsus() ([]*Psu, error) {
 	}
 	handles := make([]psuHandle, count)
 	ret := zesDeviceEnumPsus(z.handle, &count, handles)
+	handles = internal.TrimToCount(handles, count)
 	return handlesToWrappers[Psu](handles, z), ret.ToError()
 }
 
@@ -1230,6 +1251,7 @@ func (z *Device) EnumRasErrorSets() ([]*Ras, error) {
 	}
 	handles := make([]rasHandle, count)
 	ret := zesDeviceEnumRasErrorSets(z.handle, &count, handles)
+	handles = internal.TrimToCount(handles, count)
 	return handlesToWrappers[Ras](handles, z), ret.ToError()
 }
 
@@ -1273,6 +1295,7 @@ func (z *Device) EnumSchedulers() ([]*Scheduler, error) {
 	}
 	handles := make([]schedHandle, count)
 	ret := zesDeviceEnumSchedulers(z.handle, &count, handles)
+	handles = internal.TrimToCount(handles, count)
 	return handlesToWrappers[Scheduler](handles, z), ret.ToError()
 }
 
@@ -1341,6 +1364,7 @@ func (z *Device) EnumStandbyDomains() ([]*Standby, error) {
 	}
 	handles := make([]standbyHandle, count)
 	ret := zesDeviceEnumStandbyDomains(z.handle, &count, handles)
+	handles = internal.TrimToCount(handles, count)
 	return handlesToWrappers[Standby](handles, z), ret.ToError()
 }
 
@@ -1376,6 +1400,7 @@ func (z *Device) EnumTemperatureSensors() ([]*Temperature, error) {
 	}
 	handles := make([]tempHandle, count)
 	ret := zesDeviceEnumTemperatureSensors(z.handle, &count, handles)
+	handles = internal.TrimToCount(handles, count)
 	return handlesToWrappers[Temperature](handles, z), ret.ToError()
 }
 
@@ -1426,6 +1451,7 @@ func (z *Driver) EnumInfoLogs() ([]*InfoLog, error) {
 	}
 	handles := make([]infoLogHandle, count)
 	ret := zesDriverEnumInfoLogsExt(z.handle, &count, handles)
+	handles = internal.TrimToCount(handles, count)
 
 	infoLogs := make([]*InfoLog, len(handles))
 	for i, handle := range handles {
