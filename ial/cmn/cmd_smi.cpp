@@ -150,7 +150,6 @@ struct SmiDeviceSample
 {
 	SmiDeviceStats stats;
 	std::vector<psInfo> procs;
-	std::optional<uint64_t> selfMemKiB; ///< this process's own memory on the device, if listed
 };
 
 } // namespace
@@ -765,7 +764,7 @@ std::pair<ze_result_t, std::string> cmdSmi::collectAndRender(arg_struct *args)
 			collectTemperature(sample.stats, &di);
 			collectMemory(sample.stats, &di);
 			collectPowerTdp(sample.stats, &di);
-			if (cmdPs::getProcessList(&di, sample.procs, &sample.selfMemKiB) != ZE_RESULT_SUCCESS) {
+			if (cmdPs::getProcessList(&di, sample.procs) != ZE_RESULT_SUCCESS) {
 				sample.procs.clear();
 			}
 
@@ -789,7 +788,7 @@ std::pair<ze_result_t, std::string> cmdSmi::collectAndRender(arg_struct *args)
 	devStats.reserve(deviceList.size());
 	procsPerDevice.reserve(deviceList.size());
 	for (std::size_t i = 0; i < samples.size(); ++i) {
-		auto [stats, procs, selfMemKiB] = samples[i].get();
+		auto [stats, procs] = samples[i].get();
 		if (captureFdinfo) {
 			const std::string pci = devPciAddr(deviceList[i]);
 			const auto &before = fdinfo::snapshotsFor(fdBefore, pci);
@@ -798,7 +797,7 @@ std::pair<ze_result_t, std::string> cmdSmi::collectAndRender(arg_struct *args)
 				applyFdinfoUtil(stats, fdinfo::aggregateDeviceUtil(before, after));
 			}
 			if (!showAll) {
-				cmdPs::dropIdleRuntimeContexts(procs, 0, before, after, selfMemKiB, processFacts);
+				cmdPs::dropIdleRuntimeContexts(procs, 0, before, after, processFacts);
 			}
 		}
 		devStats.push_back(std::move(stats));

@@ -406,6 +406,17 @@ TEST_CASE("lifetimeBusyNs: unknown when the xe timestamp does not advance, or th
 	CHECK(busy.empty());
 }
 
+TEST_CASE("lifetimeBusyNs: unknown when neither snapshot provides an engine busy counter")
+{
+	fdinfo::ProcessSnapshot before;
+	before.pid = 1;
+	before.wallNs = 100;
+	fdinfo::ProcessSnapshot after = before;
+	after.wallNs = 200;
+	const auto busy = fdinfo::lifetimeBusyNs({before}, {after});
+	CHECK(busy.empty());
+}
+
 TEST_CASE("drmDeviceCount: counts distinct drm-pdev values, not fds")
 {
 	const TempDir proc;

@@ -67,22 +67,14 @@ public:
 	~cmdPs(){};
 	void help(HELP helpType = FULL_HELP);
 	int run(arg_struct *args);
-	static ze_result_t getProcessList(const devInfo *dev, std::vector<psInfo> &psInfoList,
-									  std::optional<uint64_t> *selfMemKiB = nullptr);
+	static ze_result_t getProcessList(const devInfo *dev, std::vector<psInfo> &psInfoList);
 	static void buildPsInfoList(std::vector<psInfo> &psInfoList, const std::vector<zes_process_state_t> &processList,
 								uint32_t devIndex, uint32_t selfPid);
 	static void dropIdleRuntimeContexts(std::vector<psInfo> &psInfoList, std::size_t first,
 										const std::vector<fdinfo::ProcessSnapshot> &before,
 										const std::vector<fdinfo::ProcessSnapshot> &after,
-										std::optional<uint64_t> runtimeContextKiB, const ProcessFacts &processFacts);
+										const ProcessFacts &processFacts);
 };
-
-/// Most device memory an idle runtime context holds on a GPU, as a multiple of what
-/// xpu-smi's own runtime context holds there.  The reference is measured per device on
-/// every run, so it follows new GPUs, drivers and runtimes.  The runtime reserves about
-/// 20 MiB on every GPU it initialises (measured on 0x674f); peers in a tensor-parallel
-/// job hold up to about twice that on each other's GPUs.
-inline constexpr uint64_t IDLE_CONTEXT_MAX_FACTOR = 3;
 
 /// Most an idle runtime context keeps a GPU's engines busy, as a share of time: during
 /// the sampling window, and over the process's life (busy time over its age).  Next to
@@ -90,6 +82,18 @@ inline constexpr uint64_t IDLE_CONTEXT_MAX_FACTOR = 3;
 /// beside vLLM), and setup leaves about 2 ms; a light workload that did not submit
 /// during the short window still shows its earlier work as a higher lifetime share.
 inline constexpr double IDLE_CONTEXT_MAX_BUSY_FRACTION = 0.01;
+
+/// Least lifetime busy time on a device for dropIdleRuntimeContexts() to keep a process
+/// there when every process on that device looks idle, so an idle model server stays
+/// listed.  Far above the ~2 ms of setup an idle runtime context does (measured on
+/// 0x674f), so a GPU holding only setup-only contexts still lists none of them.
+inline constexpr uint64_t FALLBACK_MIN_LIFETIME_BUSY_NS = 1'000'000'000;
+
+/// Least lifetime busy time on a device for that fallback, as a share of the process's age,
+/// when that is more than FALLBACK_MIN_LIFETIME_BUSY_NS.  Twice the ~0.05% xe charges an
+/// idle context next to a busy client, which grows with age: about 1.8 s an hour, so a
+/// long-lived idle context would otherwise pass the fixed minimum once the GPU's worker exits.
+inline constexpr double FALLBACK_MIN_LIFETIME_BUSY_FRACTION = 0.001;
 
 using psSubCmdFunc = ze_result_t (cmdPs::*)(devInfo *d, nlohmann::ordered_json *jsonObj);
 

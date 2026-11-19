@@ -276,8 +276,7 @@ psInfo row(uint32_t pid, uint32_t devId, uint64_t memKiB)
 	return psInfo{pid, "mem_bench_int", devId, ZES_ENGINE_TYPE_FLAG_COMPUTE, 0, memKiB, {}};
 }
 
-constexpr uint64_t IDLE_CTX_KIB = 20908;   // what mem_bench_int holds on each GPU it does not use
-constexpr uint64_t XPUSMI_CTX_KIB = 20480; // xpu-smi's own runtime context: the reference
+constexpr uint64_t IDLE_CTX_KIB = 20908; // what mem_bench_int holds on each GPU it does not use
 
 // The GPUs xpu-smi lists in these tests.
 const std::unordered_set<std::string> GPUS{"0000:41:00.0", "0000:1a:00.0", "0000:45:00.0", "0000:03:00.0",
@@ -297,13 +296,13 @@ TEST_SUITE("cmd_ps idle runtime contexts")
 		// Idle GPU: setup left the counter at 7859 and it does not move.
 		std::vector<psInfo> idleDev{row(1183, 1, IDLE_CTX_KIB)};
 		cmdPs::dropIdleRuntimeContexts(idleDev, 0, {ccsSnap(1183, 100, 7859)}, {ccsSnap(1183, 200, 7859)},
-									   XPUSMI_CTX_KIB, ProcessFacts{GPUS, proc.path.string()});
+									   ProcessFacts{GPUS, proc.path.string()});
 		CHECK(idleDev.empty());
 
 		// The GPU it works on: the counter rises during the window.
 		std::vector<psInfo> busyDev{row(1183, 0, 1632700)};
 		cmdPs::dropIdleRuntimeContexts(busyDev, 0, {ccsSnap(1183, 100, 646000000)}, {ccsSnap(1183, 200, 646314451)},
-									   XPUSMI_CTX_KIB, ProcessFacts{GPUS, proc.path.string()});
+									   ProcessFacts{GPUS, proc.path.string()});
 		CHECK(busyDev.size() == 1);
 	}
 
@@ -312,7 +311,7 @@ TEST_SUITE("cmd_ps idle runtime contexts")
 		const ProcRoot proc;
 		proc.addClient(500, 3, "0000:03:00.0");
 		std::vector<psInfo> procs{row(500, 0, IDLE_CTX_KIB)};
-		cmdPs::dropIdleRuntimeContexts(procs, 0, {ccsSnap(500, 100, 42)}, {ccsSnap(500, 200, 42)}, XPUSMI_CTX_KIB,
+		cmdPs::dropIdleRuntimeContexts(procs, 0, {ccsSnap(500, 100, 42)}, {ccsSnap(500, 200, 42)},
 									   ProcessFacts{GPUS, proc.path.string()});
 		CHECK(procs.size() == 1);
 	}
@@ -325,21 +324,23 @@ TEST_SUITE("cmd_ps idle runtime contexts")
 		proc.addClient(550, 4, "0000:00:02.0");
 		proc.addClient(550, 5, "0000:65:00.0");
 		std::vector<psInfo> procs{row(550, 0, IDLE_CTX_KIB)};
-		cmdPs::dropIdleRuntimeContexts(procs, 0, {ccsSnap(550, 100, 42)}, {ccsSnap(550, 200, 42)}, XPUSMI_CTX_KIB,
+		cmdPs::dropIdleRuntimeContexts(procs, 0, {ccsSnap(550, 100, 42)}, {ccsSnap(550, 200, 42)},
 									   ProcessFacts{GPUS, proc.path.string()});
 		CHECK(procs.size() == 1);
 	}
 
-	TEST_CASE("an idle multi-GPU process holding more than an idle context stays listed")
+	TEST_CASE("an idle multi-GPU context is hidden whatever device memory it holds")
 	{
-		// e.g. a loaded model between requests
+		// A worker holding 87 MiB on a GPU it barely uses: 185 ms of engine time over
+		// 5.5 minutes (0.056%) and no work during the window.
 		const ProcRoot proc;
-		proc.addClient(600, 3, "0000:03:00.0");
-		proc.addClient(600, 4, "0000:04:00.0");
-		std::vector<psInfo> procs{row(600, 0, IDLE_CONTEXT_MAX_FACTOR * XPUSMI_CTX_KIB + 1)};
-		cmdPs::dropIdleRuntimeContexts(procs, 0, {ccsSnap(600, 100, 42)}, {ccsSnap(600, 200, 42)}, XPUSMI_CTX_KIB,
-									   ProcessFacts{GPUS, proc.path.string()});
-		CHECK(procs.size() == 1);
+		proc.addClient(801755, 3, "0000:03:00.0");
+		proc.addClient(801755, 4, "0000:04:00.0");
+		proc.setAge(801755, 330);
+		std::vector<psInfo> procs{row(801755, 0, 87 * 1024)};
+		cmdPs::dropIdleRuntimeContexts(procs, 0, {ccsSnap(801755, 100, 185'000'000)},
+									   {ccsSnap(801755, 200, 185'000'000)}, ProcessFacts{GPUS, proc.path.string()});
+		CHECK(procs.empty());
 	}
 
 	TEST_CASE("a small multi-GPU process that did real work before the window stays listed")
@@ -352,7 +353,7 @@ TEST_SUITE("cmd_ps idle runtime contexts")
 		proc.setAge(750, 10); // 646 ms over 10 s: 6.5% of its life
 		std::vector<psInfo> procs{row(750, 0, IDLE_CTX_KIB)};
 		cmdPs::dropIdleRuntimeContexts(procs, 0, {ccsSnap(750, 100, 646000000)}, {ccsSnap(750, 200, 646000000)},
-									   XPUSMI_CTX_KIB, ProcessFacts{GPUS, proc.path.string()});
+									   ProcessFacts{GPUS, proc.path.string()});
 		CHECK(procs.size() == 1);
 	}
 
@@ -377,7 +378,7 @@ TEST_SUITE("cmd_ps idle runtime contexts")
 		proc.addClient(856158, 5, "0000:1a:00.0");
 		std::vector<psInfo> procs{row(856158, 1, IDLE_CTX_KIB)};
 		cmdPs::dropIdleRuntimeContexts(procs, 0, {xeSnap(0, 32429, 298, 437966541695)},
-									   {xeSnap(245'000'000, 34824, 339, 437971279008)}, XPUSMI_CTX_KIB,
+									   {xeSnap(245'000'000, 34824, 339, 437971279008)},
 									   ProcessFacts{GPUS, proc.path.string()});
 		CHECK(procs.empty());
 	}
@@ -390,7 +391,7 @@ TEST_SUITE("cmd_ps idle runtime contexts")
 		std::vector<psInfo> procs{row(700, 0, IDLE_CTX_KIB)};
 		// 50 ms of compute in a 200 ms window: 25%.
 		cmdPs::dropIdleRuntimeContexts(procs, 0, {ccsSnap(700, 0, 42)}, {ccsSnap(700, 200'000'000, 50'000'042)},
-									   XPUSMI_CTX_KIB, ProcessFacts{GPUS, proc.path.string()});
+									   ProcessFacts{GPUS, proc.path.string()});
 		CHECK(procs.size() == 1);
 	}
 
@@ -401,41 +402,15 @@ TEST_SUITE("cmd_ps idle runtime contexts")
 		proc.addClient(850, 3, "0000:03:00.0");
 		proc.addClient(850, 4, "0000:04:00.0");
 		std::vector<psInfo> procs{row(850, 0, IDLE_CTX_KIB)};
-		cmdPs::dropIdleRuntimeContexts(procs, 0, {}, {ccsSnap(850, 200, 7859)}, XPUSMI_CTX_KIB,
-									   ProcessFacts{GPUS, proc.path.string()});
+		cmdPs::dropIdleRuntimeContexts(procs, 0, {}, {ccsSnap(850, 200, 7859)}, ProcessFacts{GPUS, proc.path.string()});
 		CHECK(procs.size() == 1);
-	}
-
-	TEST_CASE("nothing is hidden without xpu-smi's own context as the reference")
-	{
-		const ProcRoot proc;
-		proc.addClient(1183, 3, "0000:41:00.0");
-		proc.addClient(1183, 4, "0000:1a:00.0");
-		for (const std::optional<uint64_t> ref : {std::optional<uint64_t>{}, std::optional<uint64_t>{0}}) {
-			std::vector<psInfo> procs{row(1183, 1, IDLE_CTX_KIB)};
-			cmdPs::dropIdleRuntimeContexts(procs, 0, {ccsSnap(1183, 100, 7859)}, {ccsSnap(1183, 200, 7859)}, ref,
-										   ProcessFacts{GPUS, proc.path.string()});
-			CHECK(procs.size() == 1);
-		}
-	}
-
-	TEST_CASE("the memory limit follows the reference, not a fixed size")
-	{
-		// A GPU whose runtime reserves 200 MiB: a 210 MiB idle context is still hidden.
-		const ProcRoot proc;
-		proc.addClient(1183, 3, "0000:41:00.0");
-		proc.addClient(1183, 4, "0000:1a:00.0");
-		std::vector<psInfo> procs{row(1183, 1, 210 * 1024)};
-		cmdPs::dropIdleRuntimeContexts(procs, 0, {ccsSnap(1183, 100, 7859)}, {ccsSnap(1183, 200, 7859)}, 200 * 1024,
-									   ProcessFacts{GPUS, proc.path.string()});
-		CHECK(procs.empty());
 	}
 
 	TEST_CASE("a process fdinfo cannot see stays listed")
 	{
 		const ProcRoot proc; // no /proc entry: hidepid, another user, another PID namespace
 		std::vector<psInfo> procs{row(800, 0, IDLE_CTX_KIB)};
-		cmdPs::dropIdleRuntimeContexts(procs, 0, {}, {}, XPUSMI_CTX_KIB, ProcessFacts{GPUS, proc.path.string()});
+		cmdPs::dropIdleRuntimeContexts(procs, 0, {}, {}, ProcessFacts{GPUS, proc.path.string()});
 		CHECK(procs.size() == 1);
 	}
 
@@ -446,15 +421,13 @@ TEST_SUITE("cmd_ps idle runtime contexts")
 		proc.addClient(1183, 4, "0000:1a:00.0");
 		const ProcessFacts counts{GPUS, proc.path.string()};
 		std::vector<psInfo> dev0{row(1183, 0, IDLE_CTX_KIB)};
-		cmdPs::dropIdleRuntimeContexts(dev0, 0, {ccsSnap(1183, 100, 7859)}, {ccsSnap(1183, 200, 7859)}, XPUSMI_CTX_KIB,
-									   counts);
+		cmdPs::dropIdleRuntimeContexts(dev0, 0, {ccsSnap(1183, 100, 7859)}, {ccsSnap(1183, 200, 7859)}, counts);
 		CHECK(dev0.empty());
 
 		// The second device's call must use the cached count, not walk /proc again.
 		fs::remove_all(proc.path / "1183");
 		std::vector<psInfo> dev1{row(1183, 1, IDLE_CTX_KIB)};
-		cmdPs::dropIdleRuntimeContexts(dev1, 0, {ccsSnap(1183, 100, 7859)}, {ccsSnap(1183, 200, 7859)}, XPUSMI_CTX_KIB,
-									   counts);
+		cmdPs::dropIdleRuntimeContexts(dev1, 0, {ccsSnap(1183, 100, 7859)}, {ccsSnap(1183, 200, 7859)}, counts);
 		CHECK(dev1.empty());
 	}
 
@@ -465,10 +438,74 @@ TEST_SUITE("cmd_ps idle runtime contexts")
 		proc.addClient(1183, 4, "0000:1a:00.0");
 		// Index 0 is another device's row for the same PID; only index 1 onward is this device.
 		std::vector<psInfo> procs{row(1183, 0, IDLE_CTX_KIB), row(1183, 1, IDLE_CTX_KIB)};
-		cmdPs::dropIdleRuntimeContexts(procs, 1, {ccsSnap(1183, 100, 7859)}, {ccsSnap(1183, 200, 7859)}, XPUSMI_CTX_KIB,
+		cmdPs::dropIdleRuntimeContexts(procs, 1, {ccsSnap(1183, 100, 7859)}, {ccsSnap(1183, 200, 7859)},
 									   ProcessFacts{GPUS, proc.path.string()});
 		REQUIRE(procs.size() == 1);
 		CHECK(procs[0].devId == 0);
+	}
+
+	TEST_CASE("when every process on a GPU looks idle, the largest that did work there stays listed")
+	{
+		// An idle model server: 51 s of work, idle for long enough to fall below 1% of its
+		// age, next to a peer's idle runtime context on the same GPU.
+		const ProcRoot proc;
+		proc.addClient(335589, 3, "0000:03:00.0");
+		proc.addClient(335589, 4, "0000:04:00.0");
+		proc.addClient(335587, 5, "0000:03:00.0");
+		proc.addClient(335587, 6, "0000:04:00.0");
+		proc.setAge(335589, 10'000);
+		std::vector<psInfo> procs{row(335589, 1, 68721664), row(335587, 1, 40960)};
+		cmdPs::dropIdleRuntimeContexts(procs, 0, {ccsSnap(335589, 100, 51'362'902'274), ccsSnap(335587, 100, 7859)},
+									   {ccsSnap(335589, 200, 51'362'902'274), ccsSnap(335587, 200, 7859)},
+									   ProcessFacts{GPUS, proc.path.string()});
+		REQUIRE(procs.size() == 1);
+		CHECK(procs[0].processId == 335589);
+	}
+
+	TEST_CASE("a GPU holding only setup-only contexts lists none of them")
+	{
+		// GPUs 0-3 of a TP=4 job on GPUs 4-7: every process only set them up.
+		const ProcRoot proc;
+		proc.addClient(816755, 3, "0000:03:00.0");
+		proc.addClient(816755, 4, "0000:04:00.0");
+		proc.addClient(817487, 5, "0000:03:00.0");
+		proc.addClient(817487, 6, "0000:04:00.0");
+		std::vector<psInfo> procs{row(816755, 0, 20480), row(817487, 0, 20480)};
+		cmdPs::dropIdleRuntimeContexts(procs, 0, {ccsSnap(816755, 100, 7859), ccsSnap(817487, 100, 2'000'000)},
+									   {ccsSnap(816755, 200, 7859), ccsSnap(817487, 200, 2'000'000)},
+									   ProcessFacts{GPUS, proc.path.string()});
+		CHECK(procs.empty());
+	}
+
+	TEST_CASE("background busy time a long-lived idle context gathers does not restore it")
+	{
+		// A peer context next to the GPU's worker for 2 h at xe's ~0.05% background charge
+		// gathers 3.6 s, past the fixed 1 s minimum; then the worker exits.
+		const ProcRoot proc;
+		proc.addClient(335589, 3, "0000:03:00.0");
+		proc.addClient(335589, 4, "0000:04:00.0");
+		proc.setAge(335589, 7200);
+		std::vector<psInfo> procs{row(335589, 0, 88064)};
+		cmdPs::dropIdleRuntimeContexts(procs, 0, {ccsSnap(335589, 100, 3'600'000'000)},
+									   {ccsSnap(335589, 200, 3'600'000'000)}, ProcessFacts{GPUS, proc.path.string()});
+		CHECK(procs.empty());
+	}
+
+	TEST_CASE("the fallback does not apply while another process on the GPU is listed")
+	{
+		// The ticket's layout: the 86 MiB peer context stays hidden next to the GPU's own worker.
+		const ProcRoot proc;
+		proc.addClient(335587, 3, "0000:03:00.0");
+		proc.addClient(335587, 4, "0000:04:00.0");
+		proc.addClient(335589, 5, "0000:03:00.0");
+		proc.addClient(335589, 6, "0000:04:00.0");
+		std::vector<psInfo> procs{row(335587, 0, 68779008), row(335589, 0, 88064)};
+		cmdPs::dropIdleRuntimeContexts(
+			procs, 0, {ccsSnap(335587, 0, 1'000'000), ccsSnap(335589, 0, 185'000'000)},
+			{ccsSnap(335587, 200'000'000, 101'000'000), ccsSnap(335589, 200'000'000, 185'000'000)},
+			ProcessFacts{GPUS, proc.path.string()});
+		REQUIRE(procs.size() == 1);
+		CHECK(procs[0].processId == 335587);
 	}
 }
 

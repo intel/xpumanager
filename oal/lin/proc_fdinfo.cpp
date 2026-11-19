@@ -504,10 +504,12 @@ std::unordered_map<uint32_t, uint64_t> lifetimeBusyNs(const std::vector<ProcessS
 
 		double busyNs = 0.0;
 		bool known = true;
+		bool haveBusyCounter = false;
 		for (const auto &[eng, acnt] : snap.engines) {
 			if (!acnt.hasBusy) {
 				continue;
 			}
+			haveBusyCounter = true;
 			if (acnt.totalCycles == 0) {
 				busyNs += static_cast<double>(acnt.cycles); // i915: already ns
 				continue;
@@ -521,7 +523,7 @@ std::unordered_map<uint32_t, uint64_t> lifetimeBusyNs(const std::vector<ProcessS
 			const auto dTotal = static_cast<double>(acnt.totalCycles - bit2->second.totalCycles);
 			busyNs += static_cast<double>(acnt.cycles) * wallDelta / dTotal;
 		}
-		if (known) {
+		if (known && haveBusyCounter) {
 			result[snap.pid] = static_cast<uint64_t>(busyNs);
 		}
 	}

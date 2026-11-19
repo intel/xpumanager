@@ -15,7 +15,9 @@
 #include <metric.h>
 #include <algorithm>
 #include <chrono>
+#include <functional>
 #include <future>
+#include <iterator>
 #include <numeric>
 #include <optional>
 #include <span>
@@ -300,7 +302,9 @@ std::optional<uint64_t> ProcessFacts::ageNs(uint32_t pid) const
  * reserves about 20 MiB there and submits a few small jobs.  Those jobs leave the
  * fdinfo busy counters non-zero for good, so the "never ran work here" filter in
  * applyFdinfoCorrections() keeps the process listed on every GPU.  An entry is
- * dropped only when all of these hold:
+ * dropped only when all of these hold, whatever device memory it holds there:
+ * setup can allocate well beyond 20 MiB, so memory does not tell an idle context
+ * from a working one:
  *  - fdinfo saw the process on this device both before and after the window and
  *    no engine was busy for more than IDLE_CONTEXT_MAX_BUSY_FRACTION of it.  A
  *    share rather than any rise, because next to another busy client xe charges
@@ -309,10 +313,6 @@ std::optional<uint64_t> ProcessFacts::ageNs(uint32_t pid) const
  *    IDLE_CONTEXT_MAX_BUSY_FRACTION of its age: no activity over a short window
  *    does not by itself mean a workload is idle, and a share rather than a fixed
  *    amount, because that background charge grows with the process's age;
- *  - it holds no more than IDLE_CONTEXT_MAX_FACTOR times @p runtimeContextKiB of
- *    device memory here: xpu-smi's own runtime context on this device is the
- *    reference, so the limit follows the GPU, driver and runtime instead of being
- *    fixed.  Without a reference nothing is hidden;
  *  - it holds DRM clients on at least two of the GPUs @p processFacts counts.
  * The last condition keeps idle clients of a single-GPU system listed, which
  * process::getState() deliberately does.  Clients on devices xpu-smi does not
@@ -325,32 +325,29 @@ std::optional<uint64_t> ProcessFacts::ageNs(uint32_t pid) const
  * the window and cannot be told from work; it has not started its real work on
  * any GPU yet either, so filtering it would hide it everywhere.
  *
+ * When every entry of the device would be dropped, the one holding the most device
+ * memory among those that did work here is kept: a model server that has gone idle
+ * for long enough falls below the lifetime share on its own GPU too, along with the
+ * idle contexts its peers hold there.  Work here means FALLBACK_MIN_LIFETIME_BUSY_NS,
+ * or FALLBACK_MIN_LIFETIME_BUSY_FRACTION of the process's age when that is more, so
+ * the background charge a long-lived idle context gathers does not count.  A GPU that
+ * only holds setup-only or long-idle contexts still shows none of them.
+ *
  * @param[in,out] psInfoList  Entries from index @p first onward all belong to one device.
  * @param[in]     first       Index of that device's first entry.
  * @param[in]     before      fdinfo snapshot of the device at the start of the window.
  * @param[in]     after       fdinfo snapshot of the device at its end.
- * @param[in]     runtimeContextKiB  xpu-smi's own device memory on this device, from
- *                                   getProcessList(); nullopt or 0 when not reported.
  * @param[in]     processFacts  GPUs each process holds, out of every GPU xpu-smi lists, and
  *                              its age; shared by all devices' calls so /proc is read once
  *                              per PID.
  */
 void cmdPs::dropIdleRuntimeContexts(std::vector<psInfo> &psInfoList, std::size_t first,
 									const std::vector<fdinfo::ProcessSnapshot> &before,
-									const std::vector<fdinfo::ProcessSnapshot> &after,
-									std::optional<uint64_t> runtimeContextKiB, const ProcessFacts &processFacts)
+									const std::vector<fdinfo::ProcessSnapshot> &after, const ProcessFacts &processFacts)
 {
-	if (runtimeContextKiB.value_or(0) == 0) {
-		DBG("  - idle runtime contexts kept: no reference size for this device\n");
-		return;
-	}
-	const uint64_t maxKiB = IDLE_CONTEXT_MAX_FACTOR * *runtimeContextKiB;
 	const auto ranWork = fdinfo::ranWorkBetween(before, after, IDLE_CONTEXT_MAX_BUSY_FRACTION);
 	const auto busyNs = fdinfo::lifetimeBusyNs(before, after);
 	const auto idleContext = [&](const psInfo &p) {
-		if (p.memSize > maxKiB) {
-			return false; // holds more than an idle context: not worth logging
-		}
 		const auto it = ranWork.find(p.processId);
 		if (it == ranWork.end() || it->second) {
 			DBG("  - PID {} kept on device {}: {}\n", p.processId, p.devId,
@@ -373,9 +370,43 @@ void cmdPs::dropIdleRuntimeContexts(std::vector<psInfo> &psInfoList, std::size_t
 		DBG("  - PID {} hidden on device {}: idle runtime context ({} KiB)\n", p.processId, p.devId, p.memSize);
 		return true;
 	};
-	psInfoList.erase(
-		std::remove_if(psInfoList.begin() + static_cast<std::ptrdiff_t>(first), psInfoList.end(), idleContext),
-		psInfoList.end());
+	if (first >= psInfoList.size()) {
+		return;
+	}
+	const auto begin = psInfoList.begin() + static_cast<std::ptrdiff_t>(first);
+	std::vector<bool> drop;
+	drop.reserve(psInfoList.size() - first);
+	std::transform(begin, psInfoList.end(), std::back_inserter(drop), idleContext);
+	if (std::ranges::all_of(drop, std::identity{})) {
+		// Every process here looks idle: keep the largest one that did real work here.
+		const psInfo *largest = nullptr;
+		for (auto it = begin; it != psInfoList.end(); ++it) {
+			const auto bit = busyNs.find(it->processId);
+			const double minBusyNs = std::max(static_cast<double>(FALLBACK_MIN_LIFETIME_BUSY_NS),
+											  FALLBACK_MIN_LIFETIME_BUSY_FRACTION *
+												  static_cast<double>(processFacts.ageNs(it->processId).value_or(0)));
+			if (bit != busyNs.end() && static_cast<double>(bit->second) >= minBusyNs &&
+				(largest == nullptr || it->memSize > largest->memSize)) {
+				largest = &*it;
+			}
+		}
+		if (largest != nullptr) {
+			DBG("  - PID {} kept on device {}: every process here looks idle, keeping the largest that did work "
+				"here ({} KiB)\n",
+				largest->processId, largest->devId, largest->memSize);
+			drop[static_cast<std::size_t>(largest - &*begin)] = false;
+		}
+	}
+	std::size_t kept = first;
+	for (std::size_t i = first; i < psInfoList.size(); ++i) {
+		if (!drop[i - first]) {
+			if (kept != i) {
+				psInfoList[kept] = std::move(psInfoList[i]);
+			}
+			++kept;
+		}
+	}
+	psInfoList.erase(psInfoList.begin() + static_cast<std::ptrdiff_t>(kept), psInfoList.end());
 }
 
 /**
@@ -383,15 +414,9 @@ void cmdPs::dropIdleRuntimeContexts(std::vector<psInfo> &psInfoList, std::size_t
  *
  * @param dev       Device to query.
  * @param psInfoList Destination list; entries are appended.
- * @param selfMemKiB If non-null, receives xpu-smi's own VRAM on this device in KiB, read
- *                   from /proc/self/fdinfo: the size of its own runtime context, which
- *                   dropIdleRuntimeContexts() uses as its reference.  Not taken from the
- *                   process list, which drops xpu-smi as a process that ran no work
- *                   here.  Left untouched when fdinfo shows no VRAM (iGPU, Windows).
  * @return ZE_RESULT_SUCCESS if process information was retrieved successfully.
  */
-ze_result_t cmdPs::getProcessList(const devInfo *dev, std::vector<psInfo> &psInfoList,
-								  std::optional<uint64_t> *selfMemKiB)
+ze_result_t cmdPs::getProcessList(const devInfo *dev, std::vector<psInfo> &psInfoList)
 {
 	TRACING();
 	ze_result_t result = ZE_RESULT_SUCCESS;
@@ -404,13 +429,6 @@ ze_result_t cmdPs::getProcessList(const devInfo *dev, std::vector<psInfo> &psInf
 	}
 	result = ps->getState(dev->zesDeviceHdl, &processList);
 	buildPsInfoList(psInfoList, processList, dev->index, getCurrentProcessId());
-	if (selfMemKiB != nullptr) {
-		const auto self = vramFromFdinfo(getCurrentProcessId(), deviceNodesForBdf(devPciAddr(*dev)));
-		DBG("  - xpu-smi's own runtime context on device {}: {} KiB\n", dev->index, self.localBytes / 1024);
-		if (self.localBytes > 0) {
-			*selfMemKiB = self.localBytes / 1024;
-		}
-	}
 	return result;
 }
 
@@ -648,8 +666,7 @@ int cmdPs::run(arg_struct *args)
 			const auto &dev = deviceList[i];
 
 			const std::size_t startIdx = psInfoList.size();
-			std::optional<uint64_t> selfMemKiB;
-			const auto devResult = getProcessList(&dev, psInfoList, &selfMemKiB);
+			const auto devResult = getProcessList(&dev, psInfoList);
 			if (isFatalPsError(devResult) && firstError == ZE_RESULT_SUCCESS) {
 				firstError = devResult;
 			}
@@ -658,7 +675,7 @@ int cmdPs::run(arg_struct *args)
 			const auto &fdBeforeDev = fdinfo::snapshotsFor(fdBefore, pci);
 			const auto &fdAfter = fdinfo::snapshotsFor(fdAfterAll, pci);
 			if (!psCmds[psCmdType::PS_ALL].enabled) {
-				dropIdleRuntimeContexts(psInfoList, startIdx, fdBeforeDev, fdAfter, selfMemKiB, processFacts);
+				dropIdleRuntimeContexts(psInfoList, startIdx, fdBeforeDev, fdAfter, processFacts);
 			}
 			const std::size_t count = psInfoList.size() - startIdx;
 			auto utilMap = fdinfo::delta(fdBeforeDev, fdAfter);
