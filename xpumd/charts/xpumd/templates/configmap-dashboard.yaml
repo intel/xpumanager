@@ -4190,7 +4190,7 @@ data:
           {
             "kind": "QueryVariable",
             "spec": {
-              "allValue": ".*",
+              "allValue": "",
               "allowCustomValue": true,
               "current": {
                 "text": [
