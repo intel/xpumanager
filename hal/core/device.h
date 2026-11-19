@@ -27,6 +27,7 @@
 #include "standby.h"
 #include "temperature.h"
 #include "vf.h"
+#include "cpu_visible_memory.h"
 #include "offline_page.h"
 #include "powerexp.h"
 #include "device_health_ext.h"
@@ -109,6 +110,7 @@ private:
 	vf vfInstance;
 	metric metricInstance;
 	pageOffline pageOfflineInstance;
+	cpuVisibleMemory cpuVisibleMemoryInstance;
 	powerExp powerExpInstance;
 
 public:
@@ -187,6 +189,7 @@ public:
 	temperature *getTemperature() { return &temperatureInstance; }
 	vf *getVF() { return &vfInstance; }
 	pageOffline *getPageOffline() { return &pageOfflineInstance; }
+	cpuVisibleMemory *getCpuVisibleMemory() { return &cpuVisibleMemoryInstance; }
 	powerExp *getPowerExp() { return &powerExpInstance; }
 
 	void getBDF(bdfID &bdf) const;

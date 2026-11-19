@@ -1151,6 +1151,13 @@ ze_result_t device::smDevInit(zes_driver_handle_t zesDri, zes_device_handle_t ze
 		ERR("Failed to initialize page offline module with sysman device context.\n");
 	}
 
+	// The CPU visible (BAR1) memory checks for its extension on the first read. Its use is reported
+	// only by the Xe kernel driver on Linux; elsewhere the extension leaves it 0.
+	const bool cpuVisibleUsageReported = GETBOUNDPCIDRIVERNAME(pciInstance.getBDFStr()) == "xe";
+	if (cpuVisibleMemoryInstance.init(zesDriver, zesDevice, cpuVisibleUsageReported) != ZE_RESULT_SUCCESS) {
+		DBG("Failed to initialize CPU visible memory module with sysman device context.\n");
+	}
+
 	// Initialize Power experimental instance and check if it's supported
 	if (powerExpInstance.init(zesDriver, zesDevice) != ZE_RESULT_SUCCESS) {
 		ERR("Failed to initialize Power experimental instance.\n");

@@ -43,6 +43,7 @@ if extensions_enabled
   hal_core_sources += hal_core_extension_sources
   extensions_inc_dirs = [hal_core_extension_inc]
 else
+  hal_core_sources += files('cpu_visible_memory.cpp')
   hal_core_sources += files('offline_page.cpp')
   hal_core_sources += files('powerexp.cpp')
 endif
@@ -172,6 +173,22 @@ if get_option('with_tests')
   )
   test('memory_tests', memory_test)
   message('Memory unit tests enabled')
+
+  # The extensions build of the CPU visible (BAR1) memory. Defines the Level Zero entry points it
+  # calls itself, so it runs without a GPU.
+  if extensions_enabled
+    cpu_visible_memory_test = executable(
+      'cpu_visible_memory_test',
+      files('test/cpu_visible_memory_test.cpp'),
+      include_directories: [global_inc, hal_core_inc, oal_inc_dirs] + extensions_inc_dirs,
+      link_with: libxpum_static,
+      dependencies: [doctest_dep, levelzero_dep, igsc_dep, nlohmann_json_dep],
+      link_args: is_linux ? ['-pie'] : [],
+      build_by_default: true,
+      install: false,
+    )
+    test('cpu_visible_memory_tests', cpu_visible_memory_test)
+  endif
 
   enginegroup_test = executable(
     'enginegroup_test',

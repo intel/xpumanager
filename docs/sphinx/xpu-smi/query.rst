@@ -765,7 +765,34 @@ Memory and compute
        Unit: MiB
 
        Source: ``pci.bar.memory.size``
-     - Size of the device's largest memory BAR, the window through which the host reaches its local memory. Nothing reports how much of it is in use.
+     - Size of the device's largest memory BAR, the window through which the host reaches its local memory.
+   * - BAR Memory > CPU Visible
+
+       ``bar_memory.cpu_visible``
+     - Section: ``PCI``
+
+       Unit: MiB
+
+       Source: ``pci.bar.memory.cpu_visible``
+     - CPU visible (BAR1) size of the device local memory: the part the host can reach through the BAR, summed over the device's local memory modules. It is at most the device memory, so on a full BAR system, where the BAR is larger than the device memory, it is smaller than ``Total``. ``Used`` and ``Free`` add up to it. Read through the same extension as ``Used``, with the same requirements. Printed where the driver supplies it; ``--verbose`` prints ``Not Supported`` where it does not.
+   * - BAR Memory > Used
+
+       ``bar_memory.used``
+     - Section: ``PCI``
+
+       Unit: MiB
+
+       Source: ``pci.bar.memory.used``
+     - Device local memory in use through the CPU visible (BAR1) window, summed over the device's local memory modules. Read through the experimental Level Zero sysman extension ``ZES_intel_experimental_memory_cpu_visible_state``, so it needs an extensions build and a runtime that advertises it. Printed where the driver supplies it; ``--verbose`` prints ``Not Supported`` where it does not. The runtime reports it only for devices on the Xe kernel driver.
+   * - BAR Memory > Free
+
+       ``bar_memory.free``
+     - Section: ``PCI``
+
+       Unit: MiB
+
+       Source: ``pci.bar.memory.free``
+     - Free CPU visible (BAR1) memory: ``CPU Visible`` minus ``Used``. Printed where the driver supplies it; ``--verbose`` prints ``Not Supported`` where it does not.
    * - BAR Memory > Resizable BAR
 
        ``bar_memory.resizable_bar``

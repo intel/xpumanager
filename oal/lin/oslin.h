@@ -87,6 +87,8 @@ typedef wchar_t TCHAR;
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
 #define GETKERNELDRIVERVERSION(bdf) getKernelDriverVersion(bdf)
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
+#define GETBOUNDPCIDRIVERNAME(bdf) getBoundPciDriverName(bdf)
+// NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
 #define GETPCISLOTLABEL(bdf, permissionDenied) getPciSlotLabel(bdf, permissionDenied)
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
 #define FINDRESOURCEFILE(relativePath) findResourceFile(relativePath)

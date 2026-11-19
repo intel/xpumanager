@@ -498,6 +498,15 @@ Multi-char combos expand character-by-character (e.g. ``pu`` = POWER + TEMPERATU
    * - ``pci.bar.memory.size``
      - MiB
      - Size of the device's largest memory BAR, the window through which the host reaches its local memory
+   * - ``pci.bar.memory.cpu_visible``
+     - MiB
+     - CPU visible (BAR1) size of device local memory, at most the device memory; needs an extensions build and a runtime with the experimental CPU visible memory extension
+   * - ``pci.bar.memory.used``
+     - MiB
+     - Device local memory in use through the CPU visible (BAR1) window; needs an extensions build and a runtime with the experimental CPU visible memory extension
+   * - ``pci.bar.memory.free``
+     - MiB
+     - ``pci.bar.memory.cpu_visible`` minus ``pci.bar.memory.used``; same requirements
    * - ``pci.bar.resizable``
      - —
      - Resizable BAR on that BAR: ``Enabled`` or ``Disabled``; reading it needs ``CAP_SYS_ADMIN``
