@@ -979,17 +979,20 @@ ze_result_t driver::findOneToken(std::string_view token, std::vector<devInfo> *d
  * Accepts a single token or a comma-separated list, e.g. @c "0,1" or @c "0000:03:00.0,1".
  * Each token is resolved via @c findOneToken independently, results are deduplicated by
  * device index while preserving order. Unrecognised tokens emit an error and are skipped;
- * the call succeeds as long as at least one token matched. A single unrecognised token
- * (no comma) returns @c ZE_RESULT_ERROR_INVALID_ARGUMENT. If @p bdf is nullptr or empty,
- * all devices are added.
+ * the call succeeds as long as at least one token matched, unless @c FIND_DEVICE_ALL_TOKENS
+ * is set, in which case any unrecognised token fails the call and nothing is appended. A
+ * single unrecognised token (no comma) returns @c ZE_RESULT_ERROR_INVALID_ARGUMENT. If
+ * @p bdf is nullptr or empty, all devices are added.
  *
  * @param[in]  bdf     Device specifier: nullptr/empty = all, numeric index, BDF address,
  *                     or comma-separated combination of the above.
  * @param[out] devList Vector to append matching devices to.
+ * @param[in]  flags   @c findDeviceFlags values combined with |.
  * @return @c ZE_RESULT_SUCCESS if at least one token matched (or input was empty).
- *         @c ZE_RESULT_ERROR_INVALID_ARGUMENT if a single token did not match any device.
+ *         @c ZE_RESULT_ERROR_INVALID_ARGUMENT if a single token did not match any device, or
+ *         any token did not with @c FIND_DEVICE_ALL_TOKENS.
  */
-ze_result_t driver::findDevice(const char *bdf, std::vector<devInfo> *devList)
+ze_result_t driver::findDevice(const char *bdf, std::vector<devInfo> *devList, uint32_t flags)
 {
 	const std::string_view bdfView{bdf != nullptr ? bdf : ""};
 
@@ -998,13 +1001,20 @@ ze_result_t driver::findDevice(const char *bdf, std::vector<devInfo> *devList)
 	}
 
 	const auto sizeBefore = devList->size();
+	bool allMatched = true;
 	for (const auto token : bdfView | std::views::split(',')) {
 		const std::string_view sv{token.begin(), token.end()};
 		if (sv.empty()) {
 			continue;
 		}
 		// Errors (device not found) are already logged by findOneToken; skip and continue.
-		findOneToken(sv, devList);
+		if (findOneToken(sv, devList) != ZE_RESULT_SUCCESS) {
+			allMatched = false;
+		}
+	}
+	if (!allMatched && (flags & FIND_DEVICE_ALL_TOKENS) != 0) {
+		devList->resize(sizeBefore);
+		return ZE_RESULT_ERROR_INVALID_ARGUMENT;
 	}
 	xpum::detail::deduplicateByIndex(*devList);
 	if (devList->size() == sizeBefore) {

@@ -203,6 +203,39 @@ static ze_result_t validateFirmwareImageFile(const std::string &filePath)
 }
 
 /**
+ * @brief Picks one device per AMC card from the selected devices
+ *
+ * One AMC can serve several GPUs, so an update driven once per attached GPU would flash the same
+ * card repeatedly. The first selected GPU of each card stands for it; GPUs without an AMC are left out.
+ *
+ * @param deviceList The selected devices
+ * @return std::vector<devInfo *> One device per AMC card, in selection order
+ */
+std::vector<devInfo *> cmdUpdateFW::oneDevicePerAmc(std::vector<devInfo> &deviceList)
+{
+	std::vector<devInfo *> amcDevices;
+
+	for (auto &device : deviceList) {
+		int amcIndex = device.dev->getAmcIndex();
+		if (amcIndex == -1) {
+			continue;
+		}
+		bool alreadyQueued = false;
+		for (const auto *queued : amcDevices) {
+			if (queued->dev->getAmcIndex() == amcIndex) {
+				alreadyQueued = true;
+				break;
+			}
+		}
+		if (!alreadyQueued) {
+			amcDevices.push_back(&device);
+		}
+	}
+
+	return amcDevices;
+}
+
+/**
  * @brief Adds help commands to the provided help list.
  *
  * @param helpList A pointer to a list of help commands.
@@ -328,10 +361,32 @@ int cmdUpdateFW::run(arg_struct *args)
 		return result;
 	}
 
-	result = args->sm.findDevice(fwInfo.deviceId.c_str(), &deviceList);
+	// Every listed device must exist, so a mistyped ID never leaves a partial update reported as a success.
+	result = args->sm.findDevice(fwInfo.deviceId.c_str(), &deviceList, FIND_DEVICE_ALL_TOKENS);
 	if (result != ZE_RESULT_SUCCESS) {
 		ERR("Error: Device handle not found for device ID '{}'.\n", fwInfo.deviceId.c_str());
 		return result;
+	}
+	if (deviceList.empty()) {
+		ERR("Error: No devices found to update.\n");
+		return ZE_RESULT_ERROR_DEVICE_LOST;
+	}
+
+	const bool isAmc = STRCASECMP(fwInfo.firmwareType.c_str(), "amc") == 0;
+
+	// Devices flashed by the per-device pass. An AMC serves every GPU on its card, so an AMC update runs once
+	// per card rather than once per attached GPU.
+	std::vector<devInfo *> targets;
+	if (isAmc) {
+		targets = oneDevicePerAmc(deviceList);
+		if (targets.empty()) {
+			ERR("Error: None of the selected devices has an AMC card.\n");
+			return ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
+		}
+	} else {
+		for (auto &device : deviceList) {
+			targets.push_back(&device);
+		}
 	}
 
 	// Acquire each device's firmware update lock (cross-process) only once the request
@@ -364,14 +419,9 @@ int cmdUpdateFW::run(arg_struct *args)
 	// Count the total number of threads as this will come in handy later, and lay out the result of every
 	// update before any worker starts, so the vector is never resized while the workers write to it.
 	const std::string passName = isComposite ? "GPU components" : fwInfo.firmwareType;
-	std::vector<devInfo *> workerDevices;
-	for (auto &device : deviceList) {
-		if ((STRCASECMP(fwInfo.firmwareType.c_str(), "amc") == 0 && device.dev->hasAmc()) ||
-			STRCASECMP(fwInfo.firmwareType.c_str(), "amc") != 0) {
-			totalThreads++;
-			workerDevices.push_back(&device);
-			results.push_back({device.index, device.dev->getPCI()->getBDFStr(), passName.c_str(), false});
-		}
+	for (devInfo *target : targets) {
+		totalThreads++;
+		results.push_back({target->index, target->dev->getPCI()->getBDFStr(), passName.c_str(), false});
 	}
 
 	// Killing a flash mid-write can leave the card unusable, and a flash can legitimately take
@@ -385,9 +435,9 @@ int cmdUpdateFW::run(arg_struct *args)
 	// Parallelize per-device firmware updates
 	workers.reserve(totalThreads);
 
-	for (size_t w = 0; w < workerDevices.size(); w++) {
+	for (size_t w = 0; w < targets.size(); w++) {
 		deviceUpdateResult *outcome = &results[w];
-		workers.emplace_back([&, fwInfo, totalThreads, devPtr = workerDevices[w], outcome]() {
+		workers.emplace_back([&, fwInfo, totalThreads, devPtr = targets[w], outcome]() {
 			// Make a thread‑local copy of firmwareInfo to avoid data races
 			firmwareInfo localInfo = fwInfo;
 			localInfo.dev = devPtr->dev;
@@ -429,24 +479,7 @@ int cmdUpdateFW::run(arg_struct *args)
 	// image alone, which is not flashed through the AMC, so that pass is skipped entirely.
 	size_t amcLines = 0;
 	if (isComposite && !fwInfo.fdoOnly) {
-		std::vector<devInfo *> amcDevices;
-
-		for (auto &device : deviceList) {
-			int amcIndex = device.dev->getAmcIndex();
-			if (amcIndex == -1) {
-				continue;
-			}
-			bool alreadyQueued = false;
-			for (const auto *queued : amcDevices) {
-				if (queued->dev->getAmcIndex() == amcIndex) {
-					alreadyQueued = true;
-					break;
-				}
-			}
-			if (!alreadyQueued) {
-				amcDevices.push_back(&device);
-			}
-		}
+		std::vector<devInfo *> amcDevices = oneDevicePerAmc(deviceList);
 
 		amcLines = amcDevices.size();
 		progressBegin(static_cast<int>(amcLines));

@@ -38,6 +38,14 @@ struct LoaderComponent
 	std::string specVersion; ///< Level Zero API level the component implements, "major.minor".
 };
 
+// What driver::findDevice() matches and how strictly, combined with |.
+enum findDeviceFlags : uint32_t
+{
+	FIND_DEVICE_DEFAULT = 0,
+	// Fail when any token of a comma-separated list matches no device, instead of skipping it.
+	FIND_DEVICE_ALL_TOKENS = 1u << 1,
+};
+
 struct devGroup
 {
 	uint32_t totalDevicesCount;
@@ -102,7 +110,7 @@ public:
 	ze_result_t getExtensionProperties(ze_driver_handle_t drvr);
 	[[nodiscard]] std::optional<std::string> getLoaderVersion();
 	[[nodiscard]] std::optional<LoaderComponent> getLoaderComponent();
-	ze_result_t findDevice(const char *bdf, std::vector<devInfo> *dev);
+	ze_result_t findDevice(const char *bdf, std::vector<devInfo> *dev, uint32_t flags = FIND_DEVICE_DEFAULT);
 	void findSurvDevice(const char *bdf, std::vector<devInfo> *survDev);
 	ze_result_t findDeviceForRecovery(const char *bdf, std::vector<devInfo> *devList);
 	ze_result_t getLogs(std::string fileName);
