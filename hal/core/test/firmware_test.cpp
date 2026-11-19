@@ -468,6 +468,130 @@ TEST_CASE("A firmware listed after one whose properties cannot be read is still 
 	CHECK(mock.flashCalls == 0);
 }
 
+TEST_CASE("A missing firmware on a device in survivability mode names the firmware it exposes")
+{
+	mock = {};
+	mock.names = {"Flash_Override"};
+	const auto deviceHandle = reinterpret_cast<zes_device_handle_t>(&deviceStorage);
+	device dev;
+	REQUIRE(dev.getPCI()->init(deviceHandle) == ZE_RESULT_SUCCESS);
+	dev.setDevState(ZES_DEVICE_STATE_EXT_FLAG_WEDGED | ZES_DEVICE_STATE_EXT_FLAG_SURVIVABILITY);
+	firmware fw;
+	REQUIRE(fw.init(deviceHandle) == ZE_RESULT_SUCCESS);
+
+	auto sink = std::make_shared<CaptureSink>();
+	Logger::instance().setSink(sink);
+	ScopeExit restoreSink{[] { Logger::instance().setSink(nullptr); }};
+
+	firmwareInfo info{};
+	info.firmwareType = "GFX";
+	info.filePath = MISSING_IMAGE;
+	info.deviceIndex = DEVICE_INDEX;
+	info.dev = &dev;
+	CHECK(fw.updateFW(&info) == ZE_RESULT_ERROR_UNKNOWN);
+	CHECK(sink->str() ==
+		  std::string("[Error] Level Zero Sysman exposes no GFX firmware on device 3 in survivability mode (it "
+					  "exposes: Flash_Override).") +
+			  IGSC_HINT + "\n");
+}
+
+TEST_CASE("A device in survivability mode whose firmware cannot be read is not reported as a failed enumeration")
+{
+	// The enumeration lists two firmware, but neither answers its properties query.
+	mock = {};
+	mock.names = {"GFX_DATA", "Flash_Override"};
+	mock.unreadable = {0, 1};
+	const auto deviceHandle = reinterpret_cast<zes_device_handle_t>(&deviceStorage);
+	device dev;
+	REQUIRE(dev.getPCI()->init(deviceHandle) == ZE_RESULT_SUCCESS);
+	dev.setDevState(ZES_DEVICE_STATE_EXT_FLAG_WEDGED | ZES_DEVICE_STATE_EXT_FLAG_SURVIVABILITY);
+	firmware fw;
+	REQUIRE(fw.init(deviceHandle) == ZE_RESULT_SUCCESS);
+
+	auto sink = std::make_shared<CaptureSink>();
+	Logger::instance().setSink(sink);
+	ScopeExit restoreSink{[] { Logger::instance().setSink(nullptr); }};
+
+	firmwareInfo info{};
+	info.firmwareType = "GFX";
+	info.filePath = MISSING_IMAGE;
+	info.deviceIndex = DEVICE_INDEX;
+	info.dev = &dev;
+	CHECK(fw.updateFW(&info) == ZE_RESULT_ERROR_UNKNOWN);
+	CHECK(sink->str() == "[Error] Failed to get firmware properties. 0x70000001 (ZE_RESULT_ERROR_DEVICE_LOST)\n"
+						 "[Error] Failed to get firmware properties. 0x70000001 (ZE_RESULT_ERROR_DEVICE_LOST)\n"
+						 "[Error] Level Zero Sysman exposes no GFX firmware on device 3 in survivability mode (it "
+						 "lists 2 firmware, but none could be read: ZE_RESULT_ERROR_DEVICE_LOST).\n");
+}
+
+TEST_CASE("offersFirmware tells which firmware Sysman offers and what it offers instead")
+{
+	const auto deviceHandle = reinterpret_cast<zes_device_handle_t>(&deviceStorage);
+	// Firmware and AMC lookups log their failures; keep them off the test output.
+	Logger::instance().setSink(std::make_shared<CaptureSink>());
+	ScopeExit restoreSink{[] { Logger::instance().setSink(nullptr); }};
+
+	SUBCASE("a device in flash override mode offers only the FDO image")
+	{
+		mock = {};
+		mock.names = {"Flash_Override"};
+		firmware fw;
+		REQUIRE(fw.init(deviceHandle) == ZE_RESULT_SUCCESS);
+		std::string exposed;
+		CHECK(fw.offersFirmware("FDO", &exposed));
+		CHECK(exposed.empty());
+		CHECK_FALSE(fw.offersFirmware("GFX", &exposed));
+		CHECK(exposed == "it exposes: Flash_Override");
+		CHECK_FALSE(fw.offersFirmware("gfx_data"));
+	}
+	SUBCASE("OP_DATA is offered with the option ROM")
+	{
+		mock = {};
+		mock.names = {"GFX", "OptionROM"};
+		firmware fw;
+		REQUIRE(fw.init(deviceHandle) == ZE_RESULT_SUCCESS);
+		CHECK(fw.offersFirmware("GFX"));
+		CHECK(fw.offersFirmware("OP_CODE"));
+		CHECK(fw.offersFirmware("OP_DATA"));
+	}
+	SUBCASE("a failed enumeration offers nothing and says why")
+	{
+		mock = {};
+		mock.enumResult = ZE_RESULT_ERROR_UNINITIALIZED;
+		firmware fw;
+		REQUIRE(fw.init(deviceHandle) == ZE_RESULT_SUCCESS);
+		std::string exposed;
+		CHECK_FALSE(fw.offersFirmware("GFX", &exposed));
+		CHECK(exposed == "firmware enumeration failed: ZE_RESULT_ERROR_UNINITIALIZED");
+	}
+	SUBCASE("a device that lists no firmware says so")
+	{
+		mock = {};
+		firmware fw;
+		REQUIRE(fw.init(deviceHandle) == ZE_RESULT_SUCCESS);
+		std::string exposed;
+		CHECK_FALSE(fw.offersFirmware("GFX", &exposed));
+		CHECK(exposed == "it exposes no firmware");
+	}
+	SUBCASE("enumerating again after init() keeps no name or handle from before")
+	{
+		mock = {};
+		mock.names = {"GFX", "GFX_DATA"};
+		firmware fw;
+		REQUIRE(fw.init(deviceHandle) == ZE_RESULT_SUCCESS);
+		CHECK(fw.offersFirmware("GFX"));
+
+		// For example after a reset into flash override mode, the device lists other firmware.
+		mock.names = {"Flash_Override"};
+		REQUIRE(fw.init(deviceHandle) == ZE_RESULT_SUCCESS);
+		std::string exposed;
+		CHECK_FALSE(fw.offersFirmware("GFX", &exposed));
+		CHECK(exposed == "it exposes: Flash_Override");
+		CHECK_FALSE(fw.offersFirmware("GFX_DATA"));
+		CHECK(fw.offersFirmware("FDO"));
+	}
+}
+
 TEST_CASE("An FDO update of a device in flash override mode goes on to read the image")
 {
 	mock = {};

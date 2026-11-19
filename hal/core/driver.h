@@ -42,6 +42,9 @@ struct LoaderComponent
 enum findDeviceFlags : uint32_t
 {
 	FIND_DEVICE_DEFAULT = 0,
+	// Also match devices in survivability mode. They are numbered after every normal device, the
+	// same way discovery lists them, and only their sysman side (PCI, firmware) is usable.
+	FIND_DEVICE_SURVIVABILITY = 1u << 0,
 	// Fail when any token of a comma-separated list matches no device, instead of skipping it.
 	FIND_DEVICE_ALL_TOKENS = 1u << 1,
 };
@@ -56,7 +59,7 @@ struct devGroup
 class LIBXPUM_API driver
 {
 private:
-	ze_result_t findOneToken(std::string_view token, std::vector<devInfo> *devList);
+	ze_result_t findOneToken(std::string_view token, std::vector<devInfo> *devList, bool includeSurv);
 	// Builds the device list from sysman handles only (no zeInit). Used by the
 	// config --reset path (see init(bool skipZeInit)) and whenever zeInit fails.
 	ze_result_t smOnlyEnumerate();

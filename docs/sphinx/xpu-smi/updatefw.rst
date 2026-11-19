@@ -39,7 +39,12 @@ Options
 
    The device ID or PCI BDF address to update. Accepts a comma-separated list to
    update several devices at once (e.g., ``-d 0,1,4``). If not specified, the
-   firmware image is applied to all compatible devices.
+   firmware image is applied to all compatible devices. This includes devices
+   in survivability mode that can take the update: Level Zero Sysman offers only
+   part of their firmware, in flash override mode only the FDO image, and
+   ``OP_CODE`` and ``OP_DATA`` are not supported on them. A device in
+   survivability mode that cannot take the update is skipped, with a message
+   that says why.
 
 .. option:: -t <type>, --type <type>
 

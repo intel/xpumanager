@@ -924,13 +924,15 @@ std::string_view resultToString(ze_result_t result) { return l0_error_to_string(
  * Empty @p token adds all devices. A purely numeric token matches by device index.
  * Any other token is matched against each device's BDF address.
  *
- * @param[in]  token   Single specifier: empty = all devices, numeric index, or BDF address.
- *                     Must not contain commas — use @c findDevice for comma-separated input.
- * @param[out] devList Vector to append matching devices to.
+ * @param[in]  token       Single specifier: empty = all devices, numeric index, or BDF address.
+ *                         Must not contain commas — use @c findDevice for comma-separated input.
+ * @param[out] devList     Vector to append matching devices to.
+ * @param[in]  includeSurv Also match survivability devices, indexed after every normal device
+ *                         as discovery lists them.
  * @return @c ZE_RESULT_SUCCESS on success, @c ZE_RESULT_ERROR_INVALID_ARGUMENT if @p token
  *         is non-empty and does not match any known device.
  */
-ze_result_t driver::findOneToken(std::string_view token, std::vector<devInfo> *devList)
+ze_result_t driver::findOneToken(std::string_view token, std::vector<devInfo> *devList, bool includeSurv)
 {
 	// Null-terminated copy required by isBDF (const char* API) — allocated once, outside the loop
 	const std::string bdfStr{token};
@@ -939,19 +941,28 @@ ze_result_t driver::findOneToken(std::string_view token, std::vector<devInfo> *d
 
 	const auto sizeBefore = devList->size();
 
+	// Devices in index order: every normal device first, then the survivability devices when asked for.
+	std::vector<std::span<device>> groups;
+	for (devGroup &dg : reportedGroups()) {
+		groups.emplace_back(dg.dev);
+	}
+	if (includeSurv) {
+		groups.emplace_back(svZesDevs.survDevices, svZesDevs.survDevCount);
+	}
+
 	// Empty token means "all devices" — caller passed nullptr or "".
 	if (token.empty()) {
 		uint32_t deviceIndex = 0;
-		for (devGroup &dg : reportedGroups()) {
-			for (device &dev : dg.dev) {
+		for (std::span<device> group : groups) {
+			for (device &dev : group) {
 				DBG("No BDF provided, adding all devices.\n");
 				dev.addInfo(devList, deviceIndex++);
 			}
 		}
 	} else {
 		uint32_t deviceIndex = 0;
-		for (devGroup &dg : reportedGroups()) {
-			for (device &dev : dg.dev) {
+		for (std::span<device> group : groups) {
+			for (device &dev : group) {
 				if (dev.isBDF(bdfStr.c_str())) {
 					dev.addInfo(devList, deviceIndex);
 					return ZE_RESULT_SUCCESS;
@@ -984,6 +995,9 @@ ze_result_t driver::findOneToken(std::string_view token, std::vector<devInfo> *d
  * single unrecognised token (no comma) returns @c ZE_RESULT_ERROR_INVALID_ARGUMENT. If
  * @p bdf is nullptr or empty, all devices are added.
  *
+ * Devices in survivability mode are only matched with @c FIND_DEVICE_SURVIVABILITY. Their
+ * indices continue after every normal device, as discovery lists them.
+ *
  * @param[in]  bdf     Device specifier: nullptr/empty = all, numeric index, BDF address,
  *                     or comma-separated combination of the above.
  * @param[out] devList Vector to append matching devices to.
@@ -995,9 +1009,10 @@ ze_result_t driver::findOneToken(std::string_view token, std::vector<devInfo> *d
 ze_result_t driver::findDevice(const char *bdf, std::vector<devInfo> *devList, uint32_t flags)
 {
 	const std::string_view bdfView{bdf != nullptr ? bdf : ""};
+	const bool includeSurv = (flags & FIND_DEVICE_SURVIVABILITY) != 0;
 
 	if (bdfView.find(',') == std::string_view::npos) {
-		return findOneToken(bdfView, devList);
+		return findOneToken(bdfView, devList, includeSurv);
 	}
 
 	const auto sizeBefore = devList->size();
@@ -1008,7 +1023,7 @@ ze_result_t driver::findDevice(const char *bdf, std::vector<devInfo> *devList, u
 			continue;
 		}
 		// Errors (device not found) are already logged by findOneToken; skip and continue.
-		if (findOneToken(sv, devList) != ZE_RESULT_SUCCESS) {
+		if (findOneToken(sv, devList, includeSurv) != ZE_RESULT_SUCCESS) {
 			allMatched = false;
 		}
 	}
@@ -1097,7 +1112,7 @@ ze_result_t driver::findDeviceForRecovery(const char *bdf, std::vector<devInfo> 
 			continue;
 		}
 		if (!isValidBdf(token)) {
-			if (findOneToken(token, devList) != ZE_RESULT_SUCCESS && !initialized) {
+			if (findOneToken(token, devList, false) != ZE_RESULT_SUCCESS && !initialized) {
 				ERR("Without a working Level Zero driver, address the device by PCI BDF (e.g. 0000:03:00.0).\n");
 			}
 			continue;

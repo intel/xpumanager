@@ -14,6 +14,7 @@
 #include <assert.h>
 #include <CLI/CLI.hpp>
 #include <thread>
+#include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <cstring>
@@ -236,6 +237,39 @@ std::vector<devInfo *> cmdUpdateFW::oneDevicePerAmc(std::vector<devInfo> &device
 }
 
 /**
+ * @brief Says why a device in survivability mode cannot take a firmware update of the given type
+ *
+ * Such a device is recovered through the firmware it still offers. Level Zero Sysman offers only what it can
+ * reach on it, and in flash override (FDO) mode only the FDO image. Its option ROM is not needed to recover
+ * it and is not supported there. A composite package needs no check, as its components that a device cannot
+ * take are skipped, and an AMC is not reached through Sysman.
+ *
+ * @param device The device
+ * @param type   Firmware type, as passed to -t
+ * @return std::string Empty when the device can take the update, else why not, worded to follow
+ *                     "it is in survivability mode"
+ */
+std::string cmdUpdateFW::survivabilityRefusal(const devInfo &device, const std::string &type)
+{
+	if (!device.dev->isInSurvMode() || !STRCASECMP(type.c_str(), "composite") || !STRCASECMP(type.c_str(), "amc")) {
+		return {};
+	}
+	if (!STRCASECMP(type.c_str(), "op_code") || !STRCASECMP(type.c_str(), "op_data")) {
+		return ", where " + type + " firmware cannot be updated";
+	}
+	if (!STRCASECMP(type.c_str(), "fdo") &&
+		(device.dev->getDevState() & ZES_DEVICE_STATE_EXT_FLAG_FLASH_OVERRIDE) == 0) {
+		return " but not in flash override mode, which an FDO image needs";
+	}
+	firmware *fw = device.dev->getFirmware();
+	std::string exposed;
+	if (fw != nullptr && !fw->offersFirmware(type, &exposed)) {
+		return ", where Level Zero Sysman exposes no " + type + " firmware on it (" + exposed + ")";
+	}
+	return {};
+}
+
+/**
  * @brief Adds help commands to the provided help list.
  *
  * @param helpList A pointer to a list of help commands.
@@ -260,7 +294,8 @@ void cmdUpdateFW::help(HELP helpType)
 	helpList.push_back(helpCmd(HEADING, "-j,--json                   Print result in JSON format"));
 	helpList.push_back(helpCmd(BLANK));
 	helpList.push_back(helpCmd(HEADING, "--device,--id               The device ID or PCI BDF address. If it is not "
-										"specified, all devices will be updated"));
+										"specified, all devices will be updated, including devices in "
+										"survivability mode that offer the firmware"));
 	std::string typeHelp = "-t,--type                   The firmware name. Valid options: " + validFwTypesStr() + ".";
 	helpList.push_back(helpCmd(HEADING, "%s", typeHelp.c_str()));
 	helpList.push_back(helpCmd(HEADING, "                            COMPOSITE takes a PLDM firmware update package "
@@ -361,8 +396,10 @@ int cmdUpdateFW::run(arg_struct *args)
 		return result;
 	}
 
+	// Devices in survivability mode are selectable too, as a firmware update is how they are recovered.
 	// Every listed device must exist, so a mistyped ID never leaves a partial update reported as a success.
-	result = args->sm.findDevice(fwInfo.deviceId.c_str(), &deviceList, FIND_DEVICE_ALL_TOKENS);
+	result =
+		args->sm.findDevice(fwInfo.deviceId.c_str(), &deviceList, FIND_DEVICE_SURVIVABILITY | FIND_DEVICE_ALL_TOKENS);
 	if (result != ZE_RESULT_SUCCESS) {
 		ERR("Error: Device handle not found for device ID '{}'.\n", fwInfo.deviceId.c_str());
 		return result;
@@ -370,6 +407,36 @@ int cmdUpdateFW::run(arg_struct *args)
 	if (deviceList.empty()) {
 		ERR("Error: No devices found to update.\n");
 		return ZE_RESULT_ERROR_DEVICE_LOST;
+	}
+
+	// Without --device, a device in survivability mode that cannot take this update is skipped, so that it does
+	// not fail the update of the others; see survivabilityRefusal(). A device the user named is updated as
+	// asked, and the update reports why it fails, except that OP_CODE and OP_DATA refuse it up front.
+	const bool isOpRom =
+		!STRCASECMP(fwInfo.firmwareType.c_str(), "op_code") || !STRCASECMP(fwInfo.firmwareType.c_str(), "op_data");
+	if (fwInfo.deviceId.empty() || isOpRom) {
+		std::vector<uint32_t> skipped;
+		for (auto &device : deviceList) {
+			const std::string refusal = survivabilityRefusal(device, fwInfo.firmwareType);
+			if (refusal.empty()) {
+				continue;
+			}
+			if (!fwInfo.deviceId.empty()) {
+				ERR("Error: Device {} ({}) is in survivability mode{}.\n", device.index, device.dev->getBDFStr(),
+					refusal);
+				return ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
+			}
+			ERR("Skipping device {} ({}): it is in survivability mode{}.\n", device.index, device.dev->getBDFStr(),
+				refusal);
+			skipped.push_back(device.index);
+		}
+		std::erase_if(deviceList, [&skipped](const devInfo &device) {
+			return std::ranges::find(skipped, device.index) != skipped.end();
+		});
+		if (deviceList.empty()) {
+			ERR("Error: No devices found to update.\n");
+			return ZE_RESULT_ERROR_DEVICE_LOST;
+		}
 	}
 
 	const bool isAmc = STRCASECMP(fwInfo.firmwareType.c_str(), "amc") == 0;
@@ -435,9 +502,14 @@ int cmdUpdateFW::run(arg_struct *args)
 	// Parallelize per-device firmware updates
 	workers.reserve(totalThreads);
 
+	// Whether the per-device pass flashed GPU firmware on each target, which then needs a reset to load if the
+	// device is in survivability mode. Each worker writes only its own entry.
+	std::vector<char> gpuFlashed(targets.size(), 0);
+
 	for (size_t w = 0; w < targets.size(); w++) {
 		deviceUpdateResult *outcome = &results[w];
-		workers.emplace_back([&, fwInfo, totalThreads, devPtr = targets[w], outcome]() {
+		char *flashed = &gpuFlashed[w];
+		workers.emplace_back([&, fwInfo, totalThreads, devPtr = targets[w], outcome, flashed]() {
 			// Make a thread‑local copy of firmwareInfo to avoid data races
 			firmwareInfo localInfo = fwInfo;
 			localInfo.dev = devPtr->dev;
@@ -458,11 +530,15 @@ int cmdUpdateFW::run(arg_struct *args)
 			}
 			if (fw->updateFW(&localInfo) != ZE_RESULT_SUCCESS) {
 				ERR("Error: Failed to update firmware for device {}.\n", devPtr->index);
+				// A composite update that failed part way may already have flashed GPU firmware on this device.
+				*flashed = (isComposite && localInfo.componentsApplied > 0) ? 1 : 0;
 				ze_result_t expected = ZE_RESULT_SUCCESS;
 				firstError.compare_exchange_strong(expected, ZE_RESULT_ERROR_UNKNOWN);
 				return;
 			}
 			outcome->success = true;
+			// A composite pass that skipped every component of this device flashed nothing on it.
+			*flashed = (!isComposite || localInfo.componentsApplied > 0) ? 1 : 0;
 			componentsApplied.fetch_add(localInfo.componentsApplied, std::memory_order_relaxed);
 		});
 	}
@@ -525,7 +601,24 @@ int cmdUpdateFW::run(arg_struct *args)
 		printUpdateSummary(results);
 	}
 
+	// A device in survivability mode only boots its new GPU firmware after a reset. Every device whose GPU
+	// firmware this run flashed is told so, also when another update failed. An AMC update does not touch the
+	// GPU firmware, so it does not bring a GPU out of survivability mode.
+	auto printResetNotices = [&]() {
+		if (isAmc) {
+			return;
+		}
+		for (size_t w = 0; w < targets.size(); w++) {
+			if (gpuFlashed[w] != 0 && targets[w]->dev->isInSurvMode()) {
+				PRINT("Device {} ({}) is in survivability mode. Reset the GPU or reboot the system to load the new "
+					  "firmware.\n",
+					  targets[w]->index, targets[w]->dev->getBDFStr());
+			}
+		}
+	};
+
 	if (firstError != ZE_RESULT_SUCCESS) {
+		printResetNotices();
 		return firstError.load();
 	}
 
@@ -539,6 +632,7 @@ int cmdUpdateFW::run(arg_struct *args)
 	}
 
 	PRINT("Firmware update operation completed successfully.\n");
+	printResetNotices();
 
 	return 0;
 }
