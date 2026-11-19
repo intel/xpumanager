@@ -307,4 +307,21 @@ if is_linux
 
   test('health_test', health_test)
 
+  temperature_metrics_test = executable(
+    'temperature_metrics_test',
+    ['temperature_metrics_test.cpp', fake_temperature_sysman_src],
+    include_directories: [
+      global_inc,
+      ial_cmn_inc,
+    ],
+    link_with: ial_cmn_lib,
+    dependencies: ial_cmn_test_deps,
+    cpp_args: ial_cmn_cpp_args,
+    link_args: ['-pie'],
+    build_by_default: true,
+    install: false,
+  )
+
+  test('temperature_metrics_test', temperature_metrics_test)
+
 endif

@@ -168,8 +168,55 @@ constexpr auto memMax = // NOLINT(readability-identifier-naming)
 				.groups = MetricGroup::TEMPERATURE,
 				.getter = maxTempGetter<ZES_TEMP_SENSORS_MEMORY>};
 
+/**
+ * @brief Reads how many degrees the GPU core is below the temperature at which its clock is throttled (T.Limit).
+ *
+ * The limit is the configured throttle threshold reported by the device, the one
+ * temperature.gpu.threshold.throttle reads. Not the driver's maximum, temperature.gpu.max, which
+ * may be the shutdown point. The result is negative once the GPU is above the limit.
+ *
+ * @param[in]  d   Device to query.
+ * @param[out] out Set to the headroom in degrees Celsius. Unchanged on failure.
+ *
+ * @retval ZE_RESULT_SUCCESS                   Both the threshold and the current temperature are known.
+ * @retval ZE_RESULT_ERROR_UNSUPPORTED_FEATURE No temperature HAL, no GPU sensor, or the threshold was
+ *                                             not filled in.
+ * @retval Other                               As temperature::getCoreThreshold() or
+ *                                             temperature::getCoreTemp(): the sensor could not be read.
+ */
+ze_result_t tLimitGetter(devInfo &d, MetricValue &out, const MetricCache &)
+{
+	auto *t = d.dev->getTemperature();
+	if (t == nullptr) {
+		return ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
+	}
+	uint32_t throttle = 0;
+	uint32_t shutdown = 0;
+	if (const auto r = t->getCoreThreshold(d.zesDeviceHdl, &throttle, &shutdown); r != ZE_RESULT_SUCCESS) {
+		return r;
+	}
+	if (throttle == 0U) {
+		return ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
+	}
+	auto current = 0.0;
+	if (const auto r = t->getCoreTemp(&current); r != ZE_RESULT_SUCCESS) {
+		return r;
+	}
+	out = xpum::compat::format("{:.2f}", static_cast<double>(throttle) - current);
+	return ZE_RESULT_SUCCESS;
+}
+
+constexpr auto gpuTLimit = // NOLINT(readability-identifier-naming)
+	QueryMetric{.name = "temperature.gpu.tlimit",
+				.unit = "C",
+				.description = "Degrees the GPU core is below the temperature at which its clock is throttled "
+							   "(temperature.gpu.threshold.throttle minus temperature.gpu); negative above it",
+				.source = MetricSource::Live,
+				.groups = MetricGroup::TEMPERATURE,
+				.getter = tLimitGetter};
+
 constexpr auto ALL = std::to_array<QueryMetric>(
-	{gpu, mem, composite, gpuThrottle, gpuShutdown, memThrottle, memShutdown, gpuMax, memMax});
+	{gpu, mem, composite, gpuThrottle, gpuShutdown, memThrottle, memShutdown, gpuMax, memMax, gpuTLimit});
 
 } // namespace
 

@@ -966,6 +966,18 @@ The shutdown and slowdown rows are configured thresholds, the ones the ``health`
 
        Source: ``temperature.gpu.max``
      - Highest temperature the driver says the GPU sensor can operate at; 125 C on CRI. Left out where the driver reports none.
+   * - Temperature > GPU T.Limit Temp
+
+       ``temperature.gpu_t_limit_temp``
+     - Section: ``TEMPERATURE``
+
+       Unit: C
+
+       Source: ``temperature.gpu.tlimit``
+     - Thermal headroom: how many degrees the GPU core is below the temperature at which its clock
+       is throttled (T.Limit), that is GPU Slowdown Temp minus GPU Current Temp. Negative once the
+       GPU is above the limit. ``N/A`` where the sensor cannot be read,
+       which on some devices needs root.
    * - Temperature > Memory Current Temp
 
        ``temperature.memory_current_temp``

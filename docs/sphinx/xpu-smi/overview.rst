@@ -346,6 +346,9 @@ Multi-char combos expand character-by-character (e.g. ``pu`` = POWER + TEMPERATU
    * - ``temperature.gpu.max``
      - C
      - Highest temperature the driver says the GPU sensor can operate at
+   * - ``temperature.gpu.tlimit``
+     - C
+     - Degrees the GPU core is below the temperature at which its clock is throttled (``temperature.gpu.threshold.throttle`` minus ``temperature.gpu``); negative above it
    * - ``temperature.memory.max``
      - C
      - Highest temperature the driver says the memory sensor can operate at

@@ -31,6 +31,13 @@ struct TemperatureSensor
 void setTemperatureSensors(const std::vector<TemperatureSensor> &sensors);
 
 /**
+ * @brief Sets the maximum temperature every fake sensor reports in its properties.
+ *
+ * @param [in] maxTemperature In Celsius; negative, the default, for a driver that does not know it.
+ */
+void setMaxTemperature(double maxTemperature);
+
+/**
  * @brief The handle of the fake device.
  *
  * @return A non-null handle that the fake calls accept.

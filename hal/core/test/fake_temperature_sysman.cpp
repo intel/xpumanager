@@ -68,6 +68,17 @@ const fake_sysman::TemperatureSensor &sensorOf(zes_temp_handle_t handle)
 	throw std::out_of_range("unknown temperature handle");
 }
 
+/**
+ * @brief The maximum temperature the fake sensors report, as set by fake_sysman::setMaxTemperature().
+ *
+ * @return The process-wide value; -1.0, unknown, until set.
+ */
+double &sensorMaxTemperature()
+{
+	static double maxTemperature = -1.0;
+	return maxTemperature;
+}
+
 } // namespace
 
 namespace fake_sysman {
@@ -79,6 +90,8 @@ void setTemperatureSensors(const std::vector<TemperatureSensor> &sensors)
 	}
 	sensorList() = sensors;
 }
+
+void setMaxTemperature(double maxTemperature) { sensorMaxTemperature() = maxTemperature; }
 
 zes_device_handle_t device() { return reinterpret_cast<zes_device_handle_t>(&handleStorage().at(MAX_SENSORS)); }
 
@@ -107,7 +120,8 @@ ze_result_t zesDeviceEnumTemperatureSensors([[maybe_unused]] zes_device_handle_t
 }
 
 /**
- * @brief Fake zesTemperatureGetProperties: the sensor's type, on the device itself, with no maximum.
+ * @brief Fake zesTemperatureGetProperties: the sensor's type, on the device itself, with the maximum
+ *        set by setMaxTemperature().
  *
  * @param [in]  hTemperature A fake sensor handle.
  * @param [out] pProperties  Receives the properties.
@@ -118,7 +132,7 @@ ze_result_t zesTemperatureGetProperties(zes_temp_handle_t hTemperature, zes_temp
 	pProperties->type = sensorOf(hTemperature).type;
 	pProperties->onSubdevice = false;
 	pProperties->subdeviceId = 0;
-	pProperties->maxTemperature = -1.0;
+	pProperties->maxTemperature = sensorMaxTemperature();
 	return ZE_RESULT_SUCCESS;
 }
 
