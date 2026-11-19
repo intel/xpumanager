@@ -156,14 +156,20 @@ ze_result_t firmware::enumFirmwares(zes_device_handle_t device)
  * This function obtains detailed properties and information about a
  * specific firmware component, including version, type, and capabilities.
  *
+ * A firmware whose name is not known here has no update path, so it is skipped; that is not an
+ * error.
+ *
  * @param firmwareHandle Handle to the specific firmware component
- * @return ze_result_t ZE_RESULT_SUCCESS on successful property retrieval, error code otherwise
+ * @return ze_result_t ZE_RESULT_SUCCESS on successful property retrieval, also for an unknown name,
+ *         error code otherwise
  */
 ze_result_t firmware::getProperties(zes_firmware_handle_t firmwareHandle)
 {
 	TRACING();
 	int index = -1;
-	zes_firmware_properties_t properties;
+	zes_firmware_properties_t properties = {};
+	properties.stype = ZES_STRUCTURE_TYPE_FIRMWARE_PROPERTIES;
+	properties.pNext = nullptr;
 	ze_result_t result = zesFirmwareGetProperties(firmwareHandle, &properties);
 	if (result != ZE_RESULT_SUCCESS) {
 		ERR("Failed to get firmware properties. 0x{:X} ({})\n", result, l0_error_to_string(result));
@@ -189,8 +195,10 @@ ze_result_t firmware::getProperties(zes_firmware_handle_t firmwareHandle)
 	} else if (STRCASECMP(properties.name, "VRCONFIG") == 0) {
 		index = VR_CONFIG;
 	} else {
+		// For example a firmware type a newer driver adds. The properties were read, so the enumeration
+		// has not failed: report success, without a handle to update.
 		DBG("Firmware Type: Unknown\n");
-		return ZE_RESULT_ERROR_UNKNOWN;
+		return ZE_RESULT_SUCCESS;
 	}
 
 	// Store the firmware handle and properties
@@ -940,8 +948,12 @@ ze_result_t firmware::init(zes_device_handle_t device)
  * the result, so every method that reads updateFWCmds calls this instead of init() doing it.
  * The outcome of the first attempt is kept, so a device is not re-queried.
  *
+ * Every firmware is queried even when an earlier one fails or has a name not known here, so one
+ * firmware never hides the ones listed after it; a device in survivability mode may not answer for
+ * every firmware it lists.
+ *
  * @retval ZE_RESULT_SUCCESS  Firmware handles and versions are populated (possibly none).
- * @retval other              The error from the first enumeration or property query.
+ * @retval other              The error from the enumeration, or from the first failed property query.
  */
 ze_result_t firmware::ensureEnumerated()
 {
@@ -956,8 +968,14 @@ ze_result_t firmware::ensureEnumerated()
 	}
 
 	enumResult = enumFirmwares(zesDevice);
-	for (uint32_t i = 0; enumResult == ZE_RESULT_SUCCESS && i < firmwareCount; i++) {
-		enumResult = getProperties(firmwareList[i]);
+	if (enumResult != ZE_RESULT_SUCCESS) {
+		return enumResult;
+	}
+	for (uint32_t i = 0; i < firmwareCount; i++) {
+		ze_result_t result = getProperties(firmwareList[i]);
+		if (result != ZE_RESULT_SUCCESS && enumResult == ZE_RESULT_SUCCESS) {
+			enumResult = result;
+		}
 	}
 	return enumResult;
 }

@@ -1016,10 +1016,19 @@ ze_result_t device::init(ze_driver_handle_t zeD, zes_driver_handle_t zesD, ze_de
 	// Now we have to match zesDevice with zeDevices. The way to do this is to match UUIDs of Ze and Zes devices.
 	for (uint32_t j = 0; j < totalZesDeviceCount; ++j) {
 		zes_device_properties_t tempProperties = {};
+		tempProperties.stype = ZES_STRUCTURE_TYPE_DEVICE_PROPERTIES;
 
-		result = zesGetDevProps(totalZesDevices[j], &tempProperties);
-		if (result != ZE_RESULT_SUCCESS) {
-			return result;
+		// totalZesDevices also holds the devices in survivability mode, which refuse the query with
+		// ZE_RESULT_ERROR_SURVIVABILITY_MODE_DETECTED. Such a device has no zeDevice and so cannot be the match:
+		// skip it rather than failing this healthy device. Any other failure is unexpected, so it is logged; if
+		// that device was the match, the error below reports that none was found.
+		const ze_result_t propsResult = zesDeviceGetProperties(totalZesDevices[j], &tempProperties);
+		if (propsResult != ZE_RESULT_SUCCESS) {
+			if (propsResult != ZE_RESULT_ERROR_SURVIVABILITY_MODE_DETECTED) {
+				DBG("Skipping Sysman device {} while matching UUIDs: its properties cannot be read. 0x{:X} ({})\n", j,
+					propsResult, l0_error_to_string(propsResult));
+			}
+			continue;
 		}
 
 		// Compare the UUIDs of the devices
