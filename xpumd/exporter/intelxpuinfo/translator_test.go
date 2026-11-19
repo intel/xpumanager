@@ -770,6 +770,19 @@ func TestUpdateMemoryInfo(t *testing.T) {
 			},
 		},
 		{
+			name: "VF memory should be skipped",
+			setup: func(dps pmetric.NumberDataPointSlice) {
+				addDataPoint(dps, "gpu0", "hbm", "device", "", 8e9)
+				addDataPoint(dps, "gpu0", "", "device", "", 2e9)
+				dps.At(1).Attributes().PutStr("com.intel.vf_id", "1")
+			},
+			expected: map[string][]*pb.MemoryInfo{
+				"gpu0": {
+					{Type: "hbm", SubdeviceId: "", Size: 8e9},
+				},
+			},
+		},
+		{
 			name: "double value type",
 			setup: func(dps pmetric.NumberDataPointSlice) {
 				// Add double value

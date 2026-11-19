@@ -30,6 +30,7 @@ const (
 	pciDeviceIDAttribute       = "pci.device_id"
 	pciVendorIDAttribute       = "pci.vendor_id"
 	subdeviceIDAttribute       = "com.intel.subdevice_id"
+	vfIDAttribute              = "com.intel.vf_id"
 )
 
 // metricsTranslator translates OpenTelemetry metrics into the gRPC API format.
@@ -330,6 +331,11 @@ func (t *metricsTranslator) updateMemoryInfo(metricName string, dps pmetric.Numb
 		// Filter for on-device memory only
 		memLocationVal, _ := attrs.Get(hwMemoryLocationAttribute)
 		if memLocationVal.Str() != "device" {
+			continue
+		}
+
+		// VF memory is a quota of the PF memory
+		if vfIDVal, _ := attrs.Get(vfIDAttribute); vfIDVal.Str() != "" {
 			continue
 		}
 
