@@ -143,7 +143,7 @@ of every enumerated device and emits each reported event as a log record:
 | `Timestamp` | Time the event was received |
 | `SeverityNumber`, `SeverityText` | Severity of the event, e.g. `Error` for the `DEVICE_DETACH` event |
 
-A `DEVICE_ATTACH` event also triggers a full rescan of the device.
+A `DEVICE_ATTACH` or `DEVICE_DETACH` event also triggers a full rescan of the device.
 
 ### Attributes
 

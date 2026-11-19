@@ -105,30 +105,30 @@ const (
 	// listenTimeout is the maximum time to wait for event(s) in EventListenEx.
 	listenTimeout = 1 * time.Second
 
-	// rescanSettlePeriod is the time required for no further DEVICE_ATTACH
+	// rescanSettlePeriod is the time required for no further DEVICE_ATTACH or DETACH
 	// events before a device rescan is triggered.
 	rescanSettlePeriod = 2 * time.Second
-	// deviceAttachEventFloodDelay is the period after which a non-settled streak of
-	// DEVICE_ATTACH events for a single device is reported as a driver issue.
-	deviceAttachEventFloodDelay = 10 * time.Second
+	// rescanEventFloodDelay is the period after which a non-settled streak of
+	// DEVICE_ATTACH or DETACH events for a single device is reported as a driver issue.
+	rescanEventFloodDelay = 10 * time.Second
 )
 
 type deviceRescanRequest struct {
-	// events is the number of the accumulated DEVICE_ATTACH events
+	// events is the number of the accumulated DEVICE_ATTACH or DETACH events
 	events int
-	// firstEventAt is the time of the first DEVICE_ATTACH event arrived
+	// firstEventAt is the time of the first DEVICE_ATTACH or DETACH event arrived
 	firstEventAt time.Time
-	// settledAt is the time the events are considered settled at, extended by every new DEVICE_ATTACH event
+	// settledAt is the time the events are considered settled at, extended by every new DEVICE_ATTACH or DETACH event
 	settledAt time.Time
 	// floodAt is the time a burst of events is reported as a flood
 	floodAt time.Time
 }
 
-// addEvent adds one DEVICE_ATTACH event to the request, restarting the settle period.
+// addEvent adds one DEVICE_ATTACH or DETACH event to the request, restarting the settle period.
 func (p *deviceRescanRequest) addEvent(now time.Time) {
 	if p.events == 0 {
 		p.firstEventAt = now
-		p.floodAt = now.Add(deviceAttachEventFloodDelay)
+		p.floodAt = now.Add(rescanEventFloodDelay)
 	}
 	p.events++
 	p.settledAt = now.Add(rescanSettlePeriod)
@@ -146,7 +146,7 @@ func (p *deviceRescanRequest) isFlood(now time.Time) bool {
 
 // resetFloodDelay re-arms the flood delay (so that flood is not reported before the delay period has passed again).
 func (p *deviceRescanRequest) resetFloodDelay(now time.Time) {
-	p.floodAt = now.Add(deviceAttachEventFloodDelay)
+	p.floodAt = now.Add(rescanEventFloodDelay)
 }
 
 // driverEventListener listens for the events of one Sysman driver and emits them,
@@ -430,11 +430,12 @@ func (l *driverEventListener) emitDeviceEvents(ctx context.Context, deviceEvents
 	}
 }
 
-// requestRescans requests a rescan of the devices that reported DEVICE_ATTACH.
+// requestRescans requests a rescan of the devices that reported DEVICE_ATTACH or DETACH.
 func (l *driverEventListener) requestRescans(deviceEvents []l0sysman.EventTypeFlags) {
 	now := time.Now()
+	rescanFlags := l0sysman.EventTypeFlags(l0sysman.EVENT_TYPE_FLAG_DEVICE_ATTACH | l0sysman.EVENT_TYPE_FLAG_DEVICE_DETACH)
 	for i, flags := range deviceEvents {
-		if flags&l0sysman.EventTypeFlags(l0sysman.EVENT_TYPE_FLAG_DEVICE_ATTACH) != 0 {
+		if flags&rescanFlags != 0 {
 			l.pendingRescans[i].addEvent(now)
 		}
 	}
@@ -451,8 +452,8 @@ func (l *driverEventListener) rescanPendingDevices() {
 		if !p.isSettled(now) {
 			if p.isFlood(now) {
 				p.resetFloodDelay(now)
-				l.logger.Warnw("Continuous DEVICE_ATTACH events: device rescan postponed until they settle",
-					"attachEvents", p.events, "duration", now.Sub(p.firstEventAt), "deviceID", i+1)
+				l.logger.Warnw("Continuous DEVICE_ATTACH or DETACH events: device rescan postponed until they settle",
+					"events", p.events, "duration", now.Sub(p.firstEventAt), "deviceID", i+1)
 			}
 			continue
 		}
@@ -461,7 +462,7 @@ func (l *driverEventListener) rescanPendingDevices() {
 
 		dev := l.drv.devices[i]
 		dev.Lock()
-		l.logger.Infow("Rescanning device on DEVICE_ATTACH", "attachEvents", events,
+		l.logger.Infow("Rescanning device on DEVICE_ATTACH or DETACH", "events", events,
 			"deviceID", i+1, "attributes", dev.attributes)
 		if err := dev.init(); err != nil {
 			l.logger.Errorw("Device rescan failed", zap.Error(err))

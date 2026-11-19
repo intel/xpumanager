@@ -37,6 +37,7 @@ Changes are listed in the following order:
   * SR-IOV virtual function engine utilization and memory metrics, and `hw.gpu.vf.info` metric,
     with new `vf` subsystem. VF metrics have the PF `hw.id`, the VF `pci.bdf` and a new
     `com.intel.vf_id` attribute (empty for the PF metrics), see [semantics](../receiver/intelxpu/semantics.md#sr-iov-virtual-functions)
+  * `DEVICE_DETACH` event triggers a device rescan, like `DEVICE_ATTACH`
 * Configuration updates:
   * `intel_xpu_info` exporter:
     * `metric` and `state_attribute` options for `hw_status_mappings`, to derive

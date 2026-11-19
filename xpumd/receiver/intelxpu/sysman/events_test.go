@@ -36,19 +36,21 @@ func TestEventSeverity(t *testing.T) {
 
 func TestRequestRescans(t *testing.T) {
 	attach := l0sysman.EventTypeFlags(l0sysman.EVENT_TYPE_FLAG_DEVICE_ATTACH)
+	detach := l0sysman.EventTypeFlags(l0sysman.EVENT_TYPE_FLAG_DEVICE_DETACH)
 	other := l0sysman.EventTypeFlags(l0sysman.EVENT_TYPE_FLAG_TEMP_CRITICAL)
 
-	// Three devices, one with attach events, one with other events, and one with both
-	l := &driverEventListener{pendingRescans: make([]deviceRescanRequest, 3)}
-	l.requestRescans([]l0sysman.EventTypeFlags{attach, other, attach | other})
+	// Devices with attach, other, attach + other, and detach events
+	l := &driverEventListener{pendingRescans: make([]deviceRescanRequest, 4)}
+	l.requestRescans([]l0sysman.EventTypeFlags{attach, other, attach | other, detach})
 
 	assert.Equal(t, 1, l.pendingRescans[0].events)
 	assert.Equal(t, 0, l.pendingRescans[1].events)
 	assert.Equal(t, 1, l.pendingRescans[2].events)
+	assert.Equal(t, 1, l.pendingRescans[3].events)
 
 	now := time.Now()
 	assert.False(t, l.pendingRescans[0].isSettled(now.Add(rescanSettlePeriod-time.Millisecond)))
 	assert.True(t, l.pendingRescans[0].isSettled(now.Add(rescanSettlePeriod)))
-	assert.False(t, l.pendingRescans[1].isSettled(now.Add(deviceAttachEventFloodDelay)))
-	assert.False(t, l.pendingRescans[1].isFlood(now.Add(deviceAttachEventFloodDelay)))
+	assert.False(t, l.pendingRescans[1].isSettled(now.Add(rescanEventFloodDelay)))
+	assert.False(t, l.pendingRescans[1].isFlood(now.Add(rescanEventFloodDelay)))
 }
