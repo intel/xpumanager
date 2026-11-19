@@ -372,7 +372,9 @@ Multi-char combos expand character-by-character (e.g. ``pu`` = POWER + TEMPERATU
        that support it, and root on CRI
    * - ``power.limit``
      - W
-     - Current power limit
+     - Current power limit of the card domain: the sustained limit where the domain reports
+       one, otherwise the burst limit. N/A when the driver cannot read it or the device has no
+       card domain
    * - ``power.limit.default``
      - W
      - Default power limit from device properties

@@ -9,11 +9,43 @@
 #include "dynload.h"
 #include <bit>
 #include "firmware.h"
+#include "sysman_retry.h"
+#include <algorithm>
+#include <thread>
 #include <map>
 #include <memory>
 #include <chrono>
 #include <system_error>
 #include <tuple>
+
+/**
+ * @brief Finds the first limit of one domain and level.
+ *
+ * @param[in] limits The limits to search.
+ * @param[in] domain The domain.
+ * @param[in] level  The level.
+ * @return The limit, or nullptr when there is none.
+ */
+const PowerLimitExt *power::findLimit(std::span<const PowerLimitExt> limits, zes_power_domain_t domain,
+									  zes_power_level_t level) noexcept
+{
+	const auto it =
+		std::ranges::find_if(limits, [&](const PowerLimitExt &l) { return l.domain == domain && l.level == level; });
+	return it == limits.end() ? nullptr : &*it;
+}
+
+const PowerLimitExt *power::findReportedLimit(std::span<const PowerLimitExt> limits,
+											  std::optional<zes_power_level_t> level) noexcept
+{
+	constexpr zes_power_domain_t domain = ZES_POWER_DOMAIN_CARD;
+	if (level) {
+		return findLimit(limits, domain, *level);
+	}
+	if (const auto *sustained = findLimit(limits, domain, ZES_POWER_LEVEL_SUSTAINED)) {
+		return sustained;
+	}
+	return findLimit(limits, domain, ZES_POWER_LEVEL_BURST);
+}
 
 /**
  * @brief Maps a Level Zero power domain to its spelled-out name.
@@ -388,6 +420,38 @@ ze_result_t power::getEnergyCounter(zes_pwr_handle_t powerHandle, zes_power_ener
 }
 
 /**
+ * @brief Reads the extended power limits of one power domain.
+ *
+ * Takes the count and then the limits, and makes both calls again while either returns
+ * ZE_RESULT_NOT_READY (see sysman_retry::callUntilReady()), so that a count and limits from
+ * different attempts are never combined.
+ *
+ * @param[in]  handle The power domain.
+ * @param[out] descs  The limits, in the order the driver reports them; empty on failure.
+ * @return The result of the last call made.
+ */
+ze_result_t power::readLimitsExt(zes_pwr_handle_t handle, std::vector<zes_power_limit_ext_desc_t> &descs)
+{
+	const ze_result_t result = sysman_retry::callUntilReady([&] {
+		uint32_t count = 0;
+		ze_result_t res = zesPowerGetLimitsExt(handle, &count, nullptr);
+		if (res != ZE_RESULT_SUCCESS) {
+			return res;
+		}
+		zes_power_limit_ext_desc_t blank = {};
+		blank.stype = ZES_STRUCTURE_TYPE_POWER_LIMIT_EXT_DESC;
+		descs.assign(count, blank);
+		res = zesPowerGetLimitsExt(handle, &count, descs.data());
+		descs.resize(count, blank);
+		return res;
+	});
+	if (result != ZE_RESULT_SUCCESS) {
+		descs.clear();
+	}
+	return result;
+}
+
+/**
  * @brief Gets the current power limits for a power domain
  *
  * This function retrieves the current power limit configuration for the
@@ -398,19 +462,13 @@ ze_result_t power::getEnergyCounter(zes_pwr_handle_t powerHandle, zes_power_ener
  */
 ze_result_t power::getPowerLimits(zes_pwr_handle_t powerHandle)
 {
-	uint32_t powerLimitsCount = 0;
-	ze_result_t result = zesPowerGetLimitsExt(powerHandle, &powerLimitsCount, NULL);
+	std::vector<zes_power_limit_ext_desc_t> powerLimits;
+	ze_result_t result = readLimitsExt(powerHandle, powerLimits);
 	if (result != ZE_RESULT_SUCCESS) {
-		ERR("Failed to get extended power limits. 0x{:X} ({})\n", result, l0_error_to_string(result));
+		DBG("Failed to get extended power limits. 0x{:X} ({})\n", result, l0_error_to_string(result));
 		return result;
 	}
-
-	std::vector<zes_power_limit_ext_desc_t> powerLimits(powerLimitsCount);
-	result = zesPowerGetLimitsExt(powerHandle, &powerLimitsCount, powerLimits.data());
-	if (result != ZE_RESULT_SUCCESS) {
-		ERR("Failed to get power limits. 0x{:X} ({})\n", result, l0_error_to_string(result));
-		return result;
-	}
+	const auto powerLimitsCount = static_cast<uint32_t>(powerLimits.size());
 
 	DBG("Power Limits Count: {}\n", powerLimitsCount);
 	DBG("Power Limits:\n");
@@ -978,11 +1036,18 @@ ze_result_t power::setPeakLimit(uint32_t limitAcMw, uint32_t limitDcMw)
  * extended power management interface, including power levels, current
  * limits, and lock status for device-level power domains.
  *
- * @param limits Vector to populate with extended power limit information
- * @return ze_result_t ZE_RESULT_SUCCESS on successful retrieval, error code otherwise
+ * Each Sysman call is made again while it returns ZE_RESULT_NOT_READY (see
+ * sysman_retry::callUntilReady()).
+ *
+ * @param limits Vector to populate with extended power limit information, each with its domain
+ * @return ze_result_t ZE_RESULT_SUCCESS when every device-level domain was read; otherwise the
+ *         first error, as the limits of a domain are then missing. A domain without extended
+ *         limits (ZE_RESULT_ERROR_UNSUPPORTED_FEATURE) is not an error. @p limits still holds
+ *         the limits that were read.
  */
 ze_result_t power::getLimitsExt(std::vector<PowerLimitExt> &limits)
 {
+	ze_result_t result = ZE_RESULT_SUCCESS;
 	for (uint32_t i = 0; i < powerCount; ++i) {
 		zes_power_properties_t props = {};
 		zes_power_ext_properties_t extProps = {};
@@ -993,40 +1058,85 @@ ze_result_t power::getLimitsExt(std::vector<PowerLimitExt> &limits)
 		props.pNext = &extProps;
 		props.stype = ZES_STRUCTURE_TYPE_POWER_PROPERTIES;
 
-		ze_result_t res = zesPowerGetProperties(powerHandles[i], &props);
+		ze_result_t res = sysman_retry::callUntilReady([&] { return zesPowerGetProperties(powerHandles[i], &props); });
 		if (res != ZE_RESULT_SUCCESS) {
 			ERR("Failed to get power properties. 0x{:X} ({})\n", res, l0_error_to_string(res));
+			// The domain of the handle is unknown, so the limits may be incomplete.
+			if (result == ZE_RESULT_SUCCESS) {
+				result = res;
+			}
 			continue;
 		}
 
 		if (props.onSubdevice == false) {
-			uint32_t limitCount = 0;
-			res = zesPowerGetLimitsExt(powerHandles[i], &limitCount, nullptr);
+			std::vector<zes_power_limit_ext_desc_t> powerExtDescs;
+			res = readLimitsExt(powerHandles[i], powerExtDescs);
 			if (res != ZE_RESULT_SUCCESS) {
 				if (res != ZE_RESULT_ERROR_UNSUPPORTED_FEATURE) {
-					ERR("Failed to get extended power limits count. 0x{:X} ({})\n", res, l0_error_to_string(res));
+					ERR("Failed to get extended power limits. 0x{:X} ({})\n", res, l0_error_to_string(res));
+					// The limits of this domain are missing, not absent: report the read as failed.
+					if (result == ZE_RESULT_SUCCESS) {
+						result = res;
+					}
 				}
 				continue;
 			}
 
-			std::vector<zes_power_limit_ext_desc_t> powerExtDescs(limitCount);
-			res = zesPowerGetLimitsExt(powerHandles[i], &limitCount, powerExtDescs.data());
-			if (res != ZE_RESULT_SUCCESS) {
-				ERR("Failed to get extended power limits. 0x{:X} ({})\n", res, l0_error_to_string(res));
-				continue;
-			}
-
-			for (uint32_t j = 0; j < limitCount; j++) {
+			for (const auto &desc : powerExtDescs) {
 				PowerLimitExt limit;
-				limit.level = static_cast<zes_power_level_t>(powerExtDescs[j].level);
-				limit.limitMw = powerExtDescs[j].limit;
-				limit.locked = powerExtDescs[j].limitValueLocked;
+				limit.level = static_cast<zes_power_level_t>(desc.level);
+				limit.limitMw = desc.limit;
+				limit.locked = desc.limitValueLocked;
+				limit.domain = extProps.domain;
 				limits.push_back(limit);
 			}
 		}
 	}
 
-	return ZE_RESULT_SUCCESS;
+	return result;
+}
+
+/**
+ * @brief Reads the limit xpu-smi reports for the device, as power::findReportedLimit() finds it.
+ *
+ * A limit that reads 0 is read again, up to sysman_retry::NOT_READY_ATTEMPTS reads in all,
+ * sysman_retry::NOT_READY_PAUSE apart: xe reports a limit whose pcode mailbox read failed as 0
+ * with success.
+ *
+ * @param[in]  level The level; std::nullopt for the enforced limit.
+ * @param[out] limit The limit. Unchanged on failure.
+ *
+ * @retval ZE_RESULT_SUCCESS                   @p limit was written.
+ * @retval ZE_RESULT_ERROR_UNSUPPORTED_FEATURE The device reports no such limit.
+ * @retval ZE_RESULT_ERROR_NOT_AVAILABLE       The limit read as 0 on every read.
+ * @retval ZE_RESULT_NOT_READY                 The driver declined the read on every attempt.
+ * @retval other                               No card limit was read because a power domain
+ *                                             could not be read; see power::getLimitsExt(). A
+ *                                             failure in another domain does not hide a card
+ *                                             limit that was read.
+ */
+ze_result_t power::getReportedLimit(std::optional<zes_power_level_t> level, PowerLimitExt &limit)
+{
+	std::vector<PowerLimitExt> limits;
+	for (unsigned attempt = 0; attempt < sysman_retry::NOT_READY_ATTEMPTS; ++attempt) {
+		if (attempt > 0) {
+			std::this_thread::sleep_for(sysman_retry::NOT_READY_PAUSE);
+		}
+		limits.clear();
+		// getLimitsExt() adds all limits of a domain or none, so a card limit found here means
+		// the card domain was read in full; a failure in another domain must not hide it.
+		const ze_result_t res = getLimitsExt(limits);
+		const auto *found = findReportedLimit(limits, level);
+		if (found == nullptr) {
+			return res != ZE_RESULT_SUCCESS ? res : ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
+		}
+		if (found->limitMw != 0) {
+			limit = *found;
+			return ZE_RESULT_SUCCESS;
+		}
+		DBG("Power limit read as 0 (read {} of {})\n", attempt + 1, sysman_retry::NOT_READY_ATTEMPTS);
+	}
+	return ZE_RESULT_ERROR_NOT_AVAILABLE;
 }
 
 /**
@@ -1237,13 +1347,12 @@ ze_result_t power::init(zes_device_handle_t zeDevice)
 		return result;
 	}
 
+	// The limits are only logged here and are read again whenever they are queried, so a
+	// failed read, as when the pcode mailbox is busy, must not disable power for the device.
 	for (uint32_t i = 0; i < powerCount; ++i) {
-		result = getPowerLimits(powerHandles[i]);
-		if (result != ZE_RESULT_SUCCESS) {
-			return result;
-		}
+		(void)getPowerLimits(powerHandles[i]);
 	}
-	return result;
+	return ZE_RESULT_SUCCESS;
 }
 
 /**
@@ -1267,13 +1376,12 @@ ze_result_t power::init(zes_device_handle_t zeDevice, class device *device)
 		return result;
 	}
 
+	// The limits are only logged here and are read again whenever they are queried, so a
+	// failed read, as when the pcode mailbox is busy, must not disable power for the device.
 	for (uint32_t i = 0; i < powerCount; ++i) {
-		result = getPowerLimits(powerHandles[i]);
-		if (result != ZE_RESULT_SUCCESS) {
-			return result;
-		}
+		(void)getPowerLimits(powerHandles[i]);
 	}
-	return result;
+	return ZE_RESULT_SUCCESS;
 }
 
 /**

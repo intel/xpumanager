@@ -27,6 +27,7 @@
 #include "zes_api.h"
 #include <algorithm>
 #include <array>
+#include <optional>
 #include <cstdint>
 #include "utility/compat/format.h"
 #include <power.h>
@@ -93,87 +94,42 @@ ze_result_t energyJoules(const EnergySnapshot &snap, MetricValue &out)
 }
 
 /**
- * @brief Queries the best available currently-enforced power limit for the device.
+ * @brief Reads one power limit of the device, as power::getReportedLimit() finds it.
  *
- * Retrieves all extended power limits via the power HAL, filters out entries with a
- * zero limit (unavailable or disabled), then selects the one with the highest priority
- * level: sustained (lowest index) > burst > peak > other.
+ * The limit comes from the card domain only, and is never taken from another domain or level
+ * because the one asked for reads 0.
  *
- * @param[in]  d   Device to query. Must have been initialised; the function safely
- *                 returns @c ZE_RESULT_ERROR_UNSUPPORTED_FEATURE if the power HAL
- *                 sub-object is @c nullptr.
- * @param[out] out On success, set to a string formatted as @c "%.2f" watts
- *                 (e.g. @c "150.00"). Unchanged on failure.
+ * @param[in]  d     Device to query.
+ * @param[in]  level The level; std::nullopt for the enforced limit (sustained, otherwise burst).
+ * @param[out] out   Set to the limit in watts, @c "%.2f" (e.g. @c "150.00"). Unchanged on failure.
  *
- * @retval ZE_RESULT_SUCCESS               A valid, positive power limit was found and
- *                                         written to @p out.
- * @retval ZE_RESULT_ERROR_UNSUPPORTED_FEATURE The power HAL is unavailable, the
- *                                         @c getLimitsExt() call failed, the returned
- *                                         list is empty, or all entries have a zero
- *                                         limit value.
- *
- * @throws None — all HAL calls return @c ze_result_t error codes; no exceptions
- *                are thrown by this function.
+ * @retval ZE_RESULT_SUCCESS                   @p out was written.
+ * @retval ZE_RESULT_ERROR_UNSUPPORTED_FEATURE No power HAL, or the device reports no such limit.
+ * @retval ZE_RESULT_ERROR_NOT_AVAILABLE       The limit read as 0 on every read.
+ * @retval ZE_RESULT_NOT_READY                 The driver declined the read on every attempt.
+ * @retval other                               No card limit was read because a power domain
+ *                                             could not be read; see power::getReportedLimit().
  */
-ze_result_t getBestLimitW(devInfo &d, MetricValue &out)
+ze_result_t reportedLimitW(devInfo &d, std::optional<zes_power_level_t> level, MetricValue &out)
 {
 	auto *pw = d.dev->getPower();
 	if (pw == nullptr) {
 		return ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
 	}
-	std::vector<PowerLimitExt> limits;
-	if (pw->getLimitsExt(limits) != ZE_RESULT_SUCCESS || limits.empty()) {
-		return ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
+	PowerLimitExt limit{};
+	if (const ze_result_t res = pw->getReportedLimit(level, limit); res != ZE_RESULT_SUCCESS) {
+		return res;
 	}
-	auto priority = [](zes_power_level_t l) noexcept -> int {
-		switch (l) {
-		case ZES_POWER_LEVEL_SUSTAINED:
-			return 0;
-		case ZES_POWER_LEVEL_BURST:
-			return 1;
-		case ZES_POWER_LEVEL_PEAK:
-			return 2;
-		default:
-			return 3;
-		}
-	};
-	auto valid = limits | std::views::filter([](const auto &l) { return l.limitMw != 0; });
-	const auto it = std::ranges::min_element(valid, {}, [&](const auto &l) { return priority(l.level); });
-	if (it == std::ranges::end(valid)) {
-		return ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
-	}
-	out = xpum::compat::format("{:.2f}", static_cast<double>(it->limitMw) / 1000.0);
+	out = xpum::compat::format("{:.2f}", static_cast<double>(limit.limitMw) / 1000.0);
 	return ZE_RESULT_SUCCESS;
 }
 
-/**
- * @brief Reads the power limit of one level, for the devices that report it.
- *
- * @tparam LEVEL The limit level, e.g. ZES_POWER_LEVEL_BURST.
- *
- * @param[in]  d   Device to query.
- * @param[out] out Set to the limit in watts, @c "%.2f". Unchanged on failure.
- *
- * @retval ZE_RESULT_SUCCESS                   A nonzero limit of @p LEVEL was found.
- * @retval ZE_RESULT_ERROR_UNSUPPORTED_FEATURE No power HAL, or no nonzero limit of @p LEVEL.
- */
+ze_result_t getBestLimitW(devInfo &d, MetricValue &out) { return reportedLimitW(d, std::nullopt, out); }
+
+/** @brief Reads the power limit of one level; see reportedLimitW(). */
 template <zes_power_level_t LEVEL> ze_result_t levelLimitW(devInfo &d, MetricValue &out, const MetricCache &)
 {
-	auto *pw = d.dev->getPower();
-	if (pw == nullptr) {
-		return ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
-	}
-	std::vector<PowerLimitExt> limits;
-	if (pw->getLimitsExt(limits) != ZE_RESULT_SUCCESS) {
-		return ZE_RESULT_ERROR_NOT_AVAILABLE;
-	}
-	const auto it =
-		std::ranges::find_if(limits, [](const PowerLimitExt &l) { return l.level == LEVEL && l.limitMw != 0; });
-	if (it == limits.end()) {
-		return ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
-	}
-	out = xpum::compat::format("{:.2f}", static_cast<double>(it->limitMw) / 1000.0);
-	return ZE_RESULT_SUCCESS;
+	return reportedLimitW(d, LEVEL, out);
 }
 
 /**
@@ -324,7 +280,7 @@ constexpr auto INSTANT_DRAW = QueryMetric{
 	}};
 
 // ── Power limit metrics ──────────────────────────────────────────────────────
-// power.limit     = current enforced power limit (sustained, with fallback to best available)
+// power.limit     = current enforced power limit of the card domain (sustained, otherwise burst)
 // power.max_limit = maximum configurable power limit from device properties
 
 constexpr auto POWER_LIMIT_ALIASES =
@@ -336,7 +292,8 @@ constexpr auto LIMIT = QueryMetric{
 	.aliases = POWER_LIMIT_ALIASES,
 	.unit = "W",
 	.description =
-		"Currently enforced power limit; reports the sustained limit when available, with fallback to burst or peak",
+		"Currently enforced power limit of the card domain; the sustained limit where the domain reports one, "
+		"otherwise the burst limit",
 	.source = MetricSource::Static,
 	.groups = MetricGroup::POWER,
 	.getter = [](devInfo &d, MetricValue &out, const MetricCache &) -> ze_result_t { return getBestLimitW(d, out); }};

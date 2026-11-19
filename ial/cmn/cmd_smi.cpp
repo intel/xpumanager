@@ -277,9 +277,8 @@ void cmdSmi::collectMemory(SmiDeviceStats &stats, devInfo *di)
 /**
  * @brief Read the sustained power limit (TDP) for the device.
  *
- * Priority: SUSTAINED → BURST → PEAK → UNKNOWN.
- * Arc/Intel drivers often report the TDP as UNKNOWN level; accept it as a
- * fallback so the display isn't always blank on those devices.
+ * The card domain's sustained limit, otherwise its burst limit, as power.limit
+ * reports it; see power::findReportedLimit().
  */
 void cmdSmi::collectPowerTdp(SmiDeviceStats &stats, devInfo *di)
 {
@@ -289,39 +288,9 @@ void cmdSmi::collectPowerTdp(SmiDeviceStats &stats, devInfo *di)
 		return;
 	}
 
-	std::vector<PowerLimitExt> limits;
-	if (powerHandler->getLimitsExt(limits) != ZE_RESULT_SUCCESS || limits.empty()) {
-		return;
-	}
-
-	// Assign scores: lower = higher priority
-	auto levelPriority = [](zes_power_level_t lvl) -> int {
-		switch (lvl) {
-		case ZES_POWER_LEVEL_SUSTAINED:
-			return 0;
-		case ZES_POWER_LEVEL_BURST:
-			return 1;
-		case ZES_POWER_LEVEL_PEAK:
-			return 2;
-		case ZES_POWER_LEVEL_UNKNOWN:
-			return 3;
-		default:
-			return 4;
-		}
-	};
-
-	const PowerLimitExt *best = nullptr;
-	for (const auto &lim : limits) {
-		if (lim.limitMw == 0) {
-			continue;
-		}
-		if (best == nullptr || levelPriority(lim.level) < levelPriority(best->level)) {
-			best = &lim;
-		}
-	}
-
-	if (best != nullptr) {
-		stats.powerTdpW = static_cast<double>(best->limitMw) / 1000.0;
+	PowerLimitExt limit{};
+	if (powerHandler->getReportedLimit(std::nullopt, limit) == ZE_RESULT_SUCCESS) {
+		stats.powerTdpW = static_cast<double>(limit.limitMw) / 1000.0;
 	}
 }
 

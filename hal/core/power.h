@@ -18,6 +18,8 @@
 #include <functional>
 #include <future>
 #include <mutex>
+#include <optional>
+#include <span>
 
 #define POWER_MONITOR_INTERNAL_PERIOD 80
 #define DEFAULT_THROTTLE_POWER 300
@@ -33,6 +35,7 @@ struct PowerLimitExt
 	zes_power_level_t level; ///< Power level type (e.g., sustained, burst, peak)
 	uint32_t limitMw;		 ///< Power limit value
 	bool locked;			 ///< Indicates if the power limit is locked and cannot be modified
+	zes_power_domain_t domain = ZES_POWER_DOMAIN_UNKNOWN; ///< Power domain that reports the limit
 };
 
 class device; // Forward declaration
@@ -118,6 +121,9 @@ private:
 	void loadThresholdSection(const nlohmann::json &thresholdsJson, const std::string &key,
 							  std::function<void(uint32_t, uint64_t)> setter);
 	static uint32_t parseDeviceId(const std::string &hexKey);
+	static ze_result_t readLimitsExt(zes_pwr_handle_t handle, std::vector<zes_power_limit_ext_desc_t> &descs);
+	static const PowerLimitExt *findLimit(std::span<const PowerLimitExt> limits, zes_power_domain_t domain,
+										  zes_power_level_t level) noexcept;
 
 public:
 	power();
@@ -155,6 +161,24 @@ public:
 	ze_result_t setBurstLimit(uint32_t limit_mw);
 	ze_result_t setPeakLimit(uint32_t limit_ac_mw, uint32_t limit_dc_mw);
 	ze_result_t getLimitsExt(std::vector<PowerLimitExt> &limits);
+	/**
+	 * @brief Finds the limit xpu-smi reports for a device, in one domain and at one level.
+	 *
+	 * The domain is always the card domain; a device without one, or whose card domain could not
+	 * be read, reports no limit. The limit is never taken from another domain or level, also not
+	 * because the one chosen reads 0: xe reports a limit
+	 * whose pcode mailbox read failed as 0, and taking another one showed, for example, the
+	 * critical limit (959 W on CRI) as power.limit.
+	 *
+	 * @param[in] limits The limits, as getLimitsExt() returns them.
+	 * @param[in] level  The level to find; std::nullopt for the enforced limit: sustained where
+	 *                   the domain reports it, otherwise burst, never peak.
+	 * @return The first card-domain limit of that level, whatever its value; nullptr when there is
+	 *         none.
+	 */
+	static const PowerLimitExt *findReportedLimit(std::span<const PowerLimitExt> limits,
+												  std::optional<zes_power_level_t> level) noexcept;
+	ze_result_t getReportedLimit(std::optional<zes_power_level_t> level, PowerLimitExt &limit);
 	ze_result_t setLimitsExt(int32_t tile_id, zes_power_level_t level, uint32_t limit_mw);
 	ze_result_t getDomainLimits(std::map<zes_power_domain_t, std::map<zes_power_level_t, int32_t>> &domainLimits);
 	ze_result_t getMaxPowerLimit(std::string &range);

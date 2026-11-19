@@ -147,6 +147,19 @@ if get_option('with_tests')
   )
   test('bounded_call_tests', bounded_call_test)
 
+  # Pure logic: the NOT_READY retry and the choice of the reported power limit; no GPU.
+  power_limit_test = executable(
+    'power_limit_test',
+    files('test/power_limit_test.cpp'),
+    include_directories: [global_inc, hal_core_inc, oal_inc_dirs],
+    link_with: libxpum_static,
+    dependencies: [doctest_dep, levelzero_dep, igsc_dep, nlohmann_json_dep],
+    link_args: is_linux ? ['-pie'] : [],
+    build_by_default: true,
+    install: false,
+  )
+  test('power_limit_tests', power_limit_test)
+
   # Defines the RAS entry points itself, so it runs without a GPU.
   ras_test = executable(
     'ras_test',
