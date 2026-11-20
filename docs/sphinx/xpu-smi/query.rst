@@ -153,6 +153,7 @@ From an Intel Arc B580 run by a non-root user.
        GFX Firmware Version                  : N/A (requires read-write access to /dev/mei1)
        Platform Info
            Slot Number                       : N/A
+           Peer Type                         : Direct Connected
        Device State                          : normal
        GPU Virtualization Mode
            Virtualization Mode               : physical
@@ -382,6 +383,13 @@ Identity
 
        Source: discovery PCI Slot
      - Physical slot the platform firmware names for the device, e.g. ``GPU Board Slot2``. ``N/A`` when the firmware names none, as on most desktop boards.
+   * - Platform Info > Peer Type
+
+       ``platform_info.peer_type``
+     - Section: ``PCI``
+
+       Source: fixed
+     - What the GPU's fabric links end at. Always ``Direct Connected``: the supported GPUs have no fabric interconnect, so there is no fabric switch between peers.
    * - Device State
 
        ``device_state``

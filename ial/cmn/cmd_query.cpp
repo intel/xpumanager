@@ -77,6 +77,10 @@ using ComputedStatic = std::optional<std::string> (*)(devInfo &dev);
 	return std::string{p->getFuncType() == DEVICE_FUNCTION_TYPE_VIRTUAL ? "virtual" : "physical"};
 }
 
+/// Peer Type names what a GPU's fabric links end at, a fabric switch or the peer GPU. GPUs this
+/// tool supports have no fabric interconnect, so none has a switch in that path.
+[[nodiscard]] std::optional<std::string> peerTypeOf(devInfo &) { return std::string{"Direct Connected"}; }
+
 /** One static property: where its text comes from and which section shows it. */
 struct StaticSpec
 {
@@ -95,6 +99,7 @@ constexpr auto STATIC_TABLE = std::to_array<StaticSpec>({
 	{"part_number",          MetricGroup::IDENTITY, &cmdDiscovery::partNumber,                nullptr,               true},
 	{"virtualization_mode",  MetricGroup::IDENTITY, nullptr,                                  &virtualizationModeOf, false},
 	{"pci_slot",             MetricGroup::PCI,      &cmdDiscovery::pciSlot,                   nullptr,               false},
+	{"peer_type",            MetricGroup::PCI,      nullptr,                                  &peerTypeOf,           false},
 	{"stepping",             MetricGroup::IDENTITY, &cmdDiscovery::stepping,                  nullptr,               false},
 	{"number_of_tiles",      MetricGroup::COMPUTE,  &cmdDiscovery::numberOfTiles,             nullptr,               false},
 	{"number_of_slices",     MetricGroup::COMPUTE,  &cmdDiscovery::numberOfSlices,            nullptr,               false},
@@ -273,6 +278,7 @@ constexpr auto LAYOUT_HEAD = std::to_array<Spec>({
 	staticOf(0, "Board Part Number", "board_part_number", "part_number"),
 	sectionOf(0, "Platform Info", "platform_info"),
 		staticOf(1, "Slot Number", "slot_number", "pci_slot"),
+		staticOf(1, "Peer Type", "peer_type", "peer_type"),
 	staticOf(0, "Device State", "device_state", "device_state"),
 	sectionOf(0, "GPU Virtualization Mode", "gpu_virtualization_mode"),
 		staticOf(1, "Virtualization Mode", "virtualization_mode", "virtualization_mode"),
