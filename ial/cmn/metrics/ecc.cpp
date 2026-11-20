@@ -96,7 +96,8 @@ ze_result_t eccModeGetter(devInfo &d, MetricValue &out, const MetricCache & /*un
 		}
 	}
 	std::optional<bool> eccFlag;
-	if (!sysmanState) {
+	// Only the compute runtime sets the property flag; sysman's core properties leave it clear.
+	if (!sysmanState && d.deviceHdl != nullptr) {
 		ze_device_properties_t devProps{};
 		devProps.stype = ZE_STRUCTURE_TYPE_DEVICE_PROPERTIES;
 		if (d.dev->getDevProps(d.deviceHdl, &devProps) == ZE_RESULT_SUCCESS) {

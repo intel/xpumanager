@@ -367,8 +367,9 @@ static void getMemoryEccStates(devInfo *d, std::string &current, std::string &pe
 		}
 	}
 
+	// Only the compute runtime sets the property flag; sysman's core properties leave it clear.
 	auto zeDevProp = ze_device_properties_t{};
-	if (d->dev->getDevProps(d->deviceHdl, &zeDevProp) == ZE_RESULT_SUCCESS) {
+	if (d->deviceHdl != nullptr && d->dev->getDevProps(d->deviceHdl, &zeDevProp) == ZE_RESULT_SUCCESS) {
 		const std::string fallback = (zeDevProp.flags & ZE_DEVICE_PROPERTY_FLAG_ECC) ? "enabled" : "disabled";
 		current = fallback;
 		pending = fallback;

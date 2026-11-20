@@ -7,6 +7,7 @@
 #ifndef _CMD_SMI_H
 #define _CMD_SMI_H
 
+#include <optional>
 #include "proc_fdinfo.h"
 #include "cmds.h"
 #include "cmd_ps.h"
@@ -46,7 +47,7 @@ struct SmiDeviceStats
 	std::string kmdVersion;
 
 	// Static properties
-	bool eccEnabled = false;
+	std::optional<bool> eccEnabled; ///< nullopt when no source can tell
 
 	// Fan
 	int32_t fanSpeedPct = -1;

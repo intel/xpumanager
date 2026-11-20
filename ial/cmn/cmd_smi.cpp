@@ -169,7 +169,6 @@ void cmdSmi::collectStaticProps(SmiDeviceStats &stats, devInfo *di)
 	ze_device_properties_t zeDevProp = {};
 	if (dev->getDevProps(di->deviceHdl, &zeDevProp) == ZE_RESULT_SUCCESS) {
 		stats.name = zeDevProp.name;
-		stats.eccEnabled = (zeDevProp.flags & ZE_DEVICE_PROPERTY_FLAG_ECC) != 0;
 	} else {
 		zes_device_properties_t zesDevPropFallback = {};
 		if (dev->zesGetDevProps(di->zesDeviceHdl, &zesDevPropFallback) == ZE_RESULT_SUCCESS) {
@@ -192,8 +191,17 @@ void cmdSmi::collectStaticProps(SmiDeviceStats &stats, devInfo *di)
 		// zes_device_properties_t embeds the same core properties, so use them as a fallback.
 		if (stats.name.empty()) {
 			stats.name = zesDevProp.core.name;
-			stats.eccEnabled = (zesDevProp.core.flags & ZE_DEVICE_PROPERTY_FLAG_ECC) != 0;
 		}
+	}
+
+	// Sysman's ECC state is the truth. The core property flag is the fallback, but only the
+	// compute runtime sets it: sysman's core properties leave it clear, which would read as
+	// "Disabled" on a GPU with ECC on, so without a compute handle the state stays unknown.
+	if (zes_device_ecc_properties_t ecc{}; dev->getECC()->getState(di->zesDeviceHdl, &ecc) == ZE_RESULT_SUCCESS &&
+										   ecc.currentState != ZES_DEVICE_ECC_STATE_UNAVAILABLE) {
+		stats.eccEnabled = ecc.currentState == ZES_DEVICE_ECC_STATE_ENABLED;
+	} else if (di->deviceHdl != nullptr) {
+		stats.eccEnabled = (zeDevProp.flags & ZE_DEVICE_PROPERTY_FLAG_ECC) != 0;
 	}
 
 	// PCI BDF address
@@ -610,7 +618,7 @@ TableBuilder cmdSmi::buildGpuTable(const std::vector<SmiDeviceStats> &devStats, 
 		}
 
 		std::string bdfLine = xpum::compat::format("{:<16}  Off", s.pciBdf);
-		std::string eccLine = s.eccEnabled ? "Enabled" : "Disabled";
+		std::string eccLine = s.eccEnabled ? (*s.eccEnabled ? "Enabled" : "Disabled") : "N/A";
 
 		// Row 2: live telemetry per column
 		std::string tempStr = s.tempValid ? xpum::compat::format("{:.0f}C", s.gpuTempC) : "N/A";
