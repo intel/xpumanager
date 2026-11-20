@@ -5,6 +5,7 @@
  */
 
 #include "../proc_fdinfo.h"
+#include "../process_platform.h"
 
 #include <algorithm>
 #include <array>
@@ -13,12 +14,17 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <map>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <sstream>
 #include <string_view>
 #include <unordered_set>
 #include <unistd.h>
 #include <utility>
+#include <fcntl.h>
+#include <unistd.h>
 #include <zes_api.h>
 
 namespace fdinfo {
@@ -719,6 +725,33 @@ std::unordered_map<std::string, uint32_t> engineCountsPerClass(const std::string
 		}
 	}
 	return counts;
+}
+
+RegisteredClient::RegisteredClient(const std::string &pciAddr)
+{
+	for (const std::string &node : deviceNodesForBdf(pciAddr)) {
+		if (std::string_view{node}.substr(node.rfind('/') + 1).starts_with("renderD")) {
+			fd = ::open(node.c_str(), O_RDWR | O_CLOEXEC);
+			return;
+		}
+	}
+}
+
+void registerClient(const std::string &pciAddr)
+{
+	static std::mutex lock;
+	static std::map<std::string, std::unique_ptr<const RegisteredClient>, std::less<>> clients;
+	const std::lock_guard guard{lock};
+	if (!clients.contains(pciAddr)) {
+		clients.emplace(pciAddr, std::make_unique<const RegisteredClient>(pciAddr));
+	}
+}
+
+RegisteredClient::~RegisteredClient()
+{
+	if (fd >= 0) {
+		::close(fd);
+	}
 }
 
 } // namespace fdinfo

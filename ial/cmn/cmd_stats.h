@@ -347,6 +347,9 @@ public:
 	// without RAS error sets needs no Level Zero handle.
 	static ze_result_t collectRasCounters(devInfo *device, DeviceMetrics &metrics);
 
+protected:
+	[[nodiscard]] CommandPlan needs(std::span<char *const> cmdArgs) const override;
+
 private:
 	static ze_result_t runListOfflinePages(std::vector<devInfo> &deviceList, Printer *printer, bool jsonMode);
 	static std::string formatIso8601Timestamp(const std::chrono::system_clock::time_point &timePoint);

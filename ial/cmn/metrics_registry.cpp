@@ -23,6 +23,9 @@
 #include <enginegroup.h>
 #include <functional>
 #include <future>
+#include <map>
+#include <memory>
+#include <mutex>
 #include <iterator>
 #include <memory.h>
 #include <metric.h>
@@ -306,9 +309,15 @@ static std::vector<fdinfo::ProcessSnapshot> fdinfoOf(const devInfo &dev, const f
 	return fdinfoNow != nullptr ? fdinfo::snapshotsFor(*fdinfoNow, pci) : fdinfo::capture(pci);
 }
 
-fdinfo::DeviceSnapshots captureFdinfo(MetricInput inputs)
+fdinfo::DeviceSnapshots captureFdinfo(std::span<const devInfo> devices, MetricInput inputs)
 {
-	return hasInput(inputs, MetricInput::FDINFO) ? fdinfo::captureAll() : fdinfo::DeviceSnapshots{};
+	if (!hasInput(inputs, MetricInput::FDINFO)) {
+		return {};
+	}
+	for (const devInfo &dev : devices) {
+		fdinfo::registerClient(devPciAddr(dev));
+	}
+	return fdinfo::captureAll();
 }
 
 MetricCache populateMetricCacheBegin(devInfo &dev, MetricInput inputs, const fdinfo::DeviceSnapshots *fdinfoNow)
@@ -360,6 +369,7 @@ MetricCache populateMetricCacheBegin(devInfo &dev, MetricInput inputs, const fdi
 		mem->getMemoryRW(&cache.memBefore.read, &cache.memBefore.write, &cache.memMaxBandwidth, &cache.memBefore.ts);
 	}
 	if (hasInput(inputs, MetricInput::FDINFO)) {
+		fdinfo::registerClient(devPciAddr(dev));
 		cache.fdinfoSnap = fdinfoOf(dev, fdinfoNow);
 	}
 	if (hasInput(inputs, MetricInput::EU)) {

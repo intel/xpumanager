@@ -746,6 +746,10 @@ std::pair<ze_result_t, std::string> cmdSmi::collectAndRender(arg_struct *args)
 	const ProcessFacts processFacts{devPciAddrs(deviceList)};
 	fdinfo::DeviceSnapshots fdBefore;
 	if (captureFdinfo) {
+		// Without the compute runtime's own client, an idle GPU would have no fdinfo at all.
+		for (const devInfo &di : deviceList) {
+			fdinfo::registerClient(devPciAddr(di));
+		}
 		fdBefore = fdinfo::captureAll();
 	}
 	const auto fdWindowEnd = std::chrono::steady_clock::now() + SMI_SAMPLE_WINDOW;

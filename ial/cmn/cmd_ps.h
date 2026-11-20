@@ -75,6 +75,9 @@ public:
 										const std::vector<fdinfo::ProcessSnapshot> &after,
 										const ProcessFacts &processFacts, uint64_t deviceMemKiB);
 	[[nodiscard]] static uint64_t deviceMemKiB(const devInfo *dev);
+
+protected:
+	[[nodiscard]] CommandPlan needs(std::span<char *const> cmdArgs) const override;
 };
 
 /// Most an idle runtime context keeps a GPU's engines busy, as a share of time: during
