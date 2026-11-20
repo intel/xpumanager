@@ -24,7 +24,6 @@
 #include <unistd.h>
 #include <utility>
 #include <fcntl.h>
-#include <unistd.h>
 #include <zes_api.h>
 
 namespace fdinfo {
@@ -739,11 +738,15 @@ RegisteredClient::RegisteredClient(const std::string &pciAddr)
 
 void registerClient(const std::string &pciAddr)
 {
-	static std::mutex lock;
-	static std::map<std::string, std::unique_ptr<const RegisteredClient>, std::less<>> clients;
+	// Never destroyed: a sampling thread still running while the process exits may call this.
+	// The clients' fds close with the process.
+	static auto &lock = *new std::mutex;
+	static auto &clients = *new std::map<std::string, std::unique_ptr<const RegisteredClient>, std::less<>>;
 	const std::lock_guard guard{lock};
+	// Constructed before it is inserted, so a client that throws leaves no entry behind.
 	if (!clients.contains(pciAddr)) {
-		clients.emplace(pciAddr, std::make_unique<const RegisteredClient>(pciAddr));
+		auto client = std::make_unique<const RegisteredClient>(pciAddr);
+		clients.emplace(pciAddr, std::move(client));
 	}
 }
 
