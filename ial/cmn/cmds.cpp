@@ -7,10 +7,24 @@
 #include "cmds.h"
 #include "driver_util.h"
 #include <algorithm>
+#include <cstdarg>
+#include <cstdio>
 #include <iterator>
 #include <ranges>
 #include <string_view>
 #include <tuple>
+
+// Out of line: GCC 13 at -O3 inlines these into emplace_back on an empty vector
+// and then warns that the write lands in a zero-sized region (a false positive).
+helpCmd::helpCmd(GAP gap, const char *fmt, ...) : char_gap{static_cast<int>(gap)}
+{
+	va_list args;
+	va_start(args, fmt);
+	vsnprintf(line, sizeof(line), fmt, args);
+	va_end(args);
+}
+
+helpCmd::helpCmd(GAP gap) : char_gap{static_cast<int>(gap)} {}
 
 /**
  * @brief Prints formatted help information for command line interfaces

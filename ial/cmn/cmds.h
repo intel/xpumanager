@@ -37,26 +37,12 @@ enum HELP
 
 struct helpCmd
 {
-	char line[MAX_PATH];
-	int char_gap;
+	char line[MAX_PATH]{};
+	int char_gap{};
 
-	// Default constructor
-	helpCmd() { memset(line, 0, sizeof(line)); }
-
-	helpCmd(GAP gap, const char *fmt, ...)
-	{
-		char_gap = (int)gap;
-		va_list args;
-		va_start(args, fmt);
-		vsnprintf(line, sizeof(line), fmt, args);
-		va_end(args);
-	}
-
-	helpCmd(GAP gap)
-	{
-		char_gap = (int)gap;
-		memset(line, 0, MAX_PATH);
-	}
+	helpCmd() = default;
+	helpCmd(GAP gap, const char *fmt, ...);
+	explicit helpCmd(GAP gap);
 };
 
 struct arg_struct

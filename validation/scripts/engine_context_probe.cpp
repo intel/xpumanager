@@ -446,8 +446,12 @@ struct Config
 		l0InitAndAlloc(s, cfg.deviceIndex, cfg.bytes);
 		if (cfg.syncFd >= 0) {
 			const char ready = 'R';
-			(void)write(cfg.syncFd, &ready, 1);
+			const bool signalled = write(cfg.syncFd, &ready, 1) == 1;
 			close(cfg.syncFd);
+			if (!signalled) {
+				std::cerr << "idler error: cannot signal readiness to the parent\n";
+				return 1;
+			}
 		}
 		waitUntilStop(cfg.duration);
 		return 0;
