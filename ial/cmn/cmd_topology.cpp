@@ -5,6 +5,7 @@
  */
 
 #include "cmd_topology.h"
+#include "absent.h"
 #include "debug.h"
 #include <CLI/CLI.hpp>
 #include "printer.h"
@@ -269,6 +270,13 @@ void TopologyTextPrinter::print(nlohmann::ordered_json *jsonObj)
 
 	if (const auto msg = jsonObj->value("message", ""); !msg.empty()) {
 		PRINT("{}", xpum::compat::format("{}\n", msg).c_str());
+		return;
+	}
+
+	// A P2P matrix the run could not query: its absent value, with the reason.
+	if (const auto it = jsonObj->find("unavailable"); it != jsonObj->end() && it->is_string()) {
+		PRINT("P2P {}: {}\n", jsonObj->value("p2p_capability", std::string{}),
+			  forText(it->get_ref<const std::string &>()));
 		return;
 	}
 
@@ -1017,6 +1025,21 @@ ze_result_t cmdTopology::buildP2PMatrix(arg_struct *args, P2PCapability capabili
 	}
 
 	const auto deviceCount = deviceList.size();
+	const std::string capKey{capabilityKey(capability)};
+
+	// Every capability but fabric connectivity is a compute runtime query, which DISABLE_ZE_ENV can turn off.
+	const bool computeRuntimeAbsent =
+		std::ranges::any_of(deviceList, [](const devInfo &d) { return d.deviceHdl == nullptr; });
+	if (capability != P2PCapability::Fabric && computeRuntimeAbsent) {
+		// The document keeps its shape, with nothing in it; "unavailable" says the matrix is absent.
+		*jsonObj = {{"p2p", true},
+					{"p2p_capability", capKey},
+					{"headers", nlohmann::ordered_json::array()},
+					{"matrix", nlohmann::ordered_json::array()},
+					{"p2p_list", nlohmann::ordered_json::array()},
+					{"unavailable", computeRuntimeWithheld() ? absent(NEEDS_ZEINIT) : std::string{"N/A"}}};
+		return ZE_RESULT_SUCCESS;
+	}
 
 	// Pre-collect fabric port data only for the "n" capability to avoid redundant
 	// ZES calls for the other capability types.
@@ -1030,8 +1053,6 @@ ze_result_t cmdTopology::buildP2PMatrix(arg_struct *args, P2PCapability capabili
 	headers.reserve(deviceCount);
 	std::ranges::transform(deviceList, std::back_inserter(headers),
 						   [](const devInfo &d) { return xpum::compat::format("GPU {}", d.index); });
-
-	const std::string capKey{capabilityKey(capability)};
 
 	std::vector<nlohmann::ordered_json> matrixData;
 	std::vector<nlohmann::ordered_json> p2pList;
@@ -1146,8 +1167,10 @@ void declareOptions(CLI::App &sub, TopologyCmdMap &cmds, std::string &xmlFile)
  *
  * @param[in] cmdArgs  argv tokens after the subcommand name.
  *
- * @retval {.driver = DriverMode::None}  @p cmdArgs is empty or does not parse.
- * @retval {.driver = DriverMode::Full}  --p2p.
+ * @retval {.driver = DriverMode::None}  @p cmdArgs is empty, does not parse, or --p2p without -m names no
+ *                                       P2P capability.
+ * @retval {}                            -m, which run() acts on before --p2p.
+ * @retval {.driver = DriverMode::Full}  --p2p, except --p2p n (fabric), which sysman reports.
  * @retval {}                            Otherwise.
  */
 CommandPlan cmdTopology::needs(std::span<char *const> cmdArgs) const
@@ -1162,8 +1185,18 @@ CommandPlan cmdTopology::needs(std::span<char *const> cmdArgs) const
 	if (!parsesCleanly(sub, cmdArgs)) {
 		return {.driver = DriverMode::None};
 	}
+	// run() gives -m precedence over --p2p; the plan follows the action run() takes.
+	if (parsed[topologyCmdType::TOPOLOGY_MATRIX].enabled) {
+		return {};
+	}
 	if (parsed[topologyCmdType::TOPOLOGY_P2P].enabled) {
-		return {.driver = DriverMode::Full};
+		const auto cap = parseP2PCapability(parsed[topologyCmdType::TOPOLOGY_P2P].val);
+		if (!cap) {
+			return {.driver = DriverMode::None};
+		}
+		if (*cap != P2PCapability::Fabric) {
+			return {.driver = DriverMode::Full};
+		}
 	}
 	return {};
 }

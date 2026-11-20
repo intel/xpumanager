@@ -6,6 +6,7 @@
 #ifndef _CMD_QUERY_H
 #define _CMD_QUERY_H
 
+#include "requirements.h"
 #include "cmd_ps.h"
 #include "cmds.h"
 #include "metrics_registry.h"
@@ -32,15 +33,6 @@ inline constexpr std::string_view LOG_BANNER = "==============XPU-SMI LOG=======
 
 /// The result of each getter that produced no value, by field name.
 using MetricFailures = std::unordered_map<std::string_view, ze_result_t>;
-
-/** What reading a row's value can need beyond what any caller has. */
-enum class Requirement : uint8_t
-{
-	None,
-	SysAdmin,  ///< CAP_SYS_ADMIN: PCI configuration space past its first 64 bytes
-	Perfmon,   ///< CAP_PERFMON: the engine busyness counters
-	MeiDevice, ///< Read-write access to the device's MEI node, for the GSC firmware
-};
 
 /// What the caller lacks for a requirement, as "requires ...", or nothing when it is met.
 using AccessCheck = std::function<std::optional<std::string>(Requirement)>;

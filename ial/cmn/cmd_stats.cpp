@@ -5,6 +5,7 @@
  */
 
 #include "cmd_stats.h"
+#include "absent.h"
 #include <temperature_ext.h>
 #include "debug.h"
 #include <CLI/CLI.hpp>
@@ -1860,6 +1861,11 @@ ze_result_t cmdStats::collectDeviceStats(devInfo *device, size_t sampleCount, st
 		}
 	}
 
+	if (collectEuMetrics && euWithheldByZeInit()) {
+		for (const char *key : {"eu_active_percent", "eu_stall_percent", "eu_idle_percent"}) {
+			deviceJson["utilization"][key] = absent(NEEDS_ZEINIT);
+		}
+	}
 	if (metrics.euMetrics.valid) {
 		for (const auto &[tileId, samples] : metrics.euMetrics.activePerTile) {
 			SummaryStats stats = computeSummaryStats(samples);
@@ -2163,6 +2169,11 @@ void StatsTextPrinter::addPerTileMetricRows(TableBuilder &table, const nlohmann:
 	}
 
 	const auto &metric = *metricPtr;
+	// An absent value, e.g. absent(NEEDS_ZEINIT).
+	if (metric.is_string()) {
+		table.addRow(label, forText(metric.get_ref<const std::string &>()));
+		return;
+	}
 	if (!metric.is_object() || metric.empty()) {
 		table.addRow(label, "N/A");
 		return;
@@ -2872,9 +2883,6 @@ namespace {
 
 using StatsCmdMap = std::unordered_map<statsCmdType, statsCmdStruct>;
 
-// EU metrics are stats' only compute-runtime (zet) consumer.
-constexpr std::array STATS_EU_FEATURES{OptionalFeature{"EU metrics (--eu)", Privilege::PerfObserve, DriverMode::Full}};
-
 /// Clears @p cmds and declares stats' options on @p sub, bound into it. run() and needs() share it.
 void declareOptions(CLI::App &sub, StatsCmdMap &cmds)
 {
@@ -2921,7 +2929,7 @@ CommandPlan cmdStats::needs(std::span<char *const> cmdArgs) const
 	}
 	CommandPlan plan;
 	if (parsed[STATS_EU].enabled) {
-		plan.optional = STATS_EU_FEATURES;
+		plan.optional = EU_FEATURES;
 	}
 	return plan;
 }

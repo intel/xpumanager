@@ -23,9 +23,6 @@
 #include <enginegroup.h>
 #include <functional>
 #include <future>
-#include <map>
-#include <memory>
-#include <mutex>
 #include <iterator>
 #include <memory.h>
 #include <metric.h>

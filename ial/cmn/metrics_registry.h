@@ -464,7 +464,6 @@ void discardMemBandwidthSpike(std::span<devInfo> devices, std::span<MetricCache>
 using MetricValue = std::string;
 
 // ── QueryMetric ────────────────────────────────────────────────────────────────
-
 struct QueryMetric
 {
 	std::string_view name; /**< xpu-smi query field name, e.g. "temperature.gpu" */
@@ -492,6 +491,12 @@ struct QueryMetric
 	 * device runs, and is safe to run on its own thread alongside the device's other getters.
 	 */
 	bool readsFirmware = false;
+	/**
+	 * Only the compute runtime reports the value, so a query that selects it asks for zeInit.
+	 * Without it, the getter returns ZE_RESULT_ERROR_UNINITIALIZED. The EU fields declare
+	 * MetricInput::EU instead.
+	 */
+	bool needsComputeRuntime = false;
 	ze_result_t (*getter)(devInfo &d, MetricValue &out, const MetricCache &cache);
 };
 

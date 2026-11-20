@@ -4,6 +4,7 @@
  */
 
 #include "cmd_query.h"
+#include "absent.h"
 #include "printer.h"
 #include "bounded_call.h"
 #include "cmd_discovery.h"
@@ -141,37 +142,6 @@ constexpr auto STATIC_TABLE = std::to_array<StaticSpec>({
 		return std::nullopt;
 	}
 	return value;
-}
-
-/**
- * @brief Says what the caller lacks to read a value with @p requirement.
- *
- * @param[in] requirement What the value needs.
- * @param[in] meiPath     The device's MEI node, for Requirement::MeiDevice; empty when it has none.
- *
- * @retval reason  "requires ..." naming what is missing.
- * @retval nullopt The requirement is met, or there is none.
- */
-[[nodiscard]] std::optional<std::string> missingAccess(Requirement requirement, const std::string &meiPath)
-{
-	switch (requirement) {
-	case Requirement::SysAdmin:
-	case Requirement::Perfmon: {
-		const auto cap = requirement == Requirement::SysAdmin ? Capability::SysAdmin : Capability::Perfmon;
-		if (hasCapability(cap)) {
-			return std::nullopt;
-		}
-		return "requires " + std::string{capabilityName(cap)};
-	}
-	case Requirement::MeiDevice:
-		if (meiPath.empty() || canReadWrite(meiPath)) {
-			return std::nullopt;
-		}
-		return "requires read-write access to " + meiPath;
-	case Requirement::None:
-		break;
-	}
-	return std::nullopt;
 }
 
 // ---------------------------------------------------------------------------------------
@@ -469,13 +439,19 @@ struct BuildContext
  *        cause is known and worth telling.
  *
  * @param[in] result The getter's result.
+ * @param[in] field  The field it read.
  *
  * @retval "driver did not respond" CALL_ABANDONED: the call did not return in time.
+ * @retval NEEDS_ZEINIT             Only the compute runtime reports @p field, and DISABLE_ZE_ENV left it out.
  * @retval empty                    Anything else.
  */
-[[nodiscard]] constexpr std::string_view absentReasonOf(ze_result_t result) noexcept
+[[nodiscard]] std::string_view absentReasonOf(ze_result_t result, const metrics::QueryMetric &field) noexcept
 {
-	return result == CALL_ABANDONED ? "driver did not respond" : std::string_view{};
+	if (result == CALL_ABANDONED) {
+		return "driver did not respond";
+	}
+	const bool withheld = result != ZE_RESULT_SUCCESS && field.needsComputeRuntime && computeRuntimeWithheld();
+	return withheld ? NEEDS_ZEINIT : std::string_view{};
 }
 
 [[nodiscard]] QueryNode leafOf(std::string_view label, std::string_view key, std::optional<std::string> value,
@@ -566,7 +542,7 @@ void buildRows(std::span<const Spec> rows, const BuildContext &ctx, std::vector<
 		}
 		// A row left out when absent stays out: after a failure, whether the device has it is unknown.
 		if (!node.value && node.absentReason.empty() && !node.hideWhenAbsent) {
-			node.absentReason = absentReasonOf(failure);
+			node.absentReason = absentReasonOf(failure, *field);
 		}
 		if (!node.value && node.absentReason.empty() && ctx.notes.verbose) {
 			node.absentText = absentTextOf(failure);
@@ -578,7 +554,14 @@ void buildRows(std::span<const Spec> rows, const BuildContext &ctx, std::vector<
 		if (known == nullptr || !shown(known->group, ctx.selection) || !ctx.staticProps.has(spec.source)) {
 			return std::nullopt;
 		}
-		return leafOf(spec.label, spec.key, ctx.staticProps.get(spec.source));
+		auto value = ctx.staticProps.get(spec.source);
+		// A property getter writes an absent value with its reason; the report shows the reason in text only.
+		const auto reason = value ? absentReason(*value) : std::nullopt;
+		auto node = leafOf(spec.label, spec.key, reason ? std::nullopt : std::move(value));
+		if (reason) {
+			node.absentReason = std::string{*reason};
+		}
+		return node;
 	}
 	default: {
 		const auto *busId = registered(BUS_ID_FIELD);
@@ -1214,9 +1197,11 @@ RenderedFrame QuerySession::renderFrame()
 		frameFdinfo.start = metrics::captureFdinfo(devices, inputs);
 		if (firstFrame) {
 			const auto windowEnd = std::chrono::steady_clock::now() + metrics::detail::SAMPLE_WINDOW;
-			const auto captureAtWindowEnd = [this, windowEnd] {
+			// The capture above registered every device's client, so this thread needs no device:
+			// the sampling threads use the same devInfo objects meanwhile.
+			const auto captureAtWindowEnd = [frameInputs = inputs, windowEnd] {
 				xpum::watchdog::sleepUntil(windowEnd);
-				return metrics::captureFdinfo(devices, inputs);
+				return metrics::captureFdinfo({}, frameInputs);
 			};
 			frameFdinfo.windowEnd = std::async(std::launch::async, captureAtWindowEnd).share();
 		}

@@ -13,8 +13,8 @@
 #include <map>
 #include <string_view>
 
-// Shown for properties whose only data source is restricted to privileged users
-inline constexpr char NA_REQUIRES_ROOT[] = "N/A (Requires Root)";
+/// Why a value only root can read is absent; see absent().
+inline constexpr std::string_view REQUIRES_ROOT = "Requires Root";
 
 /**
  * @brief Discovery-specific text printer that formats discovery output as human-readable text

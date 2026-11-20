@@ -7,6 +7,7 @@
 #define _CLI_PARSER_H
 
 #include "../cli.h"
+#include "absent.h"
 #include <debug.h>
 #include <algorithm>
 #include <concepts>
@@ -30,11 +31,12 @@ template <typename T> std::unique_ptr<cmds> createInstance() { return std::make_
  * @brief Runs @p body once @p plan is admitted for the user and its driver is up.
  *
  * The one path every invocation takes, subcommand or top-level form. A missing
- * required capability is refused before any driver call. Each skipped optional
- * feature gets one notice after @p body has printed its output and restored
- * the normal screen.
+ * required capability is refused before any driver call. The compute runtime
+ * (zeInit) is not initialized when DISABLE_ZE_ENV turns it off. Each skipped
+ * optional feature, and a plan the missing option cut short, gets one notice
+ * after @p body has printed its output and restored the normal screen.
  *
- * @param[in,out] args     Holds the privileges in effect; receives the driver.
+ * @param[in,out] args     Receives the driver. The privileges in effect come from runAccess().
  * @param[in]     command  Name used in diagnostics, e.g. "vgpu" or "--query-gpu".
  * @param[in]     plan     What the invocation needs.
  * @param[in]     body     Runs the command.
@@ -48,7 +50,9 @@ template <std::invocable Body>
 [[nodiscard]] int runPlanned(arg_struct *args, std::string_view command, const CommandPlan &plan, Body &&body,
 							 bool recoverable = false)
 {
-	const Resolution admitted = resolve(plan, args->held);
+	const RunAccess &access = runAccess();
+	const DriverMode ceiling = access.zeInitAllowed ? DriverMode::Full : DriverMode::SysmanOnly;
+	const Resolution admitted = resolve(plan, access.held, ceiling);
 	if (!admitted.permitted()) {
 		ERR("{} requires {}. Re-run with sudo.\n", command, describeAll(admitted.missing));
 		return 1;
@@ -57,9 +61,22 @@ template <std::invocable Body>
 		return *rc;
 	}
 	const int rc = std::invoke(std::forward<Body>(body));
+	// A command that failed has already said why; what it would have left out is beside the point.
+	if (rc != 0) {
+		return rc;
+	}
 	for (const OptionalFeature &f : admitted.skipped | std::views::filter(&OptionalFeature::announce)) {
-		INFO("{}: {} omitted: needs {}. Re-run with sudo for the full output.\n", command, f.name,
-			 describeAll(f.capability));
+		const bool alsoZeInit = f.driver > ceiling;
+		INFO("{}: {} omitted: needs {}. Re-run with sudo{}{} for the full output.\n", command, f.name,
+			 describeAll(f.capability), alsoZeInit ? " and without " : "",
+			 alsoZeInit ? DISABLE_ZE_ENV : std::string_view{});
+	}
+	for (const OptionalFeature &f : admitted.withheld) {
+		INFO("{}: {} omitted: {} is set.\n", command, f.name, DISABLE_ZE_ENV);
+	}
+	if (admitted.baselineWithheld) {
+		INFO("{}: {} is set, so values that need the compute runtime read \"N/A ({})\".\n", command, DISABLE_ZE_ENV,
+			 NEEDS_ZEINIT);
 	}
 	return rc;
 }

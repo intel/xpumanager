@@ -616,18 +616,45 @@ static std::optional<EuMetricsData> collectEuMetrics(const devInfo &dev)
 }
 
 namespace {
-// EU metrics are ps's only compute-runtime (zet) consumer, so they alone raise the driver to Full.
-constexpr std::array PS_FEATURES{OptionalFeature{"EU active/stall columns", Privilege::PerfObserve, DriverMode::Full}};
+
+using PsCmdMap = std::unordered_map<psCmdType, psCmdStruct>;
+
+/// Clears @p cmds and declares ps' options on @p sub, bound into it. run() and needs() share it.
+void declareOptions(CLI::App &sub, PsCmdMap &cmds)
+{
+	for (auto &[k, v] : cmds) {
+		v.enabled = false;
+		v.val.clear();
+	}
+	sub.set_help_flag("-h,--help", "Print this help message and exit");
+	sub.add_flag("-j,--json", cmds[psCmdType::PS_JSON].enabled, "Print result in JSON format");
+	sub.add_flag("-a,--all", cmds[psCmdType::PS_ALL].enabled,
+				 "Also list idle runtime contexts a multi-GPU process holds on GPUs it is not using");
+	sub.add_option("-d,--device,--id", cmds[psCmdType::PS_DEVICE].val,
+				   "Device index or BDF address, comma-separated for multiple (e.g. 0,1)")
+		->each([&cmds](const std::string &) { cmds[psCmdType::PS_DEVICE].enabled = true; });
+}
+
 } // namespace
 
 /**
  * @brief ps is sysman-only unless the EU columns are available.
  *
- * @param[in] cmdArgs  argv tokens after the subcommand name (unused).
+ * @param[in] cmdArgs  argv tokens after the subcommand name.
  *
- * @retval {.driver = DriverMode::SysmanOnly, .optional = EU columns}  Always.
+ * @retval {.driver = DriverMode::None}  @p cmdArgs does not parse; run() reports why.
+ * @retval {.optional = EU_FEATURES}     Otherwise.
  */
-CommandPlan cmdPs::needs(UNUSED std::span<char *const> cmdArgs) const { return {.optional = PS_FEATURES}; }
+CommandPlan cmdPs::needs(std::span<char *const> cmdArgs) const
+{
+	PsCmdMap parsed = psCmds;
+	CLI::App sub;
+	declareOptions(sub, parsed);
+	if (!parsesCleanly(sub, cmdArgs)) {
+		return {.driver = DriverMode::None};
+	}
+	return {.optional = EU_FEATURES};
+}
 
 /**
  * @brief Executes the ps run.
@@ -640,20 +667,8 @@ int cmdPs::run(arg_struct *args)
 	std::vector<devInfo> deviceList;
 	std::unique_ptr<Printer> printer;
 
-	// Reset state
-	for (auto &[k, v] : psCmds) {
-		v.enabled = false;
-		v.val.clear();
-	}
-
 	CLI::App sub{"List running GPU processes", "ps"};
-	sub.set_help_flag("-h,--help", "Print this help message and exit");
-	sub.add_flag("-j,--json", psCmds[psCmdType::PS_JSON].enabled, "Print result in JSON format");
-	sub.add_flag("-a,--all", psCmds[psCmdType::PS_ALL].enabled,
-				 "Also list idle runtime contexts a multi-GPU process holds on GPUs it is not using");
-	sub.add_option("-d,--device,--id", psCmds[psCmdType::PS_DEVICE].val,
-				   "Device index or BDF address, comma-separated for multiple (e.g. 0,1)")
-		->each([&](const std::string &) { psCmds[psCmdType::PS_DEVICE].enabled = true; });
+	declareOptions(sub, psCmds);
 
 	try {
 		sub.parse(args->argc - 1, args->argv + 1);

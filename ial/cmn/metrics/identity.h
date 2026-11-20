@@ -256,7 +256,12 @@ inline std::span<const QueryMetric> getIdentityMetrics() noexcept
 						   "and stepping; newer devices have higher values",
 			.source = MetricSource::Static,
 			.groups = MetricGroup::IDENTITY,
+			.needsComputeRuntime = true,
 			.getter = [](devInfo &d, MetricValue &out, const MetricCache &) -> ze_result_t {
+				// Sysman's core properties do not fill the extension; only the compute runtime does.
+				if (d.deviceHdl == nullptr) {
+					return ZE_RESULT_ERROR_UNINITIALIZED;
+				}
 				ze_device_ip_version_ext_t ip{};
 				ip.stype = ZE_STRUCTURE_TYPE_DEVICE_IP_VERSION_EXT;
 				ze_device_properties_t props{};

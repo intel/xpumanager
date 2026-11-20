@@ -50,8 +50,7 @@ struct arg_struct
 {
 	int argc;
 	char **argv;
-	driver sm;						 // sm is short for sysman
-	Privilege held{Privilege::NONE}; // resolved once in main(), before driver init
+	driver sm; // sm is short for sysman
 };
 
 /// argv tokens after the subcommand name, i.e. argv[2..argc).

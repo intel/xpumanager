@@ -80,6 +80,32 @@ These options are available at the top level (without a subcommand), except
    card unusable or off the PCI bus. It starts again, with the full timeout, once the
    operation ends.
 
+Environment
+-----------
+
+.. envvar:: XPU_SMI_DISABLE_ZE
+
+   Set to ``true`` (or ``1``, ``yes``, ``on``) to keep every command from initializing the Level
+   Zero compute runtime (``zeInit``), which opens a context and command queues on every GPU and
+   may be unwanted next to the workloads being observed. ``xpu-smi`` then reads the GPUs through Sysman
+   alone. Unset, or any other value, the compute runtime is initialized where a command needs it.
+
+   A few values have no Sysman source. With the variable set, text reports show them as
+   ``N/A (needs zeInit)``, or leave them out where a table has no room for them; comma-separated
+   and JSON output show them as plain ``N/A`` (``null`` in ``query --json``). The command also
+   prints a notice on stderr. The values are:
+
+   - the EU fields (``eu.active``, ``eu.stall``, ``eu.idle``) of ``--query-gpu`` and ``dump``,
+     ``stats --eu``, and the EU columns of ``ps``, which also need the observation privilege
+   - ``ip_version`` (``GPU IP Version`` in ``query``)
+   - in ``discovery -d``, ``discovery --dump`` and ``query``: the number of EUs, the physical EU
+     SIMD width, the maximum memory allocation size, the free memory size, the memory type when
+     Sysman cannot name it, and the ECC state when Sysman cannot read it
+   - ``topology --p2p`` for every capability except ``n`` (fabric)
+
+Text reports likewise name a missing permission, e.g. ``N/A (requires CAP_SYS_ADMIN)`` for the
+PCIe link in ``discovery -d``; comma-separated and JSON output show plain ``N/A``.
+
 Synopsis
 --------
 

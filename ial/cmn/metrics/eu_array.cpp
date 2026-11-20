@@ -22,6 +22,17 @@ namespace metrics::eu_array {
 
 namespace {
 
+/// One fraction of the cached EU sample.
+[[nodiscard]] ze_result_t euFraction(const MetricCache &cache, MetricValue &out, uint64_t EuMetricsData::*part)
+{
+	if (!cache.euAvail || cache.euSample.scaleFactor == 0) {
+		return ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
+	}
+	out = xpum::compat::format("{}", static_cast<double>(cache.euSample.*part) /
+										 static_cast<double>(cache.euSample.scaleFactor));
+	return ZE_RESULT_SUCCESS;
+}
+
 constexpr auto ACTIVE = QueryMetric{
 	// NOLINT(readability-identifier-naming)
 	.name = "eu.active",
@@ -31,12 +42,7 @@ constexpr auto ACTIVE = QueryMetric{
 	.groups = MetricGroup::EU_ARRAY | MetricGroup::UTILIZATION,
 	.inputs = MetricInput::EU,
 	.getter = [](devInfo & /*d*/, MetricValue &out, const MetricCache &cache) -> ze_result_t {
-		if (!cache.euAvail || cache.euSample.scaleFactor == 0) {
-			return ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
-		}
-		out = xpum::compat::format("{}", static_cast<double>(cache.euSample.euActive) /
-											 static_cast<double>(cache.euSample.scaleFactor));
-		return ZE_RESULT_SUCCESS;
+		return euFraction(cache, out, &EuMetricsData::euActive);
 	}};
 
 constexpr auto STALL = QueryMetric{
@@ -48,12 +54,7 @@ constexpr auto STALL = QueryMetric{
 	.groups = MetricGroup::EU_ARRAY | MetricGroup::UTILIZATION,
 	.inputs = MetricInput::EU,
 	.getter = [](devInfo & /*d*/, MetricValue &out, const MetricCache &cache) -> ze_result_t {
-		if (!cache.euAvail || cache.euSample.scaleFactor == 0) {
-			return ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
-		}
-		out = xpum::compat::format("{}", static_cast<double>(cache.euSample.euStall) /
-											 static_cast<double>(cache.euSample.scaleFactor));
-		return ZE_RESULT_SUCCESS;
+		return euFraction(cache, out, &EuMetricsData::euStall);
 	}};
 
 constexpr auto IDLE = QueryMetric{
@@ -65,12 +66,7 @@ constexpr auto IDLE = QueryMetric{
 	.groups = MetricGroup::EU_ARRAY | MetricGroup::UTILIZATION,
 	.inputs = MetricInput::EU,
 	.getter = [](devInfo & /*d*/, MetricValue &out, const MetricCache &cache) -> ze_result_t {
-		if (!cache.euAvail || cache.euSample.scaleFactor == 0) {
-			return ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
-		}
-		out = xpum::compat::format("{}", static_cast<double>(cache.euSample.euIdle) /
-											 static_cast<double>(cache.euSample.scaleFactor));
-		return ZE_RESULT_SUCCESS;
+		return euFraction(cache, out, &EuMetricsData::euIdle);
 	}};
 
 constexpr auto ALL = std::to_array<QueryMetric>({ACTIVE, STALL, IDLE});

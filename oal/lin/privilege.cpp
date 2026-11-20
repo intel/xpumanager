@@ -24,6 +24,12 @@ constexpr unsigned CAP_PERFMON_BIT = 38;
 
 [[nodiscard]] constexpr bool hasBit(std::uint64_t mask, unsigned bit) noexcept { return ((mask >> bit) & 1U) != 0; }
 
+/// The kernel's perfmon_capable(): CAP_PERFMON, or CAP_SYS_ADMIN, which grants what it does.
+[[nodiscard]] constexpr bool isPerfmonCapable(std::uint64_t caps) noexcept
+{
+	return hasBit(caps, CAP_PERFMON_BIT) || hasBit(caps, CAP_SYS_ADMIN_BIT);
+}
+
 } // namespace
 
 namespace privilege_detail {
@@ -43,8 +49,7 @@ Privilege evaluate(const Credentials &c)
 	// Observation and perf events are capability checks: perfmon_capable() is
 	// CAP_PERFMON or CAP_SYS_ADMIN, so a root without them is not trusted. Only
 	// when CapEff cannot be read does euid 0 stand in for the full set.
-	const std::uint64_t caps = c.capEff.value_or(c.euid == 0 ? ~std::uint64_t{0} : 0);
-	const bool perfmonCapable = hasBit(caps, CAP_PERFMON_BIT) || hasBit(caps, CAP_SYS_ADMIN_BIT);
+	const bool perfmonCapable = isPerfmonCapable(c.capEff.value_or(c.euid == 0 ? ~std::uint64_t{0} : 0));
 
 	// The knob of each loaded driver must allow it: a device is driven by only
 	// one of them, and which one is not known before driver init.
@@ -147,8 +152,7 @@ bool hasCapability(Capability cap) noexcept
 		if (!caps) {
 			return geteuid() == 0;
 		}
-		const bool sysAdmin = hasBit(*caps, CAP_SYS_ADMIN_BIT);
-		return cap == Capability::SysAdmin ? sysAdmin : sysAdmin || hasBit(*caps, CAP_PERFMON_BIT);
+		return cap == Capability::SysAdmin ? hasBit(*caps, CAP_SYS_ADMIN_BIT) : isPerfmonCapable(*caps);
 	} catch (...) {
 		return geteuid() == 0;
 	}

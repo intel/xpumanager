@@ -6,6 +6,7 @@
 
 #include "printer.h"
 #include "debug.h"
+#include "absent.h"
 #include <string>
 #include <vector>
 #include <map>
@@ -30,7 +31,8 @@ JsonPrinter::JsonPrinter() : Printer() {}
  */
 void JsonPrinter::print(nlohmann::ordered_json *jsonObj)
 {
-	PRINT("{}\n", jsonText(*jsonObj, 4).c_str()); // Pretty print JSON with 4 spaces
+	// Programs read JSON: a value is absent or not. The text printers say why.
+	PRINT("{}\n", jsonText(jsonForData(*jsonObj), 4).c_str()); // Pretty print JSON with 4 spaces
 }
 
 /**

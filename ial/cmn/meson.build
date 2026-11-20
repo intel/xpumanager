@@ -12,6 +12,7 @@ ial_cmn_sources = files(
   'metrics/pci.cpp',
   'metrics/power.cpp',
   'metrics/ecc.cpp',
+  'absent.cpp',
   'cmd_amc.cpp',
   'cmd_config.cpp',
   'cmd_crashlog.cpp',

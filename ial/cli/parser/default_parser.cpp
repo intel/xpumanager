@@ -356,12 +356,16 @@ void DefaultParser::printExtraOptions()
 	PRINT("  --timeout=<sec>             Abort with exit code 124 after <sec> seconds without progress\n");
 	PRINT("                              (default: 60, plus 5 per GPU on Linux; 0 = off;\n");
 	PRINT("                              any command, any position)\n");
+	PRINT("\nEnvironment:\n");
+	PRINT("  XPU_SMI_DISABLE_ZE=true     Never initialize the Level Zero compute runtime (zeInit), which opens a\n");
+	PRINT("                              context on every GPU; values only it reports read \"N/A (needs zeInit)\"\n");
 }
 
 std::optional<int> DefaultParser::handleTopLevel(arg_struct *args, const std::vector<std::unique_ptr<cmds>> &cmdList)
 {
 	if (args->argc == 1) {
-		return runPlanned(args, progName(), CommandPlan{}, [&] { return runSmiWithLoop(args, 0, 0); });
+		return runPlanned(args, progName(), CommandPlan{.optional = DEFAULT_VIEW_FEATURES},
+						  [&] { return runSmiWithLoop(args, 0, 0); });
 	}
 
 	if (!STRCASECMP(args->argv[1], "help")) {
@@ -482,7 +486,7 @@ std::optional<int> DefaultParser::handleTopLevel(arg_struct *args, const std::ve
 	if (argvVec.empty()) {
 		const auto fmt = buildQueryFormat(pre, formatStr);
 		const int loopMs = (fmt.count > 0 && fmt.loopMs <= 0) ? 1000 : fmt.loopMs;
-		return runPlanned(args, progName(), CommandPlan{}, [&] {
+		return runPlanned(args, progName(), CommandPlan{.optional = DEFAULT_VIEW_FEATURES}, [&] {
 			return runSmiWithLoop(args, loopMs, fmt.count, stdoutIsTerminal() && pre.logFilePath.empty(), pre.showAll);
 		});
 	}

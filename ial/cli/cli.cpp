@@ -163,7 +163,7 @@ void setPrintLvl(arg_struct *arg, LogLevel lvl)
  * suppressed during init unless the log level is DBG or higher.
  *
  * @param[in,out] arg          Argument structure owning the driver instance.
- * @param[in]     mode         How much of Level Zero to initialize.
+ * @param[in]     mode         How much of Level Zero to initialize, as resolve() capped it.
  * @param[in]     recoverable  A failure is not fatal: the command reaches devices without the driver.
  *
  * @retval std::nullopt  @p mode is DriverMode::None, init succeeded, or it failed for a @p recoverable command.
@@ -249,6 +249,9 @@ int main(int argc, char *argv[])
 	argc = static_cast<int>(timeoutOption.remaining.size());
 	argv = argvStorage.data();
 	setCommandLabel(argc > 1 ? std::string_view{argv[1]} : std::string_view{"default view"});
+	// Before the watchdog starts the first thread: the getters read it, see RunAccess.
+	setRunAccess(
+		{.held = currentPrivileges(), .zeInitAllowed = !zeInitDisabledBy(getEnv(std::string{DISABLE_ZE_ENV}.c_str()))});
 	xpum::watchdog::Watchdog watchdog{xpum::watchdog::initialTimeout(timeoutOption), onWatchdogExpiry};
 	xpum::watchdog::applyDefaultTimeout(watchdog, timeoutOption, hostGpuCount);
 	// A large AMC FRU table is read in many parts; each one is progress, not a hang.
@@ -269,7 +272,10 @@ int main(int argc, char *argv[])
 			Logger::instance().setLevel(LogLevel::ERR);
 		}
 	}
-	arg.held = currentPrivileges();
+
+	if (!runAccess().zeInitAllowed) {
+		DBG("{} is set: the compute runtime (zeInit) is never initialized.\n", DISABLE_ZE_ENV);
+	}
 
 	// Sync the library's log level now; Level Zero itself is brought up per
 	// command by requireDriver().

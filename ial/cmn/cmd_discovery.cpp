@@ -9,6 +9,7 @@
 #include "debug.h"
 #include "gfx_firmware_status.h"
 #include <CLI/CLI.hpp>
+#include "absent.h"
 #include "printer.h"
 #include "privilege.h"
 #include "proc_fdinfo.h"
@@ -29,6 +30,7 @@
 #include <iomanip>
 #include <memory.h>
 #include <pci.h>
+#include <pci_link.h>
 #include <optional>
 #include <ranges>
 #include <sstream>
@@ -279,7 +281,7 @@ void DiscoveryTextPrinter::print(nlohmann::ordered_json *jsonObj)
 {
 	auto valueToString = [](const nlohmann::ordered_json &val) -> std::string {
 		if (val.is_string()) {
-			return val.get<std::string>();
+			return forText(val.get_ref<const std::string &>());
 		}
 		if (val.is_number_integer() && val.get<int64_t>() == -1) {
 			return "N/A";
@@ -415,6 +417,8 @@ void DiscoveryTextPrinter::print(nlohmann::ordered_json *jsonObj)
 			if (ec == std::errc{}) {
 				double maxAllocMiB = static_cast<double>(maxAllocBytes) / (1024.0 * 1024.0);
 				table.addRow("", xpum::compat::format("Max Mem Alloc Size: {:.2f} MiB", maxAllocMiB));
+			} else if (bytesStr.starts_with("N/A")) {
+				table.addRow("", "Max Mem Alloc Size: " + bytesStr);
 			}
 		}
 		if (jsonObj->contains("memory_ecc_state")) {
@@ -474,12 +478,6 @@ std::unique_ptr<nlohmann::ordered_json> cmdDiscovery::printDeviceDetail(devInfo 
 	auto jsonObj = std::make_unique<nlohmann::ordered_json>();
 	std::string outputLine;
 
-	// deviceType / pciDeviceID require the Level Zero compute handle (zeDevice);
-	// deviceName / socUuid fall back to sysman when it is absent.
-	// On the sysman-only path (smOnlyEnumerate) that handle is null — skip the
-	// compute-only calls silently to avoid spurious errors.
-	const bool hasZeHandle = (device->deviceHdl != nullptr);
-
 	// Get string values first, then assign to JSON (simple format for JSON output)
 	(*jsonObj)["device_function_type"] = (funcType == DEVICE_FUNCTION_TYPE_PHYSICAL) ? "physical" : "virtual";
 	(*jsonObj)["device_id"] = device->index;
@@ -497,9 +495,7 @@ std::unique_ptr<nlohmann::ordered_json> cmdDiscovery::printDeviceDetail(devInfo 
 	}
 
 	outputLine.clear();
-	if (hasZeHandle) {
-		deviceType(device, &outputLine);
-	}
+	deviceType(device, &outputLine);
 	(*jsonObj)["device_type"] = outputLine;
 
 	(*jsonObj)["drm_device"] = device->dev->getDrmDevPath();
@@ -509,8 +505,7 @@ std::unique_ptr<nlohmann::ordered_json> cmdDiscovery::printDeviceDetail(devInfo 
 	(*jsonObj)["pci_bdf_address"] = outputLine;
 
 	outputLine.clear();
-	if (hasZeHandle)
-		pciDeviceID(device, &outputLine);
+	pciDeviceID(device, &outputLine);
 	(*jsonObj)["pci_device_id"] = outputLine;
 
 	outputLine.clear();
@@ -690,7 +685,8 @@ ze_result_t cmdDiscovery::dump(devInfo *d, nlohmann::ordered_json *jsonObj)
 		if (result != ZE_RESULT_SUCCESS) {
 			return result;
 		}
-		valuesJson->push_back(outputLine);
+		// --dump is comma-separated output: a value is absent or not; the notice on stderr says why.
+		valuesJson->push_back(forData(outputLine));
 		found = true;
 	}
 
@@ -789,7 +785,7 @@ ze_result_t cmdDiscovery::gatherDeviceProperties(devInfo *d, DeviceProperties &p
 		if (tdpResult == ZE_RESULT_SUCCESS) {
 			props["tdp"] = outputLine;
 		} else if (tdpResult == ZE_RESULT_ERROR_INSUFFICIENT_PERMISSIONS) {
-			props["tdp"] = NA_REQUIRES_ROOT;
+			props["tdp"] = absent(REQUIRES_ROOT);
 		}
 	}
 
@@ -903,11 +899,8 @@ ze_result_t cmdDiscovery::gatherDeviceProperties(devInfo *d, DeviceProperties &p
 	// collection fails: a device that reports no memory source still has the
 	// property, it is just unknown, and dropping the key would make the JSON
 	// shape depend on the device.
-	MemorySpecData memSpec;
-	if (const auto specResult = m->getMemorySpec(d->deviceHdl, memSpec); specResult != ZE_RESULT_SUCCESS) {
-		DBG("Memory specification unavailable: 0x{:X} ({})\n", specResult, l0_error_to_string(specResult));
-	}
-	props["memory_type"] = memSpec.typeName;
+	memoryType(d, &outputLine);
+	props["memory_type"] = outputLine;
 	// memory_vendor is set above by memoryVendor() from the memory vendor sysman extension.
 
 	pciVendorID(d, &outputLine);
@@ -1106,7 +1099,7 @@ ze_result_t cmdDiscovery::serialNumber(devInfo *d, std::string *outputLine)
 	bool permissionDenied = false;
 	const auto result = querySerialNumber(*d, *outputLine, &permissionDenied);
 	if (result == ZE_RESULT_SUCCESS && *outputLine == UNKNOWN_SERIAL && permissionDenied) {
-		*outputLine = NA_REQUIRES_ROOT;
+		*outputLine = absent(REQUIRES_ROOT);
 	}
 	return result;
 }
@@ -1306,9 +1299,25 @@ ze_result_t cmdDiscovery::pciSlot(devInfo *d, std::string *outputLine)
 	*outputLine = GETPCISLOTLABEL(p->getBDFStr(), &permissionDenied);
 	// Without a sysfs label the slot comes from the SMBIOS tables, which only root can read
 	if (outputLine->empty() && permissionDenied) {
-		*outputLine = NA_REQUIRES_ROOT;
+		*outputLine = absent(REQUIRES_ROOT);
 	}
 	return ZE_RESULT_SUCCESS;
+}
+
+/**
+ * @brief The absent value of a PCIe link property sysman could not read.
+ *
+ * Sysman reads the link from PCI configuration space past its first 64 bytes, which needs
+ * CAP_SYS_ADMIN. A function with no root port above it, e.g. an integrated GPU, has no link
+ * to read, so the capability is named only for one that has.
+ *
+ * @param[in] d The device.
+ *
+ * @retval absent absentFor(Requirement::SysAdmin) for a function under a root port, else plain N/A.
+ */
+[[nodiscard]] static std::string linkAbsent(const devInfo *d)
+{
+	return getRootPortMaxLink(devPciAddr(*d)).width ? absentFor(Requirement::SysAdmin) : std::string{"N/A"};
 }
 
 /**
@@ -1333,7 +1342,7 @@ ze_result_t cmdDiscovery::pcieGeneration(devInfo *d, std::string *outputLine)
 		return result;
 	}
 
-	*outputLine = (pciProps.maxSpeed.gen == -1) ? "N/A" : std::to_string(pciProps.maxSpeed.gen);
+	*outputLine = (pciProps.maxSpeed.gen == -1) ? linkAbsent(d) : std::to_string(pciProps.maxSpeed.gen);
 	return ZE_RESULT_SUCCESS;
 }
 
@@ -1358,7 +1367,7 @@ ze_result_t cmdDiscovery::pcieMaxLinkWidth(devInfo *d, std::string *outputLine)
 		ERR("Failed to get PCI properties: 0x{:X} ({})\n", result, l0_error_to_string(result));
 		return result;
 	}
-	*outputLine = (pciProps.maxSpeed.width == -1) ? "N/A" : std::to_string(pciProps.maxSpeed.width);
+	*outputLine = (pciProps.maxSpeed.width == -1) ? linkAbsent(d) : std::to_string(pciProps.maxSpeed.width);
 
 	return ZE_RESULT_SUCCESS;
 }
@@ -1467,6 +1476,25 @@ ze_result_t cmdDiscovery::memoryBusWidth(devInfo *d, std::string *outputLine)
 }
 
 /**
+ * @brief Writes the absent value for a property only the compute runtime reports, when @p d has no compute handle.
+ *
+ * @param[in]  d          The device.
+ * @param[out] outputLine Receives withoutComputeRuntime()'s value when @p d has no compute handle.
+ *
+ * @retval true   @p d has no compute handle; @p outputLine was written.
+ * @retval false  It has one; @p outputLine is untouched.
+ */
+[[nodiscard]] static bool annotateWithoutComputeRuntime(const devInfo *d, std::string *outputLine)
+{
+	auto value = withoutComputeRuntime(*d);
+	if (!value) {
+		return false;
+	}
+	*outputLine = std::move(*value);
+	return true;
+}
+
+/**
  * @brief Prints the memory form/type for a device when user runs discovery --dump 50.
  *
  * A device that reports no memory source is not an error for this field: the type
@@ -1491,6 +1519,10 @@ ze_result_t cmdDiscovery::memoryType(devInfo *d, std::string *outputLine)
 	}
 
 	*outputLine = spec.typeName;
+	// Sysman alone may not name the type; the compute runtime's memory properties can.
+	if (spec.typeName == MEMORY_SPEC_UNKNOWN && d->deviceHdl == nullptr && computeRuntimeWithheld()) {
+		*outputLine = absent(NEEDS_ZEINIT);
+	}
 	return ZE_RESULT_SUCCESS;
 }
 
@@ -1550,6 +1582,9 @@ ze_result_t cmdDiscovery::eus(devInfo *d, std::string *outputLine)
 {
 	TRACING();
 
+	if (annotateWithoutComputeRuntime(d, outputLine)) {
+		return ZE_RESULT_SUCCESS;
+	}
 	ze_device_properties_t zeDevProp = {};
 
 	zeDevProp.stype = ZE_STRUCTURE_TYPE_DEVICE_PROPERTIES;
@@ -1634,8 +1669,8 @@ ze_result_t cmdDiscovery::mediaEngines(devInfo *d, std::string *outputLine)
 
 	// Sysman exposes no engine at all when the engine PMU cannot be opened (non-root):
 	// the count is unknown, not zero.
-	if (engineGroup->getEngineGroupCount() == 0 && !hasAll(currentPrivileges(), Privilege::Admin)) {
-		*outputLine = NA_REQUIRES_ROOT;
+	if (engineGroup->getEngineGroupCount() == 0 && !hasAll(runAccess().held, Privilege::Admin)) {
+		*outputLine = absent(REQUIRES_ROOT);
 		return ZE_RESULT_SUCCESS;
 	}
 
@@ -1675,8 +1710,8 @@ ze_result_t cmdDiscovery::mediaEnhancementEngines(devInfo *d, std::string *outpu
 
 	// Sysman exposes no engine at all when the engine PMU cannot be opened (non-root):
 	// the count is unknown, not zero.
-	if (engineGroup->getEngineGroupCount() == 0 && !hasAll(currentPrivileges(), Privilege::Admin)) {
-		*outputLine = NA_REQUIRES_ROOT;
+	if (engineGroup->getEngineGroupCount() == 0 && !hasAll(runAccess().held, Privilege::Admin)) {
+		*outputLine = absent(REQUIRES_ROOT);
 		return ZE_RESULT_SUCCESS;
 	}
 
@@ -1887,6 +1922,9 @@ ze_result_t cmdDiscovery::numberOfThreadsPerEU(devInfo *d, std::string *outputLi
 ze_result_t cmdDiscovery::physicalEUSimdWidth(devInfo *d, std::string *outputLine)
 {
 	TRACING();
+	if (annotateWithoutComputeRuntime(d, outputLine)) {
+		return ZE_RESULT_SUCCESS;
+	}
 	auto zeDevProp = ze_device_properties_t{};
 	if (const auto result = d->dev->getDevProps(d->deviceHdl, &zeDevProp); result != ZE_RESULT_SUCCESS) {
 		ERR("Failed to get device properties: 0x{:X} ({})\n", result, l0_error_to_string(result));
@@ -1953,6 +1991,9 @@ ze_result_t cmdDiscovery::maxHardwareContexts(devInfo *d, std::string *outputLin
 ze_result_t cmdDiscovery::maxMemAllocSize(devInfo *d, std::string *outputLine)
 {
 	TRACING();
+	if (annotateWithoutComputeRuntime(d, outputLine)) {
+		return ZE_RESULT_SUCCESS;
+	}
 	auto zeDevProp = ze_device_properties_t{};
 	const auto result = d->dev->getDevProps(d->deviceHdl, &zeDevProp);
 	if (result != ZE_RESULT_SUCCESS) {
@@ -1977,6 +2018,9 @@ ze_result_t cmdDiscovery::memoryFreeSize(devInfo *d, std::string *outputLine)
 {
 	TRACING();
 
+	if (annotateWithoutComputeRuntime(d, outputLine)) {
+		return ZE_RESULT_SUCCESS;
+	}
 	// Get memory properties to calculate free memory
 	uint32_t memCount = 0;
 	ze_device_memory_properties_t *memProps = nullptr;
@@ -2042,11 +2086,15 @@ ze_result_t cmdDiscovery::memoryEccState(devInfo *d, std::string *outputLine)
 	}
 
 	if (result == ZE_RESULT_ERROR_INSUFFICIENT_PERMISSIONS) {
-		*outputLine = NA_REQUIRES_ROOT;
+		*outputLine = absent(REQUIRES_ROOT);
 		return ZE_RESULT_SUCCESS;
 	}
 
-	// Fallback to device property flag if Sysman API is not available
+	// The device property flag is the fallback, but only the compute runtime sets it: sysman's
+	// core properties leave it clear, which would read as "disabled" on a GPU with ECC on.
+	if (annotateWithoutComputeRuntime(d, outputLine)) {
+		return ZE_RESULT_SUCCESS;
+	}
 	auto zeDevProp = ze_device_properties_t{};
 	result = d->dev->getDevProps(d->deviceHdl, &zeDevProp);
 	if (result != ZE_RESULT_SUCCESS) {
@@ -2169,16 +2217,17 @@ ze_result_t cmdDiscovery::deviceType(devInfo *d, std::string *outputLine)
  * MEI query fails or the device has no MEI path.
  *
  * @param[in]  d          Pointer to the device info structure
- * @param[out] outputLine SKU type string, or "N/A" on failure
+ * @param[out] outputLine SKU type string, or N/A with the MEI access it needs on failure
  *
  * @retval ZE_RESULT_SUCCESS Always; failure is surfaced as "N/A".
  */
 ze_result_t cmdDiscovery::skuType(devInfo *d, std::string *outputLine)
 {
 	TRACING();
-	*outputLine = GETPCHPRODSTATE(d->dev->getPCI()->getMeiDevicePath());
+	const std::string meiPath = d->dev->getPCI()->getMeiDevicePath();
+	*outputLine = GETPCHPRODSTATE(meiPath);
 	if (outputLine->empty()) {
-		*outputLine = "N/A";
+		*outputLine = absentFor(Requirement::MeiDevice, meiPath);
 	}
 	return ZE_RESULT_SUCCESS;
 }
@@ -2202,9 +2251,9 @@ ze_result_t cmdDiscovery::pcieMaxBandwidth(devInfo *d, std::string *outputLine)
 		ERR("Failed to get PCI properties: 0x{:X} ({})\n", result, l0_error_to_string(result));
 		return result;
 	}
-	// If the PCI information is unavailable display N/A
+	// The link is read from PCI configuration space past its first 64 bytes.
 	if (pciProps.maxSpeed.width == -1) {
-		*outputLine = "N/A";
+		*outputLine = linkAbsent(d);
 		return ZE_RESULT_SUCCESS;
 	}
 	// Calculate bandwidth based on PCIe generation and width
@@ -2261,7 +2310,7 @@ ze_result_t cmdDiscovery::amcFirmwareVersion(devInfo *d, std::string *outputLine
 	firmware *fw = d->dev->getFirmware();
 	if (fw->getFWversion(fwType::AMC, p->getBDFStr().c_str(), version, sizeof(version)) ==
 		ZE_RESULT_ERROR_INSUFFICIENT_PERMISSIONS) {
-		*outputLine = NA_REQUIRES_ROOT;
+		*outputLine = absent(REQUIRES_ROOT);
 		return ZE_RESULT_SUCCESS;
 	}
 	*outputLine = version;
@@ -2294,7 +2343,7 @@ ze_result_t cmdDiscovery::amcSvnStatus(devInfo *d, std::string *outputLine)
 	amcSvnState state = amcSvnState::Unsupported;
 	const ze_result_t result = fw->getAmcSvnState(d->dev->getPCI()->getBDFStr().c_str(), &state);
 	if (result == ZE_RESULT_ERROR_INSUFFICIENT_PERMISSIONS) {
-		*outputLine = NA_REQUIRES_ROOT;
+		*outputLine = absent(REQUIRES_ROOT);
 		return ZE_RESULT_SUCCESS;
 	}
 	if (result != ZE_RESULT_SUCCESS) {
@@ -2385,7 +2434,7 @@ ze_result_t cmdDiscovery::opromCodeFirmwareVersion(devInfo *d, std::string *outp
 	gscupd gsc;
 	int ret = gsc.getOpromVersion(p->getBDFStr().c_str(), IGSC_OPROM_CODE, version.data(), version.size());
 	if (ret != 0) {
-		*outputLine = (ret == IGSC_ERROR_PERMISSION_DENIED) ? NA_REQUIRES_ROOT : "";
+		*outputLine = (ret == IGSC_ERROR_PERMISSION_DENIED) ? absent(REQUIRES_ROOT) : "";
 		return ZE_RESULT_SUCCESS;
 	}
 
@@ -2436,7 +2485,7 @@ ze_result_t cmdDiscovery::opromDataFirmwareVersion(devInfo *d, std::string *outp
 	gscupd gsc;
 	int ret = gsc.getOpromVersion(p->getBDFStr().c_str(), IGSC_OPROM_DATA, version.data(), version.size());
 	if (ret != 0) {
-		*outputLine = (ret == IGSC_ERROR_PERMISSION_DENIED) ? NA_REQUIRES_ROOT : "";
+		*outputLine = (ret == IGSC_ERROR_PERMISSION_DENIED) ? absent(REQUIRES_ROOT) : "";
 		return ZE_RESULT_SUCCESS;
 	}
 
@@ -2478,7 +2527,7 @@ ze_result_t cmdDiscovery::tdp(devInfo *d, std::string *outputLine)
 	if (result == ZE_RESULT_SUCCESS && !tdpStr.empty()) {
 		*outputLine = tdpStr;
 	} else if (result == ZE_RESULT_ERROR_INSUFFICIENT_PERMISSIONS) {
-		*outputLine = NA_REQUIRES_ROOT;
+		*outputLine = absent(REQUIRES_ROOT);
 	} else {
 		DBG("TDP not available for device {} (result: 0x{:X})\n", d->dev->getPCI()->getBDFStr().c_str(), result);
 	}
@@ -2513,7 +2562,7 @@ ze_result_t cmdDiscovery::listamcversions(devInfo *d, nlohmann::ordered_json *js
 	// Wrap the versions in the documented object shape
 	// ({"amc_firmware_version": [...]}) instead of emitting a bare JSON array.
 	if (result == ZE_RESULT_ERROR_INSUFFICIENT_PERMISSIONS) {
-		(*jsonObj)["amc_firmware_version"].push_back(NA_REQUIRES_ROOT);
+		(*jsonObj)["amc_firmware_version"].push_back(absent(REQUIRES_ROOT));
 	} else {
 		(*jsonObj)["amc_firmware_version"].push_back(version.data());
 	}
@@ -2585,7 +2634,7 @@ ze_result_t cmdDiscovery::partNumber(devInfo *d, std::string *outputLine)
 		DBG("Successfully retrieved part number from AMC: {}\n", partNumFromAMC.c_str());
 		*outputLine = partNumFromAMC;
 	} else if (result == ZE_RESULT_ERROR_INSUFFICIENT_PERMISSIONS) {
-		*outputLine = NA_REQUIRES_ROOT;
+		*outputLine = absent(REQUIRES_ROOT);
 	}
 
 	return ZE_RESULT_SUCCESS;

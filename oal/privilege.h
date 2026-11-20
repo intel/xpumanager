@@ -14,11 +14,10 @@
 /**
  * @brief A distinct kind of privilege a command may depend on; also a set of them.
  *
- * Distinct from Capability below, which names a single kernel capability bit for
- * explaining why one value could not be read.
- *
- * "Privileged" is not one thing: each capability is granted by a different
- * mechanism, so a user can hold one and not another. Combine with `|`.
+ * Each is granted by a different mechanism, so a user can hold one and not another; combine
+ * with `|`. Capability below is a different thing: one kernel capability bit, for saying why a
+ * single value could not be read. PerfObserve, for one, is held through CAP_PERFMON or through
+ * a sysctl, while Capability::Perfmon is the bit alone.
  */
 enum class Privilege : std::uint8_t
 {
@@ -31,27 +30,15 @@ enum class Privilege : std::uint8_t
 
 consteval bool enableBitmaskOperators(Privilege) { return true; }
 
-/// The capabilities in @p need that @p held does not include.
-[[nodiscard]] constexpr Privilege missing(Privilege held, Privilege need) noexcept { return need & ~held; }
-
 /**
- * @brief How a user can obtain a single capability, phrased for a diagnostic message.
+ * @brief The privileges in @p need that @p held does not include.
  *
- * @retval ""  @p c is NONE or a set of more than one capability.
+ * @param[in] held What the user holds.
+ * @param[in] need What an invocation needs.
+ *
+ * @retval missing The difference; Privilege::NONE when @p held covers @p need.
  */
-[[nodiscard]] constexpr std::string_view describe(Privilege c) noexcept
-{
-	switch (c) {
-	case Privilege::Admin:
-		return "root or membership of the 'xpum' group";
-	case Privilege::PerfObserve:
-		return "root, CAP_PERFMON, or sysctl dev.xe.observation_paranoid=0 (dev.i915.perf_stream_paranoid=0 on i915)";
-	case Privilege::PerfEvents:
-		return "root, CAP_PERFMON, or sysctl kernel.perf_event_paranoid=0";
-	default:
-		return {};
-	}
-}
+[[nodiscard]] constexpr Privilege missing(Privilege held, Privilege need) noexcept { return need & ~held; }
 
 /**
  * @brief Reports which capabilities the calling process holds.

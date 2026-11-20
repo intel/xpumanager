@@ -1069,9 +1069,6 @@ void printSelectorGuidance(QuerySelector selector)
 	}
 }
 
-// The eu.* fields are a query's only metric-streamer (zet) consumer.
-constexpr std::array EU_FIELD_FEATURES{OptionalFeature{"EU fields", Privilege::PerfObserve, DriverMode::Full}};
-
 // `dump` and `dump help` print help without touching a device;
 // run() and needs() both use this so they cannot disagree.
 [[nodiscard]] bool printsHelpOnly(std::span<char *const> cmdArgs)
@@ -1292,13 +1289,14 @@ void cmdDump::help(HELP helpType)
 /**
  * @brief What a query over @p fields needs.
  *
- * Every field is served by sysman alone; selected EU fields are an optional
- * PerfObserve feature that raises the driver to Full. A skipped eu.* field is
- * omitted and announced; utilization.gpu falls back silently.
+ * Sysman serves every field but those that declare needsComputeRuntime, which
+ * ask for Full. Selected EU fields are an optional PerfObserve feature that
+ * raises the driver to Full; a skipped eu.* field is announced.
  *
  * @param[in] fields  Resolved metrics.
  *
  * @retval {.driver = DriverMode::None}        @p fields is empty; the caller rejects the query first.
+ * @retval {.driver = DriverMode::Full}        A field needs the compute runtime.
  * @retval {.driver = DriverMode::SysmanOnly}  Otherwise, with the EU feature when selected.
  */
 CommandPlan cmdDump::queryPlan(std::span<const metrics::QueryMetric *const> fields)
@@ -1307,8 +1305,11 @@ CommandPlan cmdDump::queryPlan(std::span<const metrics::QueryMetric *const> fiel
 		return {.driver = DriverMode::None};
 	}
 	CommandPlan plan;
+	if (std::ranges::any_of(fields, &metrics::QueryMetric::needsComputeRuntime)) {
+		plan.driver = DriverMode::Full;
+	}
 	if (metrics::hasInput(metrics::inputsOf(fields), metrics::MetricInput::EU)) {
-		plan.optional = EU_FIELD_FEATURES;
+		plan.optional = EU_FEATURES;
 	}
 	return plan;
 }
