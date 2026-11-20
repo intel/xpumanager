@@ -8,6 +8,7 @@
 
 #include "../cli.h"
 #include "absent.h"
+#include <dynload.h>
 #include <debug.h>
 #include <algorithm>
 #include <concepts>
@@ -52,7 +53,12 @@ template <std::invocable Body>
 {
 	const RunAccess &access = runAccess();
 	const DriverMode ceiling = access.zeInitAllowed ? DriverMode::Full : DriverMode::SysmanOnly;
-	const Resolution admitted = resolve(plan, access.held, ceiling);
+	// Where the OS cannot read the UMD version from the driver library, only zeInit reports it.
+	CommandPlan effective = plan;
+	if (!loadedGpuDriverVersionSupported() && effective.driver == DriverMode::SysmanOnly) {
+		effective.driver = DriverMode::Full;
+	}
+	const Resolution admitted = resolve(effective, access.held, ceiling);
 	if (!admitted.permitted()) {
 		ERR("{} requires {}. Re-run with sudo.\n", command, describeAll(admitted.missing));
 		return 1;

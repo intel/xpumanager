@@ -58,3 +58,5 @@ std::optional<std::string> loadedGpuDriverVersion()
 	const std::filesystem::path resolved = std::filesystem::canonical(path, ec);
 	return ec ? std::nullopt : driverVersionFromFileName(resolved.filename().string());
 }
+
+bool loadedGpuDriverVersionSupported() noexcept { return true; }

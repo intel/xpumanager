@@ -32,3 +32,5 @@ void *resolveL0Sym(const char *name) noexcept
 std::optional<std::string> loadedGpuDriverVersion() { return std::nullopt; }
 
 std::optional<std::string> driverVersionFromFileName(std::string_view /*fileName*/) { return std::nullopt; }
+
+bool loadedGpuDriverVersionSupported() noexcept { return false; }
