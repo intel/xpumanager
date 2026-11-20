@@ -89,7 +89,7 @@ PCI part of the report, and memory utilization appears under both ``MEMORY`` and
      - Report content
    * - ``IDENTITY``
      - Product name and brand, stepping, index, DRM minor number, serial number, UUID, GFX
-       firmware version, board part number, device state, whether the device is a physical or
+       firmware version, board part number, device state, persistence mode, whether the device is a physical or
        an SR-IOV virtual function, the recovery action it needs, and the PCI address
    * - ``MEMORY``
      - Memory total, used and free, memory type, number of channels and bus width, and memory
@@ -155,6 +155,7 @@ From an Intel Arc B580 run by a non-root user.
            Slot Number                       : N/A
            Peer Type                         : Direct Connected
        Device State                          : normal
+       Persistence Mode                      : Disabled
        GPU Virtualization Mode
            Virtualization Mode               : physical
            Enabled VFs                       : 0
@@ -399,6 +400,22 @@ Identity
      - The state the driver reports: ``normal``, ``survivability mode``, ``survivability mode (FDO)``,
        ``wedged``, ``power off pending``, ``GPU lost``, ``driver not loaded``, or ``unknown`` when the
        driver cannot tell. See :ref:`device states <query-device-states>`.
+   * - Persistence Mode
+
+       ``persistence_mode``
+     - Section: ``IDENTITY``
+
+       Source: ``persistence.mode``
+     - Whether the device is kept powered with no clients, from its Level Zero standby mode.
+       ``Enabled`` when the standby mode is ``never``: the device stays in D0. ``Disabled`` when it
+       is ``default``: the device may drop to a lower power state when idle. Set it with
+       ``config --standby``. The setting lasts until changed, but not across a reboot or a reload
+       of the kernel driver, which puts back the driver's default.
+
+       An ``xpu-smi`` command that samples telemetry (for example ``--query-gpu utilization.gpu``
+       or ``dump``) sets the standby mode to ``never`` while it runs, then restores the earlier
+       mode on exit. While such a command runs, another ``xpu-smi`` process reports ``Enabled``,
+       and a standby mode changed in the meantime is overwritten when the command exits.
    * - GPU Virtualization Mode > Virtualization Mode
 
        ``gpu_virtualization_mode.virtualization_mode``

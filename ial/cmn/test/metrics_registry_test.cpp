@@ -2166,6 +2166,38 @@ TEST_CASE_FIXTURE(ZeroDeviceFixture, "scheduler.mode: a device with no scheduler
 	CHECK(out == "untouched");
 }
 
+// -- persistence mode field, mapped from the standby promotion mode -----------------------
+
+TEST_CASE("persistenceModeName: NEVER keeps the device out of standby, DEFAULT lets it in")
+{
+	using metrics::mode::persistenceModeName;
+	CHECK(persistenceModeName(ZES_STANDBY_PROMO_MODE_NEVER) == "Enabled");
+	CHECK(persistenceModeName(ZES_STANDBY_PROMO_MODE_DEFAULT) == "Disabled");
+	CHECK(persistenceModeName(ZES_STANDBY_PROMO_MODE_FORCE_UINT32) == "unknown");
+	// The first value past the last mode the spec defines.
+	constexpr auto UNLISTED_MODE = static_cast<zes_standby_promo_mode_t>(ZES_STANDBY_PROMO_MODE_NEVER + 1);
+	CHECK(persistenceModeName(UNLISTED_MODE) == "unknown");
+}
+
+TEST_CASE("persistence.mode is the Static IDENTITY field")
+{
+	const auto field = findMetric("persistence.mode");
+	REQUIRE(field.has_value());
+	CHECK(field->groups == MetricGroup::IDENTITY);
+	CHECK(field->source == MetricSource::Static);
+	CHECK(field->inputs == MetricInput::NONE);
+}
+
+TEST_CASE_FIXTURE(ZeroDeviceFixture, "persistence.mode: a device with no standby domain reports it unsupported")
+{
+	const MetricCache cache;
+	const auto field = findMetric("persistence.mode");
+	REQUIRE(field.has_value());
+	MetricValue out = "untouched";
+	CHECK(field->getter(di, out, cache) == ZE_RESULT_ERROR_UNSUPPORTED_FEATURE);
+	CHECK(out == "untouched");
+}
+
 // -- temperature threshold fields added for the full device report ------------------------
 
 TEST_CASE("temperature thresholds are registered Static TEMPERATURE fields in degrees Celsius")

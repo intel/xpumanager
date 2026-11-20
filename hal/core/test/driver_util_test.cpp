@@ -17,6 +17,7 @@
 using xpum::detail::deduplicateByIndex;
 using xpum::detail::deviceConditionOf;
 using xpum::detail::deviceLevelIndex;
+using xpum::detail::deviceLevelIndexOfReadable;
 using xpum::detail::deviceRecoveryActionOf;
 using xpum::detail::knownDevState;
 using xpum::detail::parseUint32;
@@ -127,6 +128,50 @@ TEST_CASE("deviceLevelIndex: a single device-level handle is chosen")
 {
 	const std::array<ze_bool_t, 1> flags{0};
 	CHECK(deviceLevelIndex(flags) == std::optional<std::size_t>{0});
+}
+
+// ---------------------------------------------------------------------------
+// deviceLevelIndexOfReadable
+// ---------------------------------------------------------------------------
+
+namespace {
+constexpr std::optional<ze_bool_t> DEVICE{ze_bool_t{0}};
+constexpr std::optional<ze_bool_t> TILE{ze_bool_t{1}};
+constexpr std::optional<ze_bool_t> UNREAD{std::nullopt};
+} // namespace
+
+TEST_CASE("deviceLevelIndexOfReadable: no handles gives nothing")
+{
+	CHECK_FALSE(deviceLevelIndexOfReadable({}).has_value());
+}
+
+TEST_CASE("deviceLevelIndexOfReadable: with every handle read it chooses as deviceLevelIndex does")
+{
+	const std::array flags{TILE, TILE, DEVICE, DEVICE};
+	CHECK(deviceLevelIndexOfReadable(flags) == std::optional<std::size_t>{2});
+	const std::array tiles{TILE, TILE};
+	CHECK(deviceLevelIndexOfReadable(tiles) == std::optional<std::size_t>{0});
+	const std::array single{DEVICE};
+	CHECK(deviceLevelIndexOfReadable(single) == std::optional<std::size_t>{0});
+}
+
+TEST_CASE("deviceLevelIndexOfReadable: a readable device-level handle is chosen past unreadable ones")
+{
+	const std::array before{UNREAD, TILE, DEVICE};
+	CHECK(deviceLevelIndexOfReadable(before) == std::optional<std::size_t>{2});
+	const std::array after{DEVICE, UNREAD};
+	CHECK(deviceLevelIndexOfReadable(after) == std::optional<std::size_t>{0});
+}
+
+TEST_CASE("deviceLevelIndexOfReadable: a tile is not taken for the device while a handle is unreadable")
+{
+	// The unreadable handle may be the device's own.
+	const std::array tileFirst{TILE, UNREAD};
+	CHECK_FALSE(deviceLevelIndexOfReadable(tileFirst).has_value());
+	const std::array unreadFirst{UNREAD, TILE};
+	CHECK_FALSE(deviceLevelIndexOfReadable(unreadFirst).has_value());
+	const std::array none{UNREAD, UNREAD};
+	CHECK_FALSE(deviceLevelIndexOfReadable(none).has_value());
 }
 
 // ---------------------------------------------------------------------------

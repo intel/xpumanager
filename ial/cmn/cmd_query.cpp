@@ -280,6 +280,7 @@ constexpr auto LAYOUT_HEAD = std::to_array<Spec>({
 		staticOf(1, "Slot Number", "slot_number", "pci_slot"),
 		staticOf(1, "Peer Type", "peer_type", "peer_type"),
 	staticOf(0, "Device State", "device_state", "device_state"),
+	fieldOf(0, "Persistence Mode", "persistence_mode", "persistence.mode"),
 	sectionOf(0, "GPU Virtualization Mode", "gpu_virtualization_mode"),
 		staticOf(1, "Virtualization Mode", "virtualization_mode", "virtualization_mode"),
 		optionalFieldOf(1, "Enabled VFs", "enabled_vfs", "vf.enabled"),

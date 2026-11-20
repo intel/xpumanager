@@ -32,6 +32,8 @@ public:
 	ze_result_t getMode(zes_standby_handle_t standbyHandle);
 	ze_result_t getMode(zes_standby_handle_t standbyHandle, zes_standby_promo_mode_t *mode);
 	ze_result_t setMode(zes_standby_promo_mode_t mode);
+	/// Mode of the standby domain that describes the device as a whole, as the user left it.
+	[[nodiscard]] ze_result_t getDeviceMode(zes_standby_promo_mode_t &mode);
 	void preventStandby();
 
 	uint32_t getStandbyCount() const { return standbyCount; }

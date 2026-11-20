@@ -2,7 +2,7 @@
  * Copyright (C) 2026 Intel Corporation
  * SPDX-License-Identifier: MIT
  *
- * Mode metrics: the scheduler mode, queried from the HAL at getter time with no MetricCache.
+ * Mode metrics: the scheduler and persistence modes, queried from the HAL at getter time with no MetricCache.
  */
 
 #include "mode.h"
@@ -42,6 +42,32 @@ ze_result_t schedulerModeGetter(devInfo &d, MetricValue &out, const MetricCache 
 	return ZE_RESULT_SUCCESS;
 }
 
+/**
+ * @brief Reads whether the device is kept out of standby, from its device-level standby domain.
+ *
+ * Reports the mode the user set: a NEVER this process forced for telemetry sampling is not shown.
+ *
+ * @param[in]  d   Device to query.
+ * @param[out] out Set to the persistence mode name. Unchanged on failure.
+ *
+ * @retval ZE_RESULT_SUCCESS                   The mode was read.
+ * @retval ZE_RESULT_ERROR_UNSUPPORTED_FEATURE The standby HAL is unavailable or the device exposes no standby domain.
+ * @retval Other                               Any error from the standby HAL.
+ */
+ze_result_t persistenceModeGetter(devInfo &d, MetricValue &out, const MetricCache &)
+{
+	auto *sb = d.dev->getStandby();
+	if (sb == nullptr) {
+		return ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
+	}
+	zes_standby_promo_mode_t current{};
+	if (auto const result = sb->getDeviceMode(current); result != ZE_RESULT_SUCCESS) {
+		return result;
+	}
+	out = std::string{persistenceModeName(current)};
+	return ZE_RESULT_SUCCESS;
+}
+
 constexpr auto MODE_METRICS = std::to_array<QueryMetric>({
 	{
 		.name = "scheduler.mode",
@@ -50,6 +76,14 @@ constexpr auto MODE_METRICS = std::to_array<QueryMetric>({
 		.source = MetricSource::Static,
 		.groups = MetricGroup::COMPUTE,
 		.getter = schedulerModeGetter,
+	},
+	{
+		.name = "persistence.mode",
+		.unit = "",
+		.description = "Whether the device is kept out of standby (enabled) or may enter it when idle (disabled)",
+		.source = MetricSource::Static,
+		.groups = MetricGroup::IDENTITY,
+		.getter = persistenceModeGetter,
 	},
 });
 

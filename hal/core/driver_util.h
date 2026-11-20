@@ -79,6 +79,33 @@ inline void deduplicateByIndex(std::vector<devInfo> &devList)
 }
 
 /**
+ * @brief Pick the handle that describes the device as a whole, when some handles could not be identified.
+ *
+ * As deviceLevelIndex(), for handles whose properties may have failed to read. A readable handle that is
+ * not on a sub-device is the device's own, whatever the others are. Without one, an unreadable handle may
+ * be the device's own, so no handle is chosen rather than taking a sub-device one in its place.
+ *
+ * @param[in] onSubdevice One entry per handle, in handle order: nonzero when the handle is on a sub-device,
+ *                        nullopt when its properties could not be read.
+ *
+ * @retval index   Position of the first readable handle not on a sub-device; else 0 when every handle was
+ *                 read (all are on a sub-device).
+ * @retval nullopt There are no handles, or none readable is device-level and at least one could not be read.
+ */
+[[nodiscard]] inline std::optional<std::size_t>
+deviceLevelIndexOfReadable(std::span<const std::optional<ze_bool_t>> onSubdevice) noexcept
+{
+	const auto device = std::ranges::find(onSubdevice, std::optional<ze_bool_t>{ze_bool_t{0}});
+	if (device != onSubdevice.end()) {
+		return static_cast<std::size_t>(device - onSubdevice.begin());
+	}
+	if (onSubdevice.empty() || std::ranges::any_of(onSubdevice, [](const auto &flag) { return !flag.has_value(); })) {
+		return std::nullopt;
+	}
+	return std::size_t{0};
+}
+
+/**
  * @brief Reads the result of zesDeviceGetState() with a zes_device_ext_state_t chained.
  *
  * On Linux the xe Sysman always answers, with exactly one known set of flags. A driver that has no device

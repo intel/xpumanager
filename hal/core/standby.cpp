@@ -5,6 +5,7 @@
  */
 
 #include "standby.h"
+#include "driver_util.h"
 
 namespace {
 
@@ -169,6 +170,54 @@ ze_result_t standby::getMode(zes_standby_handle_t standbyHandle, zes_standby_pro
 		ERR("Failed to get mode for standby domain 0x{:X} ({})\n", result, l0_error_to_string(result));
 	}
 	return result;
+}
+
+/**
+ * @brief Gets the standby promotion mode of the domain that describes the device as a whole
+ *
+ * Picks the device-level standby domain (the first one not on a sub-device, else the first
+ * sub-device one) and reads its mode. If preventStandby() has forced that domain to NEVER for
+ * telemetry sampling, the mode it replaced is reported instead, so callers see the mode the
+ * user set rather than the temporary override of this process.
+ *
+ * @param[out] mode Set to the mode. Unchanged on failure.
+ *
+ * @retval ZE_RESULT_SUCCESS                   The mode was read.
+ * @retval ZE_RESULT_ERROR_UNSUPPORTED_FEATURE The device exposes no standby domain.
+ * @retval Other                               The error from zesStandbyGetProperties() when no readable
+ *                                             domain is device-level and another could not be read, or
+ *                                             any error from zesStandbyGetMode().
+ */
+ze_result_t standby::getDeviceMode(zes_standby_promo_mode_t &mode)
+{
+	std::vector<std::optional<ze_bool_t>> onSubdevice;
+	onSubdevice.reserve(standbyCount);
+	ze_result_t propertiesError = ZE_RESULT_SUCCESS;
+	for (uint32_t i = 0; i < standbyCount; ++i) {
+		zes_standby_properties_t props{};
+		props.stype = ZES_STRUCTURE_TYPE_STANDBY_PROPERTIES;
+		if (const ze_result_t result = getProperties(standbyHandles[i], &props); result != ZE_RESULT_SUCCESS) {
+			// Unidentified: it may be the device's own domain, so it is never taken for a tile's.
+			onSubdevice.emplace_back(std::nullopt);
+			if (propertiesError == ZE_RESULT_SUCCESS) {
+				propertiesError = result;
+			}
+			continue;
+		}
+		onSubdevice.emplace_back(props.onSubdevice);
+	}
+	const auto index = xpum::detail::deviceLevelIndexOfReadable(onSubdevice);
+	if (!index) {
+		// Reporting a tile's mode as the device's would be a guess.
+		return propertiesError != ZE_RESULT_SUCCESS ? propertiesError : ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
+	}
+
+	// preventStandby() keeps a non-NEVER entry only for a domain it changed and has not yet put back.
+	if (restorePending && *index < savedModes.size() && savedModes[*index] != ZES_STANDBY_PROMO_MODE_NEVER) {
+		mode = savedModes[*index];
+		return ZE_RESULT_SUCCESS;
+	}
+	return getMode(standbyHandles[*index], &mode);
 }
 
 /**

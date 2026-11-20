@@ -501,6 +501,7 @@ TEST_SUITE("query layout")
 												"Board Part Number",
 												"Platform Info",
 												"Device State",
+												"Persistence Mode",
 												"GPU Virtualization Mode",
 												"GPU Recovery Action",
 												"PCI",
