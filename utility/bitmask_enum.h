@@ -49,13 +49,29 @@ template <BitmaskEnum Enum> [[nodiscard]] constexpr Enum operator~(Enum a) noexc
 
 template <BitmaskEnum Enum> constexpr Enum &operator|=(Enum &a, Enum b) noexcept { return a = a | b; }
 
-/// True when @p field has at least one bit of @p mask set.
+/**
+ * @brief Whether @p field has at least one bit of @p mask set.
+ *
+ * @param[in] field The set.
+ * @param[in] mask  The bits to look for.
+ *
+ * @retval true  They share a bit.
+ * @retval false They share none, or @p mask is empty.
+ */
 template <BitmaskEnum Enum> [[nodiscard]] constexpr bool hasAny(Enum field, Enum mask) noexcept
 {
 	return (field & mask) != Enum{};
 }
 
-/// True when @p field has every bit of @p mask set; trivially true for an empty @p mask.
+/**
+ * @brief Whether @p field has every bit of @p mask set.
+ *
+ * @param[in] field The set.
+ * @param[in] mask  The bits to look for.
+ *
+ * @retval true  All of them, or @p mask is empty.
+ * @retval false At least one is missing.
+ */
 template <BitmaskEnum Enum> [[nodiscard]] constexpr bool hasAll(Enum field, Enum mask) noexcept
 {
 	return (field & mask) == mask;
