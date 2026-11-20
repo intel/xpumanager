@@ -46,3 +46,25 @@ TEST_CASE("JSON output replaces bytes that are not UTF-8 instead of failing")
 	CHECK(text.find("1.2.7\xEF\xBF\xBD") != std::string::npos); // U+FFFD
 	CHECK(jsonText(nlohmann::ordered_json{{"version", "1.2.7.0"}}) == R"({"version":"1.2.7.0"})");
 }
+
+TEST_CASE("a blank Sysman GFX version is flagged when the GSC answered the version query")
+{
+	CHECK(discovery::isGfxVersionMissingFromSysman("", "normal"));
+	CHECK(discovery::isGfxVersionMissingFromSysman("   ", "normal"));
+	CHECK(discovery::isGfxVersionMissingFromSysman("", "Success"));
+	CHECK(discovery::isGfxVersionMissingFromSysman("", "Firmware recovery mode"));
+}
+
+TEST_CASE("a blank Sysman GFX version is not flagged when the GSC did not answer")
+{
+	CHECK_FALSE(discovery::isGfxVersionMissingFromSysman("", "unknown"));
+	CHECK_FALSE(discovery::isGfxVersionMissingFromSysman("", ""));
+	CHECK_FALSE(discovery::isGfxVersionMissingFromSysman("   ", "unknown"));
+}
+
+TEST_CASE("a readable Sysman GFX version is never flagged")
+{
+	CHECK_FALSE(discovery::isGfxVersionMissingFromSysman("DG02_1.2.3", "normal"));
+	CHECK_FALSE(discovery::isGfxVersionMissingFromSysman("DG02_1.2.3", "Firmware recovery mode"));
+	CHECK_FALSE(discovery::isGfxVersionMissingFromSysman("DG02_1.2.3", "unknown"));
+}

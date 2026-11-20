@@ -230,6 +230,16 @@ are omitted.
    banner drops the field. ``--dump 52`` asks for the column explicitly, so it
    is spelled ``N/A`` there instead of disappearing.
 
+   **GFX Firmware Version** and **GFX Data Firmware Version** come from Level Zero
+   sysman, which reads them through the IGSC library it loads (``libigsc`` on
+   Linux, ``igsc.dll`` on Windows). When sysman cannot read them, both are left
+   empty and **GFX Firmware Status** reads ``unknown``. If ``xpu-smi`` can still
+   query the GFX firmware itself over the device's MEI node (on Linux this needs
+   root), showing the status also prints an error that names the device and the
+   node. Sysman's IGSC library is then missing or fails to load, or, on Linux,
+   ``libigsc`` is older than 1.1.0, the first release that finds a firmware
+   interface exposed as a separate PCI function.
+
    **Memory Type** is resolved from two Level Zero sources, because neither is
    complete on its own: the sysman memory type is per memory module and is the
    only source that names a product-specific type such as ``LPDDR5X``, while the

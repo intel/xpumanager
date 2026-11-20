@@ -41,6 +41,10 @@ namespace {
 /**
  * @brief Resolves the displayed GFX firmware status for a device.
  *
+ * Also prints an error when the GSC answered xpu-smi's own version query over the MEI
+ * node but Level Zero Sysman reported no GFX firmware version, because the status alone
+ * ("unknown") cannot tell that apart from a firmware that is not reachable at all.
+ *
  * @param[in] d Device information used to retrieve the PCI firmware status
  * @param[in] firmwareVersion GFX firmware version displayed for the same device
  * @param[out] outputLine Resolved firmware status, initialized to "unknown" on failure
@@ -65,7 +69,14 @@ ze_result_t resolveGfxFirmwareStatusForDevice(devInfo *d, std::string_view firmw
 		return ZE_RESULT_ERROR_UNINITIALIZED;
 	}
 
-	*outputLine = discovery::resolveGfxFirmwareStatus(firmwareVersion, p->getFWStatus());
+	const std::string firmwareStatus = p->getFWStatus();
+	if (discovery::isGfxVersionMissingFromSysman(firmwareVersion, firmwareStatus)) {
+		ERR("GFX firmware of {} answered on {}, but Level Zero Sysman reports no GFX firmware version; "
+			"Sysman reads it through the IGSC library it loads (libigsc 1.1.0 or newer on Linux, igsc.dll on "
+			"Windows), check that it is installed and loads\n",
+			p->getBDFStr(), p->getMeiDevicePath());
+	}
+	*outputLine = discovery::resolveGfxFirmwareStatus(firmwareVersion, firmwareStatus);
 	return ZE_RESULT_SUCCESS;
 }
 
