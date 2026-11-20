@@ -9,6 +9,7 @@
 #include <dlfcn.h>
 #include <filesystem>
 #include <link.h>
+#include <ranges>
 #include <system_error>
 
 void *resolveL0Sym(const char *name) noexcept
@@ -30,15 +31,17 @@ std::optional<std::string> driverVersionFromFileName(std::string_view fileName)
 		return std::nullopt;
 	}
 	const std::string_view version = fileName.substr(prefix.size());
-	const bool dottedNumbers =
-		!version.empty() && std::isdigit(static_cast<unsigned char>(version.front())) &&
-		std::isdigit(static_cast<unsigned char>(version.back())) &&
-		std::ranges::all_of(version, [](unsigned char c) { return c == '.' || std::isdigit(c); });
-	// "1" alone is the soname, not a version.
-	if (!dottedNumbers || version.find('.') == std::string_view::npos) {
-		return std::nullopt;
+	// major.minor.build, the form the zeInit path prints; "1" alone is the soname, not a version.
+	constexpr std::size_t versionParts = 3;
+	std::size_t parts = 0;
+	for (const auto part : version | std::views::split('.')) {
+		const std::string_view digits{part.begin(), part.end()};
+		if (digits.empty() || !std::ranges::all_of(digits, [](unsigned char c) { return std::isdigit(c) != 0; })) {
+			return std::nullopt;
+		}
+		++parts;
 	}
-	return std::string{version};
+	return parts == versionParts ? std::optional<std::string>{version} : std::nullopt;
 }
 
 std::optional<std::string> loadedGpuDriverVersion()

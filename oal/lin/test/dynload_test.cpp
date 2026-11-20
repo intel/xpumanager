@@ -20,5 +20,8 @@ TEST_CASE("names without a version yield nothing")
 	CHECK_FALSE(driverVersionFromFileName("libze_intel_gpu.so").has_value());	// a local build
 	CHECK_FALSE(driverVersionFromFileName("libze_intel_gpu.so.1.17.").has_value());
 	CHECK_FALSE(driverVersionFromFileName("libze_intel_gpu.so.1.17.x").has_value());
+	CHECK_FALSE(driverVersionFromFileName("libze_intel_gpu.so.1..2").has_value());
+	// Four parts would not match the zeInit path's major.minor.build, so none is reported.
+	CHECK_FALSE(driverVersionFromFileName("libze_intel_gpu.so.1.3.27642.40").has_value());
 	CHECK_FALSE(driverVersionFromFileName("libze_loader.so.1.21.9").has_value());
 }
