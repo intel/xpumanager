@@ -14,6 +14,7 @@ Contents:
 * [Current Intel GPU metrics](#current-intel-gpu-metrics)
   * [Overall approach](#overall-approach)
   * [Details](#details)
+  * [SR-IOV virtual functions](#sr-iov-virtual-functions)
 * [Other OTel HW semantics users](#other-otel-hw-semantics-users)
 * [Related upstream issues](#related-upstream-issues)
 
@@ -357,7 +358,7 @@ Used metric names:
 * `hw.<component>` OTel spec metrics
 * New GPU metrics for OTel `hw.*` namespace:
   *  `hw.frequency`, `hw.frequency.*` (all of them)
-  * `hw.gpu.bandwidth.*`, `hw.gpu.ecc.state`, `hw.gpu.info`, `hw.gpu.io.rate`
+  * `hw.gpu.bandwidth.*`, `hw.gpu.ecc.state`, `hw.gpu.info`, `hw.gpu.io.rate`, `hw.gpu.vf.info`
   * `hw.memory.bandwidth.*`, `hw.memory.io`, `hw.memory.io.rate`, `hw.memory.usage`
   * `hw.power.limit`
 
@@ -371,7 +372,7 @@ Used attributes:
 * New Intel GPU attributes:
   * In `com.intel.*` vendor namespace:
     * Attribs for all metrics: `.subdevice_id`
-    * Metric specific attribs: `.power.limit.*`, `.speed.throttle_reason`, `.subdevice_count`
+    * Metric specific attribs: `.power.limit.*`, `.speed.throttle_reason`, `.subdevice_count`, `.vf_id`
   * In OTel `hw.*` namespace:
     * Metric specific attribs: `hw.frequency.domain`, `hw.gpu.ecc.support`, `hw.gpu.type`, `hw.memory.*`, `hw.limit_type`
   * In OTel `error.*` namespace:
@@ -400,6 +401,39 @@ with OTel upstream and other GPU vendors).
 
 For more details, see [Sysman receiver metrics documentation](sysman/documentation.md),
 and Level-Zero Sysman API spec[^1].
+
+
+### SR-IOV virtual functions
+
+VF metrics are queried through the physical function (PF), using the Level-Zero
+Sysman VF management API.
+
+A VF is a sub-component of its PF GPU, like a sub-device:
+
+```
+hw.gpu.info{hw.id="<pf-uuid>", hw.name="gpu-1", pci.bdf="0000:05:00.0", ...} 1
+hw.gpu.vf.info{hw.id="<pf-uuid>", hw.name="gpu-1-vf-1", pci.bdf="0000:05:00.1", com.intel.vf_id="1"} 1
+hw.gpu.utilization{hw.id="<pf-uuid>", hw.name="vf-1-engine-1-compute-all", pci.bdf="0000:05:00.1", com.intel.vf_id="1", ...} <ratio>
+hw.memory.usage{hw.id="<pf-uuid>", hw.name="vf-1-mem-1", pci.bdf="0000:05:00.1", com.intel.vf_id="1", hw.memory.location="device", ...} <bytes>
+hw.memory.size{hw.id="<pf-uuid>", hw.name="vf-1-mem-device", pci.bdf="0000:05:00.1", com.intel.vf_id="1", hw.memory.location="device", ...} <quota>
+```
+
+* `hw.id` is the PF one, as there is no VF UUID available through the PF
+* `pci.bdf` is the VF BDF
+* `com.intel.vf_id` is the VF ID, empty for the PF metrics
+* VF metrics link to their `hw.gpu.vf.info` through `hw.id` + `com.intel.vf_id`,
+  and to the PF `hw.gpu.info` through `hw.id`
+* VF metrics reuse the PF metric types:
+  * `hw.gpu.utilization` per VF engine group
+  * `hw.memory.usage` per VF memory, named by its API index, e.g. `vf-1-mem-1`
+  * `hw.memory.size` and `hw.memory.utilization` that cover all VF on-device
+    memory, named as `vf-<id>-mem-device`
+    * size is the quota
+    * utilization is based on the summed usage of on-device memory
+    * no `hw.memory.free`, it can be derived from size and usage
+    * NOTE: different `hw.name` than with `hw.memory.usage`, match them through
+      `hw.id` + `com.intel.vf_id` + `hw.memory.location`
+* VF metrics have no sub-device or memory type information
 
 
 ## Other OTel HW semantics users

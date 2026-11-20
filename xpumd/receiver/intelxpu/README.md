@@ -120,6 +120,7 @@ enabled by default.
 | `power` | Power and energy |
 | `ras` | RAS error counters |
 | `temperature` | Temperatures |
+| `vf` | SR-IOV virtual function engine utilization and memory usage, see [semantics](semantics.md#sr-iov-virtual-functions) |
 
 > [!NOTE]
 > The `hw.gpu.info` metric is always collected, also when the `device`
