@@ -389,9 +389,11 @@ ze_result_t vf::listVFs(DeviceSriovInfo *deviceInfo, std::vector<DeviceSriovInfo
  *
  * @param[in] deviceInfo Pointer to device info (used for LISTVFS fallback)
  * @param[out] statsList Reference to a vector to populate with VFStatsInfo structures
+ * @param[in] sampleEngines Whether to read engine utilization, which needs system-wide perf events;
+ *                          false reports memory statistics only, with every utilization at -1
  * @return ze_result_t ZE_RESULT_SUCCESS on successful statistics retrieval, error code otherwise
  */
-ze_result_t vf::getVFStatsList(DeviceSriovInfo *deviceInfo, std::vector<VFStatsInfo> &statsList)
+ze_result_t vf::getVFStatsList(DeviceSriovInfo *deviceInfo, std::vector<VFStatsInfo> &statsList, bool sampleEngines)
 {
 	TRACING();
 
@@ -458,7 +460,7 @@ ze_result_t vf::getVFStatsList(DeviceSriovInfo *deviceInfo, std::vector<VFStatsI
 			snap.memoryUtilized = 0;
 		}
 
-		if (getAllVFEngineUtilization(vfHandle, snap.engineSnapshots) != ZE_RESULT_SUCCESS) {
+		if (sampleEngines && getAllVFEngineUtilization(vfHandle, snap.engineSnapshots) != ZE_RESULT_SUCCESS) {
 			DBG("Failed to get engine utilization for VF {}.\n", i);
 		}
 
@@ -466,7 +468,9 @@ ze_result_t vf::getVFStatsList(DeviceSriovInfo *deviceInfo, std::vector<VFStatsI
 	}
 
 	// Wait for metrics interval between snapshots
-	std::this_thread::sleep_for(std::chrono::milliseconds(VF_METRICS_INTERVAL_MS));
+	if (sampleEngines) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(VF_METRICS_INTERVAL_MS));
+	}
 
 	statsList.clear();
 	statsList.reserve(snapshots.size());
@@ -490,6 +494,10 @@ ze_result_t vf::getVFStatsList(DeviceSriovInfo *deviceInfo, std::vector<VFStatsI
 
 		// Get second engine utilization snapshot
 		std::vector<VFEngineSnapshot> secondSnapshot;
+		if (!sampleEngines) {
+			statsList.push_back(stats);
+			continue;
+		}
 		if (getAllVFEngineUtilization(snap.vfHandle, secondSnapshot) != ZE_RESULT_SUCCESS) {
 			DBG("Failed to get second engine snapshot for VF {}.\n", snap.vfId);
 			statsList.push_back(stats);

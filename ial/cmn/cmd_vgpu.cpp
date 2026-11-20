@@ -341,7 +341,9 @@ ze_result_t cmdVgpu::stats(devInfo *d)
 	deviceInfo.bdfAddress = pciHandle->getBDFStr();
 	deviceInfo.drmPath = d->dev->getDrmDevPath();
 
-	ze_result_t result = vfHandle->getVFStatsList(&deviceInfo, vfStatsList);
+	// VF engine utilization is an optional PerfEvents feature: without it, only memory statistics.
+	const bool sampleEngines = hasAll(runAccess().held, Privilege::PerfEvents);
+	ze_result_t result = vfHandle->getVFStatsList(&deviceInfo, vfStatsList, sampleEngines);
 	if (result != ZE_RESULT_SUCCESS) {
 		ERR("Failed to get VF statistics.\n");
 		return result;
