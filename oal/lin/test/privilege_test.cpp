@@ -11,6 +11,7 @@
 #include <sstream>
 #include <string>
 
+using privilege_detail::canObserve;
 using privilege_detail::Credentials;
 using privilege_detail::evaluate;
 using privilege_detail::parseCapEff;
@@ -97,14 +98,15 @@ TEST_CASE("unreadable CapEff: euid 0 stands in for every capability, others get 
 	CHECK(evaluate(c) == Privilege::ALL);
 }
 
-TEST_CASE("observation knobs grant PerfObserve only when every present one is open")
+TEST_CASE("any loaded driver's open observation knob grants PerfObserve")
 {
 	auto c = user();
 	c.xeObservation = 0;
 	CHECK(evaluate(c) == Privilege::PerfObserve);
 
+	// xe and i915 both loaded, only xe open: an xe GPU can still be observed.
 	c.i915PerfStream = 1;
-	CHECK(evaluate(c) == Privilege::NONE);
+	CHECK(evaluate(c) == Privilege::PerfObserve);
 
 	c.xeObservation = std::nullopt;
 	c.i915PerfStream = 0;
@@ -138,4 +140,19 @@ TEST_CASE("parseCapEff reads the hexadecimal CapEff line")
 	CHECK_FALSE(capEffOf("CapEff:\t00ff trailing\n").has_value());
 	CHECK_FALSE(capEffOf("CapEff:\n").has_value());
 	CHECK_FALSE(capEffOf("Name:\ttest\n").has_value());
+}
+
+TEST_CASE("canObserve asks the knob of the device's own driver")
+{
+	auto c = user();
+	c.xeObservation = 0;
+	c.i915PerfStream = 1;
+	CHECK(canObserve(c, "xe"));
+	CHECK_FALSE(canObserve(c, "i915"));
+	CHECK_FALSE(canObserve(c, ""));			// no driver bound
+	CHECK_FALSE(canObserve(c, "vfio-pci")); // a driver with no observation knob
+
+	c.capEff = CAP_PERFMON_MASK;
+	CHECK(canObserve(c, "i915"));
+	CHECK(canObserve(c, ""));
 }

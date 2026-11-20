@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <istream>
 #include <optional>
+#include <string_view>
 #include <vector>
 
 /// The policy behind currentPrivileges(), split from the I/O so tests can drive it directly.
@@ -34,6 +35,17 @@ struct Credentials
  * @return The capabilities held.
  */
 [[nodiscard]] Privilege evaluate(const Credentials &c);
+
+/**
+ * @brief Whether credentials allow an observation stream on a device driven by @p driver.
+ *
+ * @param[in] c      Credentials of the process.
+ * @param[in] driver The kernel driver bound to the device, e.g. "xe" or "i915".
+ *
+ * @retval true  perfmon_capable(), or @p driver's paranoid knob is 0.
+ * @retval false Otherwise, including a driver with no observation knob.
+ */
+[[nodiscard]] bool canObserve(const Credentials &c, std::string_view driver);
 
 /**
  * @brief Reads the CapEff mask from /proc/<pid>/status content.

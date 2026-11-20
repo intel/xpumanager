@@ -317,6 +317,10 @@ fdinfo::DeviceSnapshots captureFdinfo(std::span<const devInfo> devices, MetricIn
 	return fdinfo::captureAll();
 }
 
+// The plan skips the EU fields without the observation privilege, and a device whose driver's knob
+// denies the stream is not sampled either: opening one would fail anyway.
+static bool euObservable(const devInfo &dev) noexcept { return canObserve(devPciAddr(dev)); }
+
 MetricCache populateMetricCacheBegin(devInfo &dev, MetricInput inputs, const fdinfo::DeviceSnapshots *fdinfoNow)
 {
 	MetricCache cache;
@@ -369,7 +373,7 @@ MetricCache populateMetricCacheBegin(devInfo &dev, MetricInput inputs, const fdi
 		fdinfo::registerClient(devPciAddr(dev));
 		cache.fdinfoSnap = fdinfoOf(dev, fdinfoNow);
 	}
-	if (hasInput(inputs, MetricInput::EU)) {
+	if (hasInput(inputs, MetricInput::EU) && euObservable(dev)) {
 		cache.euPending =
 			std::async(std::launch::async, sampleEu, dev.dev->getMetric(), dev.deviceHdl, dev.dev->getDriverHandle())
 				.share();
@@ -446,7 +450,7 @@ void populateMetricCacheEnd(devInfo &dev, MetricCache &cache, const fdinfo::Devi
 	// blocks for a fixed monitor window per device, which dominates the cost of a tick.
 	cache.euAvail = false;
 	cache.euSample = {};
-	if (hasInput(inputs, MetricInput::EU)) {
+	if (hasInput(inputs, MetricInput::EU) && euObservable(dev)) {
 		const auto eu = cache.euPending.valid()
 							? cache.euPending.get()
 							: sampleEu(dev.dev->getMetric(), dev.deviceHdl, dev.dev->getDriverHandle());

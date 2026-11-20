@@ -95,4 +95,17 @@ enum class Capability : std::uint8_t
  */
 [[nodiscard]] bool canReadWrite(const std::string &path) noexcept;
 
+/**
+ * @brief Whether the process may open a GPU observation (OA) stream on the device at @p bdf.
+ *
+ * Unlike Privilege::PerfObserve, which any loaded driver's knob grants before the devices are
+ * known, this asks the knob of the driver bound to @p bdf.
+ *
+ * @param[in] bdf PCI address of the device, "dddd:bb:dd.f".
+ *
+ * @retval true  CAP_PERFMON (or CAP_SYS_ADMIN), or its driver's paranoid knob is 0; always on Windows.
+ * @retval false Otherwise.
+ */
+[[nodiscard]] bool canObserve(std::string_view bdf) noexcept;
+
 #endif // OAL_PRIVILEGE_H

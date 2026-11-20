@@ -9,11 +9,13 @@
 #include <algorithm>
 #include <charconv>
 #include <fcntl.h>
+#include <filesystem>
 #include <fstream>
 #include <grp.h>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <unistd.h>
 
 namespace {
@@ -51,11 +53,9 @@ Privilege evaluate(const Credentials &c)
 	// when CapEff cannot be read does euid 0 stand in for the full set.
 	const bool perfmonCapable = isPerfmonCapable(c.capEff.value_or(c.euid == 0 ? ~std::uint64_t{0} : 0));
 
-	// The knob of each loaded driver must allow it: a device is driven by only
-	// one of them, and which one is not known before driver init.
-	const bool anyObservationKnob = c.xeObservation || c.i915PerfStream;
-	const bool observationOpen =
-		anyObservationKnob && c.xeObservation.value_or(0) == 0 && c.i915PerfStream.value_or(0) == 0;
+	// Before driver init the GPUs a command touches are not known, so the knob of any loaded
+	// driver is enough here; canObserve() decides for each device before a stream is opened.
+	const bool observationOpen = c.xeObservation == 0 || c.i915PerfStream == 0;
 	if (perfmonCapable || observationOpen) {
 		held |= Privilege::PerfObserve;
 	}
@@ -65,6 +65,17 @@ Privilege evaluate(const Credentials &c)
 		held |= Privilege::PerfEvents;
 	}
 	return held;
+}
+
+bool canObserve(const Credentials &c, std::string_view driver)
+{
+	if (isPerfmonCapable(c.capEff.value_or(c.euid == 0 ? ~std::uint64_t{0} : 0))) {
+		return true;
+	}
+	if (driver == "xe") {
+		return c.xeObservation == 0;
+	}
+	return driver == "i915" && c.i915PerfStream == 0;
 }
 
 std::optional<std::uint64_t> parseCapEff(std::istream &status)
@@ -129,11 +140,9 @@ constexpr const char XPUM_GROUP[] = "xpum"; // NOLINT(modernize-avoid-c-arrays):
 	return privilege_detail::parseCapEff(status);
 }
 
-} // namespace
-
-Privilege currentPrivileges()
+[[nodiscard]] privilege_detail::Credentials gatherCredentials()
 {
-	return privilege_detail::evaluate({
+	return {
 		.euid = geteuid(),
 		.groups = processGroups(),
 		.capEff = readCapEff(),
@@ -141,7 +150,28 @@ Privilege currentPrivileges()
 		.xeObservation = readSysctl("/proc/sys/dev/xe/observation_paranoid"),
 		.i915PerfStream = readSysctl("/proc/sys/dev/i915/perf_stream_paranoid"),
 		.perfEventParanoid = readSysctl("/proc/sys/kernel/perf_event_paranoid"),
-	});
+	};
+}
+
+/// The kernel driver bound to the PCI function at @p bdf, e.g. "xe"; empty when none or unreadable.
+[[nodiscard]] std::string boundDriver(std::string_view bdf)
+{
+	std::error_code ec;
+	const auto link = std::filesystem::read_symlink(std::filesystem::path{"/sys/bus/pci/devices"} / bdf / "driver", ec);
+	return ec ? std::string{} : link.filename().string();
+}
+
+} // namespace
+
+Privilege currentPrivileges() { return privilege_detail::evaluate(gatherCredentials()); }
+
+bool canObserve(std::string_view bdf) noexcept
+{
+	try {
+		return privilege_detail::canObserve(gatherCredentials(), boundDriver(bdf));
+	} catch (...) {
+		return false;
+	}
 }
 
 bool hasCapability(Capability cap) noexcept

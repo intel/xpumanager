@@ -590,7 +590,8 @@ void applyDeviceEu(std::span<psInfo> procs, const std::optional<EuMetricsData> &
 static std::optional<EuMetricsData> collectEuMetrics(const devInfo &dev)
 {
 	metric *m = dev.dev->getMetric();
-	if (m == nullptr || dev.deviceHdl == nullptr) {
+	// Without observation access to this device opening a stream would fail anyway.
+	if (m == nullptr || dev.deviceHdl == nullptr || !canObserve(devPciAddr(dev))) {
 		return std::nullopt;
 	}
 

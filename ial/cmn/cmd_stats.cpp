@@ -1482,7 +1482,8 @@ ze_result_t cmdStats::collectDeviceStats(devInfo *device, size_t sampleCount, st
 		// rather than after it: a sample then costs max(interval, EU window), not both. It only
 		// writes metrics.euMetrics, which nothing else in this loop touches.
 		std::future<ze_result_t> euFut;
-		if (collectEuMetrics) {
+		// Without observation access to this device opening a stream would fail anyway.
+		if (collectEuMetrics && canObserve(devPciAddr(*device))) {
 			euFut = std::async(std::launch::async, collectEuMetricsPerTile, dev->getMetric(), dev->getDeviceHandle(),
 							   dev->getDriverHandle(), std::ref(metrics.euMetrics));
 		}
