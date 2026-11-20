@@ -109,7 +109,12 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					HwGpuUtilization: HwGpuUtilizationMetricConfig{
 						Enabled:             true,
 						AggregationStrategy: AggregationStrategyAvg,
-						EnabledAttributes:   []HwGpuUtilizationMetricAttributeKey{HwGpuUtilizationMetricAttributeKeyHwID, HwGpuUtilizationMetricAttributeKeyHwName, HwGpuUtilizationMetricAttributeKeyPciBdf, HwGpuUtilizationMetricAttributeKeyComIntelSubdeviceID, HwGpuUtilizationMetricAttributeKeyHwGpuTask},
+						EnabledAttributes:   []HwGpuUtilizationMetricAttributeKey{HwGpuUtilizationMetricAttributeKeyHwID, HwGpuUtilizationMetricAttributeKeyHwName, HwGpuUtilizationMetricAttributeKeyPciBdf, HwGpuUtilizationMetricAttributeKeyComIntelSubdeviceID, HwGpuUtilizationMetricAttributeKeyComIntelVfID, HwGpuUtilizationMetricAttributeKeyHwGpuTask},
+					},
+					HwGpuVfInfo: HwGpuVfInfoMetricConfig{
+						Enabled:             true,
+						AggregationStrategy: AggregationStrategySum,
+						EnabledAttributes:   []HwGpuVfInfoMetricAttributeKey{HwGpuVfInfoMetricAttributeKeyHwID, HwGpuVfInfoMetricAttributeKeyHwName, HwGpuVfInfoMetricAttributeKeyPciBdf, HwGpuVfInfoMetricAttributeKeyComIntelVfID},
 					},
 					HwMemoryBandwidthLimit: HwMemoryBandwidthLimitMetricConfig{
 						Enabled:             true,
@@ -139,17 +144,17 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					HwMemorySize: HwMemorySizeMetricConfig{
 						Enabled:             true,
 						AggregationStrategy: AggregationStrategySum,
-						EnabledAttributes:   []HwMemorySizeMetricAttributeKey{HwMemorySizeMetricAttributeKeyHwID, HwMemorySizeMetricAttributeKeyHwName, HwMemorySizeMetricAttributeKeyPciBdf, HwMemorySizeMetricAttributeKeyComIntelSubdeviceID, HwMemorySizeMetricAttributeKeyHwMemoryLocation, HwMemorySizeMetricAttributeKeyHwMemoryType},
+						EnabledAttributes:   []HwMemorySizeMetricAttributeKey{HwMemorySizeMetricAttributeKeyHwID, HwMemorySizeMetricAttributeKeyHwName, HwMemorySizeMetricAttributeKeyPciBdf, HwMemorySizeMetricAttributeKeyComIntelSubdeviceID, HwMemorySizeMetricAttributeKeyComIntelVfID, HwMemorySizeMetricAttributeKeyHwMemoryLocation, HwMemorySizeMetricAttributeKeyHwMemoryType},
 					},
 					HwMemoryUsage: HwMemoryUsageMetricConfig{
 						Enabled:             true,
 						AggregationStrategy: AggregationStrategySum,
-						EnabledAttributes:   []HwMemoryUsageMetricAttributeKey{HwMemoryUsageMetricAttributeKeyHwID, HwMemoryUsageMetricAttributeKeyHwName, HwMemoryUsageMetricAttributeKeyPciBdf, HwMemoryUsageMetricAttributeKeyComIntelSubdeviceID, HwMemoryUsageMetricAttributeKeyHwMemoryLocation, HwMemoryUsageMetricAttributeKeyHwMemoryType},
+						EnabledAttributes:   []HwMemoryUsageMetricAttributeKey{HwMemoryUsageMetricAttributeKeyHwID, HwMemoryUsageMetricAttributeKeyHwName, HwMemoryUsageMetricAttributeKeyPciBdf, HwMemoryUsageMetricAttributeKeyComIntelSubdeviceID, HwMemoryUsageMetricAttributeKeyComIntelVfID, HwMemoryUsageMetricAttributeKeyHwMemoryLocation, HwMemoryUsageMetricAttributeKeyHwMemoryType},
 					},
 					HwMemoryUtilization: HwMemoryUtilizationMetricConfig{
 						Enabled:             true,
 						AggregationStrategy: AggregationStrategyAvg,
-						EnabledAttributes:   []HwMemoryUtilizationMetricAttributeKey{HwMemoryUtilizationMetricAttributeKeyHwID, HwMemoryUtilizationMetricAttributeKeyHwName, HwMemoryUtilizationMetricAttributeKeyPciBdf, HwMemoryUtilizationMetricAttributeKeyComIntelSubdeviceID, HwMemoryUtilizationMetricAttributeKeyHwMemoryLocation, HwMemoryUtilizationMetricAttributeKeyHwMemoryType},
+						EnabledAttributes:   []HwMemoryUtilizationMetricAttributeKey{HwMemoryUtilizationMetricAttributeKeyHwID, HwMemoryUtilizationMetricAttributeKeyHwName, HwMemoryUtilizationMetricAttributeKeyPciBdf, HwMemoryUtilizationMetricAttributeKeyComIntelSubdeviceID, HwMemoryUtilizationMetricAttributeKeyComIntelVfID, HwMemoryUtilizationMetricAttributeKeyHwMemoryLocation, HwMemoryUtilizationMetricAttributeKeyHwMemoryType},
 					},
 					HwPower: HwPowerMetricConfig{
 						Enabled:             true,
@@ -261,7 +266,12 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					HwGpuUtilization: HwGpuUtilizationMetricConfig{
 						Enabled:             false,
 						AggregationStrategy: AggregationStrategyAvg,
-						EnabledAttributes:   []HwGpuUtilizationMetricAttributeKey{HwGpuUtilizationMetricAttributeKeyHwID, HwGpuUtilizationMetricAttributeKeyHwName, HwGpuUtilizationMetricAttributeKeyPciBdf, HwGpuUtilizationMetricAttributeKeyComIntelSubdeviceID, HwGpuUtilizationMetricAttributeKeyHwGpuTask},
+						EnabledAttributes:   []HwGpuUtilizationMetricAttributeKey{HwGpuUtilizationMetricAttributeKeyHwID, HwGpuUtilizationMetricAttributeKeyHwName, HwGpuUtilizationMetricAttributeKeyPciBdf, HwGpuUtilizationMetricAttributeKeyComIntelSubdeviceID, HwGpuUtilizationMetricAttributeKeyComIntelVfID, HwGpuUtilizationMetricAttributeKeyHwGpuTask},
+					},
+					HwGpuVfInfo: HwGpuVfInfoMetricConfig{
+						Enabled:             false,
+						AggregationStrategy: AggregationStrategySum,
+						EnabledAttributes:   []HwGpuVfInfoMetricAttributeKey{HwGpuVfInfoMetricAttributeKeyHwID, HwGpuVfInfoMetricAttributeKeyHwName, HwGpuVfInfoMetricAttributeKeyPciBdf, HwGpuVfInfoMetricAttributeKeyComIntelVfID},
 					},
 					HwMemoryBandwidthLimit: HwMemoryBandwidthLimitMetricConfig{
 						Enabled:             false,
@@ -291,17 +301,17 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					HwMemorySize: HwMemorySizeMetricConfig{
 						Enabled:             false,
 						AggregationStrategy: AggregationStrategySum,
-						EnabledAttributes:   []HwMemorySizeMetricAttributeKey{HwMemorySizeMetricAttributeKeyHwID, HwMemorySizeMetricAttributeKeyHwName, HwMemorySizeMetricAttributeKeyPciBdf, HwMemorySizeMetricAttributeKeyComIntelSubdeviceID, HwMemorySizeMetricAttributeKeyHwMemoryLocation, HwMemorySizeMetricAttributeKeyHwMemoryType},
+						EnabledAttributes:   []HwMemorySizeMetricAttributeKey{HwMemorySizeMetricAttributeKeyHwID, HwMemorySizeMetricAttributeKeyHwName, HwMemorySizeMetricAttributeKeyPciBdf, HwMemorySizeMetricAttributeKeyComIntelSubdeviceID, HwMemorySizeMetricAttributeKeyComIntelVfID, HwMemorySizeMetricAttributeKeyHwMemoryLocation, HwMemorySizeMetricAttributeKeyHwMemoryType},
 					},
 					HwMemoryUsage: HwMemoryUsageMetricConfig{
 						Enabled:             false,
 						AggregationStrategy: AggregationStrategySum,
-						EnabledAttributes:   []HwMemoryUsageMetricAttributeKey{HwMemoryUsageMetricAttributeKeyHwID, HwMemoryUsageMetricAttributeKeyHwName, HwMemoryUsageMetricAttributeKeyPciBdf, HwMemoryUsageMetricAttributeKeyComIntelSubdeviceID, HwMemoryUsageMetricAttributeKeyHwMemoryLocation, HwMemoryUsageMetricAttributeKeyHwMemoryType},
+						EnabledAttributes:   []HwMemoryUsageMetricAttributeKey{HwMemoryUsageMetricAttributeKeyHwID, HwMemoryUsageMetricAttributeKeyHwName, HwMemoryUsageMetricAttributeKeyPciBdf, HwMemoryUsageMetricAttributeKeyComIntelSubdeviceID, HwMemoryUsageMetricAttributeKeyComIntelVfID, HwMemoryUsageMetricAttributeKeyHwMemoryLocation, HwMemoryUsageMetricAttributeKeyHwMemoryType},
 					},
 					HwMemoryUtilization: HwMemoryUtilizationMetricConfig{
 						Enabled:             false,
 						AggregationStrategy: AggregationStrategyAvg,
-						EnabledAttributes:   []HwMemoryUtilizationMetricAttributeKey{HwMemoryUtilizationMetricAttributeKeyHwID, HwMemoryUtilizationMetricAttributeKeyHwName, HwMemoryUtilizationMetricAttributeKeyPciBdf, HwMemoryUtilizationMetricAttributeKeyComIntelSubdeviceID, HwMemoryUtilizationMetricAttributeKeyHwMemoryLocation, HwMemoryUtilizationMetricAttributeKeyHwMemoryType},
+						EnabledAttributes:   []HwMemoryUtilizationMetricAttributeKey{HwMemoryUtilizationMetricAttributeKeyHwID, HwMemoryUtilizationMetricAttributeKeyHwName, HwMemoryUtilizationMetricAttributeKeyPciBdf, HwMemoryUtilizationMetricAttributeKeyComIntelSubdeviceID, HwMemoryUtilizationMetricAttributeKeyComIntelVfID, HwMemoryUtilizationMetricAttributeKeyHwMemoryLocation, HwMemoryUtilizationMetricAttributeKeyHwMemoryType},
 					},
 					HwPower: HwPowerMetricConfig{
 						Enabled:             false,
@@ -330,7 +340,7 @@ func TestMetricsBuilderConfig(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := loadMetricsBuilderConfig(t, tt.name)
-			diff := cmp.Diff(tt.want, cfg, cmpopts.IgnoreUnexported(HwEnergyMetricConfig{}, HwErrorsMetricConfig{}, HwFanSpeedMetricConfig{}, HwFanSpeedLimitMetricConfig{}, HwFanSpeedRatioMetricConfig{}, HwFrequencyMetricConfig{}, HwFrequencyLimitMetricConfig{}, HwFrequencyRequestMetricConfig{}, HwFrequencySamplesMetricConfig{}, HwFrequencyThrottleStatusMetricConfig{}, HwGpuBandwidthLimitMetricConfig{}, HwGpuBandwidthUtilizationMetricConfig{}, HwGpuEccStateMetricConfig{}, HwGpuInfoMetricConfig{}, HwGpuIoMetricConfig{}, HwGpuIoRateMetricConfig{}, HwGpuUtilizationMetricConfig{}, HwMemoryBandwidthLimitMetricConfig{}, HwMemoryBandwidthUtilizationMetricConfig{}, HwMemoryFreeMetricConfig{}, HwMemoryIoMetricConfig{}, HwMemoryIoRateMetricConfig{}, HwMemorySizeMetricConfig{}, HwMemoryUsageMetricConfig{}, HwMemoryUtilizationMetricConfig{}, HwPowerMetricConfig{}, HwPowerLimitMetricConfig{}, HwStatusMetricConfig{}, HwTemperatureMetricConfig{}))
+			diff := cmp.Diff(tt.want, cfg, cmpopts.IgnoreUnexported(HwEnergyMetricConfig{}, HwErrorsMetricConfig{}, HwFanSpeedMetricConfig{}, HwFanSpeedLimitMetricConfig{}, HwFanSpeedRatioMetricConfig{}, HwFrequencyMetricConfig{}, HwFrequencyLimitMetricConfig{}, HwFrequencyRequestMetricConfig{}, HwFrequencySamplesMetricConfig{}, HwFrequencyThrottleStatusMetricConfig{}, HwGpuBandwidthLimitMetricConfig{}, HwGpuBandwidthUtilizationMetricConfig{}, HwGpuEccStateMetricConfig{}, HwGpuInfoMetricConfig{}, HwGpuIoMetricConfig{}, HwGpuIoRateMetricConfig{}, HwGpuUtilizationMetricConfig{}, HwGpuVfInfoMetricConfig{}, HwMemoryBandwidthLimitMetricConfig{}, HwMemoryBandwidthUtilizationMetricConfig{}, HwMemoryFreeMetricConfig{}, HwMemoryIoMetricConfig{}, HwMemoryIoRateMetricConfig{}, HwMemorySizeMetricConfig{}, HwMemoryUsageMetricConfig{}, HwMemoryUtilizationMetricConfig{}, HwPowerMetricConfig{}, HwPowerLimitMetricConfig{}, HwStatusMetricConfig{}, HwTemperatureMetricConfig{}))
 			require.Emptyf(t, diff, "Config mismatch (-expected +actual):\n%s", diff)
 		})
 	}
@@ -532,9 +542,21 @@ func TestHwGpuUtilizationMetricsConfig_Validate(t *testing.T) {
 	require.NoError(t, cfg.Validate())
 
 	cfg.EnabledAttributes = []HwGpuUtilizationMetricAttributeKey{"invalid"}
-	require.ErrorContains(t, cfg.Validate(), "metric hw.gpu.utilization doesn't have an attribute invalid, valid attributes: [hw.id, hw.name, pci.bdf, com.intel.subdevice_id, hw.gpu.task]")
+	require.ErrorContains(t, cfg.Validate(), "metric hw.gpu.utilization doesn't have an attribute invalid, valid attributes: [hw.id, hw.name, pci.bdf, com.intel.subdevice_id, com.intel.vf_id, hw.gpu.task]")
 
 	cfg = DefaultMetricsConfig().HwGpuUtilization
+	cfg.AggregationStrategy = "invalid"
+	require.ErrorContains(t, cfg.Validate(), "invalid aggregation strategy")
+}
+
+func TestHwGpuVfInfoMetricsConfig_Validate(t *testing.T) {
+	cfg := DefaultMetricsConfig().HwGpuVfInfo
+	require.NoError(t, cfg.Validate())
+
+	cfg.EnabledAttributes = []HwGpuVfInfoMetricAttributeKey{"invalid"}
+	require.ErrorContains(t, cfg.Validate(), "metric hw.gpu.vf.info doesn't have an attribute invalid, valid attributes: [hw.id, hw.name, pci.bdf, com.intel.vf_id]")
+
+	cfg = DefaultMetricsConfig().HwGpuVfInfo
 	cfg.AggregationStrategy = "invalid"
 	require.ErrorContains(t, cfg.Validate(), "invalid aggregation strategy")
 }
@@ -604,7 +626,7 @@ func TestHwMemorySizeMetricsConfig_Validate(t *testing.T) {
 	require.NoError(t, cfg.Validate())
 
 	cfg.EnabledAttributes = []HwMemorySizeMetricAttributeKey{"invalid"}
-	require.ErrorContains(t, cfg.Validate(), "metric hw.memory.size doesn't have an attribute invalid, valid attributes: [hw.id, hw.name, pci.bdf, com.intel.subdevice_id, hw.memory.location, hw.memory.type]")
+	require.ErrorContains(t, cfg.Validate(), "metric hw.memory.size doesn't have an attribute invalid, valid attributes: [hw.id, hw.name, pci.bdf, com.intel.subdevice_id, com.intel.vf_id, hw.memory.location, hw.memory.type]")
 
 	cfg = DefaultMetricsConfig().HwMemorySize
 	cfg.AggregationStrategy = "invalid"
@@ -616,7 +638,7 @@ func TestHwMemoryUsageMetricsConfig_Validate(t *testing.T) {
 	require.NoError(t, cfg.Validate())
 
 	cfg.EnabledAttributes = []HwMemoryUsageMetricAttributeKey{"invalid"}
-	require.ErrorContains(t, cfg.Validate(), "metric hw.memory.usage doesn't have an attribute invalid, valid attributes: [hw.id, hw.name, pci.bdf, com.intel.subdevice_id, hw.memory.location, hw.memory.type]")
+	require.ErrorContains(t, cfg.Validate(), "metric hw.memory.usage doesn't have an attribute invalid, valid attributes: [hw.id, hw.name, pci.bdf, com.intel.subdevice_id, com.intel.vf_id, hw.memory.location, hw.memory.type]")
 
 	cfg = DefaultMetricsConfig().HwMemoryUsage
 	cfg.AggregationStrategy = "invalid"
@@ -628,7 +650,7 @@ func TestHwMemoryUtilizationMetricsConfig_Validate(t *testing.T) {
 	require.NoError(t, cfg.Validate())
 
 	cfg.EnabledAttributes = []HwMemoryUtilizationMetricAttributeKey{"invalid"}
-	require.ErrorContains(t, cfg.Validate(), "metric hw.memory.utilization doesn't have an attribute invalid, valid attributes: [hw.id, hw.name, pci.bdf, com.intel.subdevice_id, hw.memory.location, hw.memory.type]")
+	require.ErrorContains(t, cfg.Validate(), "metric hw.memory.utilization doesn't have an attribute invalid, valid attributes: [hw.id, hw.name, pci.bdf, com.intel.subdevice_id, com.intel.vf_id, hw.memory.location, hw.memory.type]")
 
 	cfg = DefaultMetricsConfig().HwMemoryUtilization
 	cfg.AggregationStrategy = "invalid"

@@ -35,6 +35,9 @@ attributes:
   com.intel.subdevice_id:
     description: Sub-device ID of the hardware component.
     type: string
+  com.intel.vf_id:
+    description: SR-IOV virtual function ID of the metric. Empty for the physical function.
+    type: string
   error.category:
     description: Error category.
     type: string
@@ -295,7 +298,17 @@ metrics:
     unit: "1"
     gauge:
       value_type: double
-    attributes: [hw.id, hw.name, pci.bdf, com.intel.subdevice_id, hw.gpu.task]
+    attributes: [hw.id, hw.name, pci.bdf, com.intel.subdevice_id, com.intel.vf_id, hw.gpu.task]
+  hw.gpu.vf.info:
+    enabled: true
+    description: Information about the SR-IOV virtual functions of the GPU device. `pci.bdf` is the virtual function BDF.
+    stability: development
+    unit: "1"
+    sum:
+      value_type: int
+      monotonic: false
+      aggregation_temporality: cumulative
+    attributes: [hw.id, hw.name, pci.bdf, com.intel.vf_id]
   hw.memory.bandwidth.limit:
     enabled: true
     description: Maximum total memory (read+write) bandwidth in bytes/sec.
@@ -351,7 +364,7 @@ metrics:
       value_type: int
       monotonic: false
       aggregation_temporality: cumulative
-    attributes: [hw.id, hw.name, pci.bdf, com.intel.subdevice_id, hw.memory.location, hw.memory.type]
+    attributes: [hw.id, hw.name, pci.bdf, com.intel.subdevice_id, com.intel.vf_id, hw.memory.location, hw.memory.type]
   hw.memory.usage:
     enabled: true
     description: Used memory amount. Derived from `hw.memory.size` + `hw.memory.free`.
@@ -361,7 +374,7 @@ metrics:
       value_type: int
       monotonic: false
       aggregation_temporality: cumulative
-    attributes: [hw.id, hw.name, pci.bdf, com.intel.subdevice_id, hw.memory.location, hw.memory.type]
+    attributes: [hw.id, hw.name, pci.bdf, com.intel.subdevice_id, com.intel.vf_id, hw.memory.location, hw.memory.type]
   hw.memory.utilization:
     enabled: true
     description: Memory utilization ratio. Derived from `hw.memory.size` + `hw.memory.usage`.
@@ -369,7 +382,7 @@ metrics:
     unit: "1"
     gauge:
       value_type: double
-    attributes: [hw.id, hw.name, pci.bdf, com.intel.subdevice_id, hw.memory.location, hw.memory.type]
+    attributes: [hw.id, hw.name, pci.bdf, com.intel.subdevice_id, com.intel.vf_id, hw.memory.location, hw.memory.type]
   hw.power:
     enabled: true
     description: Instantaneous power usage of the hardware component.

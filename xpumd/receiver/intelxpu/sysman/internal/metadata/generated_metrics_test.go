@@ -75,6 +75,7 @@ func TestMetricsBuilder(t *testing.T) {
 			aggMap["hw.gpu.io"] = mb.metricHwGpuIo.config.AggregationStrategy
 			aggMap["hw.gpu.io.rate"] = mb.metricHwGpuIoRate.config.AggregationStrategy
 			aggMap["hw.gpu.utilization"] = mb.metricHwGpuUtilization.config.AggregationStrategy
+			aggMap["hw.gpu.vf.info"] = mb.metricHwGpuVfInfo.config.AggregationStrategy
 			aggMap["hw.memory.bandwidth.limit"] = mb.metricHwMemoryBandwidthLimit.config.AggregationStrategy
 			aggMap["hw.memory.bandwidth.utilization"] = mb.metricHwMemoryBandwidthUtilization.config.AggregationStrategy
 			aggMap["hw.memory.free"] = mb.metricHwMemoryFree.config.AggregationStrategy
@@ -241,12 +242,21 @@ func TestMetricsBuilder(t *testing.T) {
 			}
 			defaultMetricsCount++
 			allMetricsCount++
-			mb.RecordHwGpuUtilizationDataPoint(ts, 1, "hw.id-val", "hw.name-val", "pci.bdf-val", "com.intel.subdevice_id-val", "hw.gpu.task-val")
+			mb.RecordHwGpuUtilizationDataPoint(ts, 1, "hw.id-val", "hw.name-val", "pci.bdf-val", "com.intel.subdevice_id-val", "com.intel.vf_id-val", "hw.gpu.task-val")
 			if tt.name == "reaggregate_set" {
-				mb.RecordHwGpuUtilizationDataPoint(ts, 3, "hw.id-val-2", "hw.name-val-2", "pci.bdf-val-2", "com.intel.subdevice_id-val-2", "hw.gpu.task-val-2")
+				mb.RecordHwGpuUtilizationDataPoint(ts, 3, "hw.id-val-2", "hw.name-val-2", "pci.bdf-val-2", "com.intel.subdevice_id-val-2", "com.intel.vf_id-val-2", "hw.gpu.task-val-2")
 				// a different timestamp is a different key: must not merge with the above.
-				mb.RecordHwGpuUtilizationDataPoint(ts+1, 3, "hw.id-val-2", "hw.name-val-2", "pci.bdf-val-2", "com.intel.subdevice_id-val-2", "hw.gpu.task-val-2")
+				mb.RecordHwGpuUtilizationDataPoint(ts+1, 3, "hw.id-val-2", "hw.name-val-2", "pci.bdf-val-2", "com.intel.subdevice_id-val-2", "com.intel.vf_id-val-2", "hw.gpu.task-val-2")
 				assert.Equal(t, 2, mb.metricHwGpuUtilization.data.Gauge().DataPoints().Len())
+			}
+			defaultMetricsCount++
+			allMetricsCount++
+			mb.RecordHwGpuVfInfoDataPoint(ts, 1, "hw.id-val", "hw.name-val", "pci.bdf-val", "com.intel.vf_id-val")
+			if tt.name == "reaggregate_set" {
+				mb.RecordHwGpuVfInfoDataPoint(ts, 3, "hw.id-val-2", "hw.name-val-2", "pci.bdf-val-2", "com.intel.vf_id-val-2")
+				// a different timestamp is a different key: must not merge with the above.
+				mb.RecordHwGpuVfInfoDataPoint(ts+1, 3, "hw.id-val-2", "hw.name-val-2", "pci.bdf-val-2", "com.intel.vf_id-val-2")
+				assert.Equal(t, 2, mb.metricHwGpuVfInfo.data.Sum().DataPoints().Len())
 			}
 			defaultMetricsCount++
 			allMetricsCount++
@@ -295,29 +305,29 @@ func TestMetricsBuilder(t *testing.T) {
 			}
 			defaultMetricsCount++
 			allMetricsCount++
-			mb.RecordHwMemorySizeDataPoint(ts, 1, "hw.id-val", "hw.name-val", "pci.bdf-val", "com.intel.subdevice_id-val", "hw.memory.location-val", "hw.memory.type-val")
+			mb.RecordHwMemorySizeDataPoint(ts, 1, "hw.id-val", "hw.name-val", "pci.bdf-val", "com.intel.subdevice_id-val", "com.intel.vf_id-val", "hw.memory.location-val", "hw.memory.type-val")
 			if tt.name == "reaggregate_set" {
-				mb.RecordHwMemorySizeDataPoint(ts, 3, "hw.id-val-2", "hw.name-val-2", "pci.bdf-val-2", "com.intel.subdevice_id-val-2", "hw.memory.location-val-2", "hw.memory.type-val-2")
+				mb.RecordHwMemorySizeDataPoint(ts, 3, "hw.id-val-2", "hw.name-val-2", "pci.bdf-val-2", "com.intel.subdevice_id-val-2", "com.intel.vf_id-val-2", "hw.memory.location-val-2", "hw.memory.type-val-2")
 				// a different timestamp is a different key: must not merge with the above.
-				mb.RecordHwMemorySizeDataPoint(ts+1, 3, "hw.id-val-2", "hw.name-val-2", "pci.bdf-val-2", "com.intel.subdevice_id-val-2", "hw.memory.location-val-2", "hw.memory.type-val-2")
+				mb.RecordHwMemorySizeDataPoint(ts+1, 3, "hw.id-val-2", "hw.name-val-2", "pci.bdf-val-2", "com.intel.subdevice_id-val-2", "com.intel.vf_id-val-2", "hw.memory.location-val-2", "hw.memory.type-val-2")
 				assert.Equal(t, 2, mb.metricHwMemorySize.data.Sum().DataPoints().Len())
 			}
 			defaultMetricsCount++
 			allMetricsCount++
-			mb.RecordHwMemoryUsageDataPoint(ts, 1, "hw.id-val", "hw.name-val", "pci.bdf-val", "com.intel.subdevice_id-val", "hw.memory.location-val", "hw.memory.type-val")
+			mb.RecordHwMemoryUsageDataPoint(ts, 1, "hw.id-val", "hw.name-val", "pci.bdf-val", "com.intel.subdevice_id-val", "com.intel.vf_id-val", "hw.memory.location-val", "hw.memory.type-val")
 			if tt.name == "reaggregate_set" {
-				mb.RecordHwMemoryUsageDataPoint(ts, 3, "hw.id-val-2", "hw.name-val-2", "pci.bdf-val-2", "com.intel.subdevice_id-val-2", "hw.memory.location-val-2", "hw.memory.type-val-2")
+				mb.RecordHwMemoryUsageDataPoint(ts, 3, "hw.id-val-2", "hw.name-val-2", "pci.bdf-val-2", "com.intel.subdevice_id-val-2", "com.intel.vf_id-val-2", "hw.memory.location-val-2", "hw.memory.type-val-2")
 				// a different timestamp is a different key: must not merge with the above.
-				mb.RecordHwMemoryUsageDataPoint(ts+1, 3, "hw.id-val-2", "hw.name-val-2", "pci.bdf-val-2", "com.intel.subdevice_id-val-2", "hw.memory.location-val-2", "hw.memory.type-val-2")
+				mb.RecordHwMemoryUsageDataPoint(ts+1, 3, "hw.id-val-2", "hw.name-val-2", "pci.bdf-val-2", "com.intel.subdevice_id-val-2", "com.intel.vf_id-val-2", "hw.memory.location-val-2", "hw.memory.type-val-2")
 				assert.Equal(t, 2, mb.metricHwMemoryUsage.data.Sum().DataPoints().Len())
 			}
 			defaultMetricsCount++
 			allMetricsCount++
-			mb.RecordHwMemoryUtilizationDataPoint(ts, 1, "hw.id-val", "hw.name-val", "pci.bdf-val", "com.intel.subdevice_id-val", "hw.memory.location-val", "hw.memory.type-val")
+			mb.RecordHwMemoryUtilizationDataPoint(ts, 1, "hw.id-val", "hw.name-val", "pci.bdf-val", "com.intel.subdevice_id-val", "com.intel.vf_id-val", "hw.memory.location-val", "hw.memory.type-val")
 			if tt.name == "reaggregate_set" {
-				mb.RecordHwMemoryUtilizationDataPoint(ts, 3, "hw.id-val-2", "hw.name-val-2", "pci.bdf-val-2", "com.intel.subdevice_id-val-2", "hw.memory.location-val-2", "hw.memory.type-val-2")
+				mb.RecordHwMemoryUtilizationDataPoint(ts, 3, "hw.id-val-2", "hw.name-val-2", "pci.bdf-val-2", "com.intel.subdevice_id-val-2", "com.intel.vf_id-val-2", "hw.memory.location-val-2", "hw.memory.type-val-2")
 				// a different timestamp is a different key: must not merge with the above.
-				mb.RecordHwMemoryUtilizationDataPoint(ts+1, 3, "hw.id-val-2", "hw.name-val-2", "pci.bdf-val-2", "com.intel.subdevice_id-val-2", "hw.memory.location-val-2", "hw.memory.type-val-2")
+				mb.RecordHwMemoryUtilizationDataPoint(ts+1, 3, "hw.id-val-2", "hw.name-val-2", "pci.bdf-val-2", "com.intel.subdevice_id-val-2", "com.intel.vf_id-val-2", "hw.memory.location-val-2", "hw.memory.type-val-2")
 				assert.Equal(t, 2, mb.metricHwMemoryUtilization.data.Gauge().DataPoints().Len())
 			}
 			defaultMetricsCount++
@@ -377,6 +387,7 @@ func TestMetricsBuilder(t *testing.T) {
 				assert.Empty(t, mb.metricHwGpuIo.aggDataPoints)
 				assert.Empty(t, mb.metricHwGpuIoRate.aggDataPoints)
 				assert.Empty(t, mb.metricHwGpuUtilization.aggDataPoints)
+				assert.Empty(t, mb.metricHwGpuVfInfo.aggDataPoints)
 				assert.Empty(t, mb.metricHwMemoryBandwidthLimit.aggDataPoints)
 				assert.Empty(t, mb.metricHwMemoryBandwidthUtilization.aggDataPoints)
 				assert.Empty(t, mb.metricHwMemoryFree.aggDataPoints)
@@ -1511,6 +1522,9 @@ func TestMetricsBuilder(t *testing.T) {
 						comIntelSubdeviceIDAttrVal, ok := dp.Attributes().Get("com.intel.subdevice_id")
 						assert.True(t, ok)
 						assert.Equal(t, "com.intel.subdevice_id-val", comIntelSubdeviceIDAttrVal.Str())
+						comIntelVfIDAttrVal, ok := dp.Attributes().Get("com.intel.vf_id")
+						assert.True(t, ok)
+						assert.Equal(t, "com.intel.vf_id-val", comIntelVfIDAttrVal.Str())
 						hwGpuTaskAttrVal, ok := dp.Attributes().Get("hw.gpu.task")
 						assert.True(t, ok)
 						assert.Equal(t, "hw.gpu.task-val", hwGpuTaskAttrVal.Str())
@@ -1545,7 +1559,70 @@ func TestMetricsBuilder(t *testing.T) {
 						assert.False(t, ok)
 						_, ok = dp.Attributes().Get("com.intel.subdevice_id")
 						assert.False(t, ok)
+						_, ok = dp.Attributes().Get("com.intel.vf_id")
+						assert.False(t, ok)
 						_, ok = dp.Attributes().Get("hw.gpu.task")
+						assert.False(t, ok)
+					}
+				case "hw.gpu.vf.info":
+					if tt.name != "reaggregate_set" {
+						assert.False(t, validatedMetrics["hw.gpu.vf.info"], "Found a duplicate in the metrics slice: hw.gpu.vf.info")
+						validatedMetrics["hw.gpu.vf.info"] = true
+						assert.Equal(t, pmetric.MetricTypeSum, mi.Type())
+						assert.Equal(t, 1, mi.Sum().DataPoints().Len())
+						assert.Equal(t, "Information about the SR-IOV virtual functions of the GPU device. `pci.bdf` is the virtual function BDF.", mi.Description())
+						assert.Equal(t, "1", mi.Unit())
+						assert.False(t, mi.Sum().IsMonotonic())
+						assert.Equal(t, pmetric.AggregationTemporalityCumulative, mi.Sum().AggregationTemporality())
+						dp := mi.Sum().DataPoints().At(0)
+						assert.Equal(t, start, dp.StartTimestamp())
+						assert.Equal(t, ts, dp.Timestamp())
+						assert.Equal(t, pmetric.NumberDataPointValueTypeInt, dp.ValueType())
+						assert.Equal(t, int64(1), dp.IntValue())
+						hwIDAttrVal, ok := dp.Attributes().Get("hw.id")
+						assert.True(t, ok)
+						assert.Equal(t, "hw.id-val", hwIDAttrVal.Str())
+						hwNameAttrVal, ok := dp.Attributes().Get("hw.name")
+						assert.True(t, ok)
+						assert.Equal(t, "hw.name-val", hwNameAttrVal.Str())
+						pciBdfAttrVal, ok := dp.Attributes().Get("pci.bdf")
+						assert.True(t, ok)
+						assert.Equal(t, "pci.bdf-val", pciBdfAttrVal.Str())
+						comIntelVfIDAttrVal, ok := dp.Attributes().Get("com.intel.vf_id")
+						assert.True(t, ok)
+						assert.Equal(t, "com.intel.vf_id-val", comIntelVfIDAttrVal.Str())
+					} else {
+						assert.False(t, validatedMetrics["hw.gpu.vf.info"], "Found a duplicate in the metrics slice: hw.gpu.vf.info")
+						validatedMetrics["hw.gpu.vf.info"] = true
+						assert.Equal(t, pmetric.MetricTypeSum, mi.Type())
+						// 2 points: the merged one above, plus one with a different timestamp that must not have merged with it.
+						assert.Equal(t, 2, mi.Sum().DataPoints().Len())
+						assert.Equal(t, ts+1, mi.Sum().DataPoints().At(1).Timestamp())
+						assert.Equal(t, "Information about the SR-IOV virtual functions of the GPU device. `pci.bdf` is the virtual function BDF.", mi.Description())
+						assert.Equal(t, "1", mi.Unit())
+						assert.False(t, mi.Sum().IsMonotonic())
+						assert.Equal(t, pmetric.AggregationTemporalityCumulative, mi.Sum().AggregationTemporality())
+						dp := mi.Sum().DataPoints().At(0)
+						assert.Equal(t, start, dp.StartTimestamp())
+						assert.Equal(t, ts, dp.Timestamp())
+						assert.Equal(t, pmetric.NumberDataPointValueTypeInt, dp.ValueType())
+						switch aggMap["hw.gpu.vf.info"] {
+						case "sum":
+							assert.Equal(t, int64(4), dp.IntValue())
+						case "avg":
+							assert.Equal(t, int64(2), dp.IntValue())
+						case "min":
+							assert.Equal(t, int64(1), dp.IntValue())
+						case "max":
+							assert.Equal(t, int64(3), dp.IntValue())
+						}
+						_, ok := dp.Attributes().Get("hw.id")
+						assert.False(t, ok)
+						_, ok = dp.Attributes().Get("hw.name")
+						assert.False(t, ok)
+						_, ok = dp.Attributes().Get("pci.bdf")
+						assert.False(t, ok)
+						_, ok = dp.Attributes().Get("com.intel.vf_id")
 						assert.False(t, ok)
 					}
 				case "hw.memory.bandwidth.limit":
@@ -1927,6 +2004,9 @@ func TestMetricsBuilder(t *testing.T) {
 						comIntelSubdeviceIDAttrVal, ok := dp.Attributes().Get("com.intel.subdevice_id")
 						assert.True(t, ok)
 						assert.Equal(t, "com.intel.subdevice_id-val", comIntelSubdeviceIDAttrVal.Str())
+						comIntelVfIDAttrVal, ok := dp.Attributes().Get("com.intel.vf_id")
+						assert.True(t, ok)
+						assert.Equal(t, "com.intel.vf_id-val", comIntelVfIDAttrVal.Str())
 						hwMemoryLocationAttrVal, ok := dp.Attributes().Get("hw.memory.location")
 						assert.True(t, ok)
 						assert.Equal(t, "hw.memory.location-val", hwMemoryLocationAttrVal.Str())
@@ -1966,6 +2046,8 @@ func TestMetricsBuilder(t *testing.T) {
 						assert.False(t, ok)
 						_, ok = dp.Attributes().Get("com.intel.subdevice_id")
 						assert.False(t, ok)
+						_, ok = dp.Attributes().Get("com.intel.vf_id")
+						assert.False(t, ok)
 						_, ok = dp.Attributes().Get("hw.memory.location")
 						assert.False(t, ok)
 						_, ok = dp.Attributes().Get("hw.memory.type")
@@ -1998,6 +2080,9 @@ func TestMetricsBuilder(t *testing.T) {
 						comIntelSubdeviceIDAttrVal, ok := dp.Attributes().Get("com.intel.subdevice_id")
 						assert.True(t, ok)
 						assert.Equal(t, "com.intel.subdevice_id-val", comIntelSubdeviceIDAttrVal.Str())
+						comIntelVfIDAttrVal, ok := dp.Attributes().Get("com.intel.vf_id")
+						assert.True(t, ok)
+						assert.Equal(t, "com.intel.vf_id-val", comIntelVfIDAttrVal.Str())
 						hwMemoryLocationAttrVal, ok := dp.Attributes().Get("hw.memory.location")
 						assert.True(t, ok)
 						assert.Equal(t, "hw.memory.location-val", hwMemoryLocationAttrVal.Str())
@@ -2037,6 +2122,8 @@ func TestMetricsBuilder(t *testing.T) {
 						assert.False(t, ok)
 						_, ok = dp.Attributes().Get("com.intel.subdevice_id")
 						assert.False(t, ok)
+						_, ok = dp.Attributes().Get("com.intel.vf_id")
+						assert.False(t, ok)
 						_, ok = dp.Attributes().Get("hw.memory.location")
 						assert.False(t, ok)
 						_, ok = dp.Attributes().Get("hw.memory.type")
@@ -2067,6 +2154,9 @@ func TestMetricsBuilder(t *testing.T) {
 						comIntelSubdeviceIDAttrVal, ok := dp.Attributes().Get("com.intel.subdevice_id")
 						assert.True(t, ok)
 						assert.Equal(t, "com.intel.subdevice_id-val", comIntelSubdeviceIDAttrVal.Str())
+						comIntelVfIDAttrVal, ok := dp.Attributes().Get("com.intel.vf_id")
+						assert.True(t, ok)
+						assert.Equal(t, "com.intel.vf_id-val", comIntelVfIDAttrVal.Str())
 						hwMemoryLocationAttrVal, ok := dp.Attributes().Get("hw.memory.location")
 						assert.True(t, ok)
 						assert.Equal(t, "hw.memory.location-val", hwMemoryLocationAttrVal.Str())
@@ -2103,6 +2193,8 @@ func TestMetricsBuilder(t *testing.T) {
 						_, ok = dp.Attributes().Get("pci.bdf")
 						assert.False(t, ok)
 						_, ok = dp.Attributes().Get("com.intel.subdevice_id")
+						assert.False(t, ok)
+						_, ok = dp.Attributes().Get("com.intel.vf_id")
 						assert.False(t, ok)
 						_, ok = dp.Attributes().Get("hw.memory.location")
 						assert.False(t, ok)

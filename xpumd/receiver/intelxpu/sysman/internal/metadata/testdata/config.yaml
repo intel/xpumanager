@@ -51,7 +51,10 @@ all_set:
       attributes: ["hw.id","hw.name","pci.bdf"]
     hw.gpu.utilization:
       enabled: true
-      attributes: ["hw.id","hw.name","pci.bdf","com.intel.subdevice_id","hw.gpu.task"]
+      attributes: ["hw.id","hw.name","pci.bdf","com.intel.subdevice_id","com.intel.vf_id","hw.gpu.task"]
+    hw.gpu.vf.info:
+      enabled: true
+      attributes: ["hw.id","hw.name","pci.bdf","com.intel.vf_id"]
     hw.memory.bandwidth.limit:
       enabled: true
       attributes: ["hw.id","hw.name","pci.bdf","com.intel.subdevice_id","hw.memory.location","hw.memory.type"]
@@ -69,13 +72,13 @@ all_set:
       attributes: ["hw.id","hw.name","pci.bdf","com.intel.subdevice_id","hw.memory.location","hw.memory.type"]
     hw.memory.size:
       enabled: true
-      attributes: ["hw.id","hw.name","pci.bdf","com.intel.subdevice_id","hw.memory.location","hw.memory.type"]
+      attributes: ["hw.id","hw.name","pci.bdf","com.intel.subdevice_id","com.intel.vf_id","hw.memory.location","hw.memory.type"]
     hw.memory.usage:
       enabled: true
-      attributes: ["hw.id","hw.name","pci.bdf","com.intel.subdevice_id","hw.memory.location","hw.memory.type"]
+      attributes: ["hw.id","hw.name","pci.bdf","com.intel.subdevice_id","com.intel.vf_id","hw.memory.location","hw.memory.type"]
     hw.memory.utilization:
       enabled: true
-      attributes: ["hw.id","hw.name","pci.bdf","com.intel.subdevice_id","hw.memory.location","hw.memory.type"]
+      attributes: ["hw.id","hw.name","pci.bdf","com.intel.subdevice_id","com.intel.vf_id","hw.memory.location","hw.memory.type"]
     hw.power:
       enabled: true
       attributes: ["hw.id","hw.name","pci.bdf","com.intel.subdevice_id","hw.sensor_location"]
@@ -139,6 +142,9 @@ reaggregate_set:
       enabled: true
       attributes: []
     hw.gpu.utilization:
+      enabled: true
+      attributes: []
+    hw.gpu.vf.info:
       enabled: true
       attributes: []
     hw.memory.bandwidth.limit:
@@ -229,7 +235,10 @@ none_set:
       attributes: ["hw.id","hw.name","pci.bdf"]
     hw.gpu.utilization:
       enabled: false
-      attributes: ["hw.id","hw.name","pci.bdf","com.intel.subdevice_id","hw.gpu.task"]
+      attributes: ["hw.id","hw.name","pci.bdf","com.intel.subdevice_id","com.intel.vf_id","hw.gpu.task"]
+    hw.gpu.vf.info:
+      enabled: false
+      attributes: ["hw.id","hw.name","pci.bdf","com.intel.vf_id"]
     hw.memory.bandwidth.limit:
       enabled: false
       attributes: ["hw.id","hw.name","pci.bdf","com.intel.subdevice_id","hw.memory.location","hw.memory.type"]
@@ -247,13 +256,13 @@ none_set:
       attributes: ["hw.id","hw.name","pci.bdf","com.intel.subdevice_id","hw.memory.location","hw.memory.type"]
     hw.memory.size:
       enabled: false
-      attributes: ["hw.id","hw.name","pci.bdf","com.intel.subdevice_id","hw.memory.location","hw.memory.type"]
+      attributes: ["hw.id","hw.name","pci.bdf","com.intel.subdevice_id","com.intel.vf_id","hw.memory.location","hw.memory.type"]
     hw.memory.usage:
       enabled: false
-      attributes: ["hw.id","hw.name","pci.bdf","com.intel.subdevice_id","hw.memory.location","hw.memory.type"]
+      attributes: ["hw.id","hw.name","pci.bdf","com.intel.subdevice_id","com.intel.vf_id","hw.memory.location","hw.memory.type"]
     hw.memory.utilization:
       enabled: false
-      attributes: ["hw.id","hw.name","pci.bdf","com.intel.subdevice_id","hw.memory.location","hw.memory.type"]
+      attributes: ["hw.id","hw.name","pci.bdf","com.intel.subdevice_id","com.intel.vf_id","hw.memory.location","hw.memory.type"]
     hw.power:
       enabled: false
       attributes: ["hw.id","hw.name","pci.bdf","com.intel.subdevice_id","hw.sensor_location"]

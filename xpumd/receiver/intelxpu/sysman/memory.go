@@ -148,6 +148,7 @@ func (m *memory) scrapeState(mb *metadata.MetricsBuilder, ts pcommon.Timestamp) 
 			m.attributes.HwName,
 			m.attributes.PciBDF,
 			m.attributes.SubdeviceID,
+			"", // PF
 			m.attributes.HwMemoryLocation,
 			m.attributes.HwMemoryType,
 		)
@@ -158,6 +159,7 @@ func (m *memory) scrapeState(mb *metadata.MetricsBuilder, ts pcommon.Timestamp) 
 			m.attributes.HwName,
 			m.attributes.PciBDF,
 			m.attributes.SubdeviceID,
+			"", // PF
 			m.attributes.HwMemoryLocation,
 			m.attributes.HwMemoryType,
 		)
@@ -168,6 +170,7 @@ func (m *memory) scrapeState(mb *metadata.MetricsBuilder, ts pcommon.Timestamp) 
 			m.attributes.HwName,
 			m.attributes.PciBDF,
 			m.attributes.SubdeviceID,
+			"", // PF
 			m.attributes.HwMemoryLocation,
 			m.attributes.HwMemoryType,
 		)

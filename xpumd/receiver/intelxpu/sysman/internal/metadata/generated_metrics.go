@@ -328,7 +328,11 @@ var MetricsInfo = metricsInfo{
 	},
 	HwGpuUtilization: metricInfo{
 		Name:       "hw.gpu.utilization",
-		Attributes: []string{"hw.id", "hw.name", "pci.bdf", "com.intel.subdevice_id", "hw.gpu.task"},
+		Attributes: []string{"hw.id", "hw.name", "pci.bdf", "com.intel.subdevice_id", "com.intel.vf_id", "hw.gpu.task"},
+	},
+	HwGpuVfInfo: metricInfo{
+		Name:       "hw.gpu.vf.info",
+		Attributes: []string{"hw.id", "hw.name", "pci.bdf", "com.intel.vf_id"},
 	},
 	HwMemoryBandwidthLimit: metricInfo{
 		Name:       "hw.memory.bandwidth.limit",
@@ -352,15 +356,15 @@ var MetricsInfo = metricsInfo{
 	},
 	HwMemorySize: metricInfo{
 		Name:       "hw.memory.size",
-		Attributes: []string{"hw.id", "hw.name", "pci.bdf", "com.intel.subdevice_id", "hw.memory.location", "hw.memory.type"},
+		Attributes: []string{"hw.id", "hw.name", "pci.bdf", "com.intel.subdevice_id", "com.intel.vf_id", "hw.memory.location", "hw.memory.type"},
 	},
 	HwMemoryUsage: metricInfo{
 		Name:       "hw.memory.usage",
-		Attributes: []string{"hw.id", "hw.name", "pci.bdf", "com.intel.subdevice_id", "hw.memory.location", "hw.memory.type"},
+		Attributes: []string{"hw.id", "hw.name", "pci.bdf", "com.intel.subdevice_id", "com.intel.vf_id", "hw.memory.location", "hw.memory.type"},
 	},
 	HwMemoryUtilization: metricInfo{
 		Name:       "hw.memory.utilization",
-		Attributes: []string{"hw.id", "hw.name", "pci.bdf", "com.intel.subdevice_id", "hw.memory.location", "hw.memory.type"},
+		Attributes: []string{"hw.id", "hw.name", "pci.bdf", "com.intel.subdevice_id", "com.intel.vf_id", "hw.memory.location", "hw.memory.type"},
 	},
 	HwPower: metricInfo{
 		Name:       "hw.power",
@@ -398,6 +402,7 @@ type metricsInfo struct {
 	HwGpuIo                      metricInfo
 	HwGpuIoRate                  metricInfo
 	HwGpuUtilization             metricInfo
+	HwGpuVfInfo                  metricInfo
 	HwMemoryBandwidthLimit       metricInfo
 	HwMemoryBandwidthUtilization metricInfo
 	HwMemoryFree                 metricInfo
@@ -2128,7 +2133,7 @@ func (m *metricHwGpuUtilization) init() {
 	m.dpIndex = make(map[uint64]int, m.capacity)
 }
 
-func (m *metricHwGpuUtilization) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val float64, hwIDAttributeValue string, hwNameAttributeValue string, pciBdfAttributeValue string, comIntelSubdeviceIDAttributeValue string, hwGpuTaskAttributeValue string) {
+func (m *metricHwGpuUtilization) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val float64, hwIDAttributeValue string, hwNameAttributeValue string, pciBdfAttributeValue string, comIntelSubdeviceIDAttributeValue string, comIntelVfIDAttributeValue string, hwGpuTaskAttributeValue string) {
 	if !m.config.Enabled {
 		return
 	}
@@ -2147,6 +2152,9 @@ func (m *metricHwGpuUtilization) recordDataPoint(start pcommon.Timestamp, ts pco
 	}
 	if slices.Contains(m.config.EnabledAttributes, HwGpuUtilizationMetricAttributeKeyComIntelSubdeviceID) {
 		dp.Attributes().PutStr("com.intel.subdevice_id", comIntelSubdeviceIDAttributeValue)
+	}
+	if slices.Contains(m.config.EnabledAttributes, HwGpuUtilizationMetricAttributeKeyComIntelVfID) {
+		dp.Attributes().PutStr("com.intel.vf_id", comIntelVfIDAttributeValue)
 	}
 	if slices.Contains(m.config.EnabledAttributes, HwGpuUtilizationMetricAttributeKeyHwGpuTask) {
 		dp.Attributes().PutStr("hw.gpu.task", hwGpuTaskAttributeValue)
@@ -2204,6 +2212,108 @@ func (m *metricHwGpuUtilization) emit(metrics pmetric.MetricSlice) {
 
 func newMetricHwGpuUtilization(cfg HwGpuUtilizationMetricConfig) metricHwGpuUtilization {
 	m := metricHwGpuUtilization{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
+type metricHwGpuVfInfo struct {
+	data          pmetric.Metric          // data buffer for generated metric.
+	config        HwGpuVfInfoMetricConfig // metric config provided by user.
+	capacity      int                     // max observed number of data points added to the metric.
+	aggDataPoints []int64                 // slice containing number of aggregated datapoints at each index
+	dpIndex       map[uint64]int          // maps a data point's hash to its index, for O(1) dedup lookup.
+}
+
+// init fills hw.gpu.vf.info metric with initial data.
+func (m *metricHwGpuVfInfo) init() {
+	m.data.SetName("hw.gpu.vf.info")
+	m.data.SetDescription("Information about the SR-IOV virtual functions of the GPU device. `pci.bdf` is the virtual function BDF.")
+	m.data.SetUnit("1")
+	m.data.SetEmptySum()
+	m.data.Sum().SetIsMonotonic(false)
+	m.data.Sum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+	m.data.Sum().DataPoints().EnsureCapacity(m.capacity)
+	m.aggDataPoints = m.aggDataPoints[:0]
+	m.dpIndex = make(map[uint64]int, m.capacity)
+}
+
+func (m *metricHwGpuVfInfo) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64, hwIDAttributeValue string, hwNameAttributeValue string, pciBdfAttributeValue string, comIntelVfIDAttributeValue string) {
+	if !m.config.Enabled {
+		return
+	}
+
+	dp := pmetric.NewNumberDataPoint()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	if slices.Contains(m.config.EnabledAttributes, HwGpuVfInfoMetricAttributeKeyHwID) {
+		dp.Attributes().PutStr("hw.id", hwIDAttributeValue)
+	}
+	if slices.Contains(m.config.EnabledAttributes, HwGpuVfInfoMetricAttributeKeyHwName) {
+		dp.Attributes().PutStr("hw.name", hwNameAttributeValue)
+	}
+	if slices.Contains(m.config.EnabledAttributes, HwGpuVfInfoMetricAttributeKeyPciBdf) {
+		dp.Attributes().PutStr("pci.bdf", pciBdfAttributeValue)
+	}
+	if slices.Contains(m.config.EnabledAttributes, HwGpuVfInfoMetricAttributeKeyComIntelVfID) {
+		dp.Attributes().PutStr("com.intel.vf_id", comIntelVfIDAttributeValue)
+	}
+
+	var s string
+	key := dataPointKey(dp)
+	dps := m.data.Sum().DataPoints()
+	if i, ok := m.dpIndex[key]; ok {
+		dpi := dps.At(i)
+		switch s = m.config.AggregationStrategy; s {
+		case AggregationStrategySum, AggregationStrategyAvg:
+			dpi.SetIntValue(dpi.IntValue() + val)
+			m.aggDataPoints[i] += 1
+			return
+		case AggregationStrategyMin:
+			if dpi.IntValue() > val {
+				dpi.SetIntValue(val)
+			}
+			return
+		case AggregationStrategyMax:
+			if dpi.IntValue() < val {
+				dpi.SetIntValue(val)
+			}
+			return
+		}
+	}
+
+	dp.SetIntValue(val)
+	m.aggDataPoints = append(m.aggDataPoints, 1)
+	m.dpIndex[key] = dps.Len()
+	dp.MoveTo(dps.AppendEmpty())
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricHwGpuVfInfo) updateCapacity() {
+	if m.data.Sum().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Sum().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricHwGpuVfInfo) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Sum().DataPoints().Len() > 0 {
+		if m.config.AggregationStrategy == AggregationStrategyAvg {
+			for i, aggCount := range m.aggDataPoints {
+				m.data.Sum().DataPoints().At(i).SetIntValue(m.data.Sum().DataPoints().At(i).IntValue() / aggCount)
+			}
+		}
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricHwGpuVfInfo(cfg HwGpuVfInfoMetricConfig) metricHwGpuVfInfo {
+	m := metricHwGpuVfInfo{config: cfg}
 
 	if cfg.Enabled {
 		m.data = pmetric.NewMetric()
@@ -2772,7 +2882,7 @@ func (m *metricHwMemorySize) init() {
 	m.dpIndex = make(map[uint64]int, m.capacity)
 }
 
-func (m *metricHwMemorySize) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64, hwIDAttributeValue string, hwNameAttributeValue string, pciBdfAttributeValue string, comIntelSubdeviceIDAttributeValue string, hwMemoryLocationAttributeValue string, hwMemoryTypeAttributeValue string) {
+func (m *metricHwMemorySize) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64, hwIDAttributeValue string, hwNameAttributeValue string, pciBdfAttributeValue string, comIntelSubdeviceIDAttributeValue string, comIntelVfIDAttributeValue string, hwMemoryLocationAttributeValue string, hwMemoryTypeAttributeValue string) {
 	if !m.config.Enabled {
 		return
 	}
@@ -2791,6 +2901,9 @@ func (m *metricHwMemorySize) recordDataPoint(start pcommon.Timestamp, ts pcommon
 	}
 	if slices.Contains(m.config.EnabledAttributes, HwMemorySizeMetricAttributeKeyComIntelSubdeviceID) {
 		dp.Attributes().PutStr("com.intel.subdevice_id", comIntelSubdeviceIDAttributeValue)
+	}
+	if slices.Contains(m.config.EnabledAttributes, HwMemorySizeMetricAttributeKeyComIntelVfID) {
+		dp.Attributes().PutStr("com.intel.vf_id", comIntelVfIDAttributeValue)
 	}
 	if slices.Contains(m.config.EnabledAttributes, HwMemorySizeMetricAttributeKeyHwMemoryLocation) {
 		dp.Attributes().PutStr("hw.memory.location", hwMemoryLocationAttributeValue)
@@ -2880,7 +2993,7 @@ func (m *metricHwMemoryUsage) init() {
 	m.dpIndex = make(map[uint64]int, m.capacity)
 }
 
-func (m *metricHwMemoryUsage) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64, hwIDAttributeValue string, hwNameAttributeValue string, pciBdfAttributeValue string, comIntelSubdeviceIDAttributeValue string, hwMemoryLocationAttributeValue string, hwMemoryTypeAttributeValue string) {
+func (m *metricHwMemoryUsage) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val int64, hwIDAttributeValue string, hwNameAttributeValue string, pciBdfAttributeValue string, comIntelSubdeviceIDAttributeValue string, comIntelVfIDAttributeValue string, hwMemoryLocationAttributeValue string, hwMemoryTypeAttributeValue string) {
 	if !m.config.Enabled {
 		return
 	}
@@ -2899,6 +3012,9 @@ func (m *metricHwMemoryUsage) recordDataPoint(start pcommon.Timestamp, ts pcommo
 	}
 	if slices.Contains(m.config.EnabledAttributes, HwMemoryUsageMetricAttributeKeyComIntelSubdeviceID) {
 		dp.Attributes().PutStr("com.intel.subdevice_id", comIntelSubdeviceIDAttributeValue)
+	}
+	if slices.Contains(m.config.EnabledAttributes, HwMemoryUsageMetricAttributeKeyComIntelVfID) {
+		dp.Attributes().PutStr("com.intel.vf_id", comIntelVfIDAttributeValue)
 	}
 	if slices.Contains(m.config.EnabledAttributes, HwMemoryUsageMetricAttributeKeyHwMemoryLocation) {
 		dp.Attributes().PutStr("hw.memory.location", hwMemoryLocationAttributeValue)
@@ -2986,7 +3102,7 @@ func (m *metricHwMemoryUtilization) init() {
 	m.dpIndex = make(map[uint64]int, m.capacity)
 }
 
-func (m *metricHwMemoryUtilization) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val float64, hwIDAttributeValue string, hwNameAttributeValue string, pciBdfAttributeValue string, comIntelSubdeviceIDAttributeValue string, hwMemoryLocationAttributeValue string, hwMemoryTypeAttributeValue string) {
+func (m *metricHwMemoryUtilization) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val float64, hwIDAttributeValue string, hwNameAttributeValue string, pciBdfAttributeValue string, comIntelSubdeviceIDAttributeValue string, comIntelVfIDAttributeValue string, hwMemoryLocationAttributeValue string, hwMemoryTypeAttributeValue string) {
 	if !m.config.Enabled {
 		return
 	}
@@ -3005,6 +3121,9 @@ func (m *metricHwMemoryUtilization) recordDataPoint(start pcommon.Timestamp, ts 
 	}
 	if slices.Contains(m.config.EnabledAttributes, HwMemoryUtilizationMetricAttributeKeyComIntelSubdeviceID) {
 		dp.Attributes().PutStr("com.intel.subdevice_id", comIntelSubdeviceIDAttributeValue)
+	}
+	if slices.Contains(m.config.EnabledAttributes, HwMemoryUtilizationMetricAttributeKeyComIntelVfID) {
+		dp.Attributes().PutStr("com.intel.vf_id", comIntelVfIDAttributeValue)
 	}
 	if slices.Contains(m.config.EnabledAttributes, HwMemoryUtilizationMetricAttributeKeyHwMemoryLocation) {
 		dp.Attributes().PutStr("hw.memory.location", hwMemoryLocationAttributeValue)
@@ -3524,6 +3643,7 @@ type MetricsBuilder struct {
 	metricHwGpuIo                      metricHwGpuIo
 	metricHwGpuIoRate                  metricHwGpuIoRate
 	metricHwGpuUtilization             metricHwGpuUtilization
+	metricHwGpuVfInfo                  metricHwGpuVfInfo
 	metricHwMemoryBandwidthLimit       metricHwMemoryBandwidthLimit
 	metricHwMemoryBandwidthUtilization metricHwMemoryBandwidthUtilization
 	metricHwMemoryFree                 metricHwMemoryFree
@@ -3578,6 +3698,7 @@ func NewMetricsBuilder(mbc MetricsBuilderConfig, settings scraper.Settings, opti
 		metricHwGpuIo:                      newMetricHwGpuIo(mbc.Metrics.HwGpuIo),
 		metricHwGpuIoRate:                  newMetricHwGpuIoRate(mbc.Metrics.HwGpuIoRate),
 		metricHwGpuUtilization:             newMetricHwGpuUtilization(mbc.Metrics.HwGpuUtilization),
+		metricHwGpuVfInfo:                  newMetricHwGpuVfInfo(mbc.Metrics.HwGpuVfInfo),
 		metricHwMemoryBandwidthLimit:       newMetricHwMemoryBandwidthLimit(mbc.Metrics.HwMemoryBandwidthLimit),
 		metricHwMemoryBandwidthUtilization: newMetricHwMemoryBandwidthUtilization(mbc.Metrics.HwMemoryBandwidthUtilization),
 		metricHwMemoryFree:                 newMetricHwMemoryFree(mbc.Metrics.HwMemoryFree),
@@ -3673,6 +3794,7 @@ func (mb *MetricsBuilder) EmitForResource(options ...ResourceMetricsOption) {
 	mb.metricHwGpuIo.emit(ils.Metrics())
 	mb.metricHwGpuIoRate.emit(ils.Metrics())
 	mb.metricHwGpuUtilization.emit(ils.Metrics())
+	mb.metricHwGpuVfInfo.emit(ils.Metrics())
 	mb.metricHwMemoryBandwidthLimit.emit(ils.Metrics())
 	mb.metricHwMemoryBandwidthUtilization.emit(ils.Metrics())
 	mb.metricHwMemoryFree.emit(ils.Metrics())
@@ -3787,8 +3909,13 @@ func (mb *MetricsBuilder) RecordHwGpuIoRateDataPoint(ts pcommon.Timestamp, val f
 }
 
 // RecordHwGpuUtilizationDataPoint adds a data point to hw.gpu.utilization metric.
-func (mb *MetricsBuilder) RecordHwGpuUtilizationDataPoint(ts pcommon.Timestamp, val float64, hwIDAttributeValue string, hwNameAttributeValue string, pciBdfAttributeValue string, comIntelSubdeviceIDAttributeValue string, hwGpuTaskAttributeValue string) {
-	mb.metricHwGpuUtilization.recordDataPoint(mb.startTime, ts, val, hwIDAttributeValue, hwNameAttributeValue, pciBdfAttributeValue, comIntelSubdeviceIDAttributeValue, hwGpuTaskAttributeValue)
+func (mb *MetricsBuilder) RecordHwGpuUtilizationDataPoint(ts pcommon.Timestamp, val float64, hwIDAttributeValue string, hwNameAttributeValue string, pciBdfAttributeValue string, comIntelSubdeviceIDAttributeValue string, comIntelVfIDAttributeValue string, hwGpuTaskAttributeValue string) {
+	mb.metricHwGpuUtilization.recordDataPoint(mb.startTime, ts, val, hwIDAttributeValue, hwNameAttributeValue, pciBdfAttributeValue, comIntelSubdeviceIDAttributeValue, comIntelVfIDAttributeValue, hwGpuTaskAttributeValue)
+}
+
+// RecordHwGpuVfInfoDataPoint adds a data point to hw.gpu.vf.info metric.
+func (mb *MetricsBuilder) RecordHwGpuVfInfoDataPoint(ts pcommon.Timestamp, val int64, hwIDAttributeValue string, hwNameAttributeValue string, pciBdfAttributeValue string, comIntelVfIDAttributeValue string) {
+	mb.metricHwGpuVfInfo.recordDataPoint(mb.startTime, ts, val, hwIDAttributeValue, hwNameAttributeValue, pciBdfAttributeValue, comIntelVfIDAttributeValue)
 }
 
 // RecordHwMemoryBandwidthLimitDataPoint adds a data point to hw.memory.bandwidth.limit metric.
@@ -3817,18 +3944,18 @@ func (mb *MetricsBuilder) RecordHwMemoryIoRateDataPoint(ts pcommon.Timestamp, va
 }
 
 // RecordHwMemorySizeDataPoint adds a data point to hw.memory.size metric.
-func (mb *MetricsBuilder) RecordHwMemorySizeDataPoint(ts pcommon.Timestamp, val int64, hwIDAttributeValue string, hwNameAttributeValue string, pciBdfAttributeValue string, comIntelSubdeviceIDAttributeValue string, hwMemoryLocationAttributeValue string, hwMemoryTypeAttributeValue string) {
-	mb.metricHwMemorySize.recordDataPoint(mb.startTime, ts, val, hwIDAttributeValue, hwNameAttributeValue, pciBdfAttributeValue, comIntelSubdeviceIDAttributeValue, hwMemoryLocationAttributeValue, hwMemoryTypeAttributeValue)
+func (mb *MetricsBuilder) RecordHwMemorySizeDataPoint(ts pcommon.Timestamp, val int64, hwIDAttributeValue string, hwNameAttributeValue string, pciBdfAttributeValue string, comIntelSubdeviceIDAttributeValue string, comIntelVfIDAttributeValue string, hwMemoryLocationAttributeValue string, hwMemoryTypeAttributeValue string) {
+	mb.metricHwMemorySize.recordDataPoint(mb.startTime, ts, val, hwIDAttributeValue, hwNameAttributeValue, pciBdfAttributeValue, comIntelSubdeviceIDAttributeValue, comIntelVfIDAttributeValue, hwMemoryLocationAttributeValue, hwMemoryTypeAttributeValue)
 }
 
 // RecordHwMemoryUsageDataPoint adds a data point to hw.memory.usage metric.
-func (mb *MetricsBuilder) RecordHwMemoryUsageDataPoint(ts pcommon.Timestamp, val int64, hwIDAttributeValue string, hwNameAttributeValue string, pciBdfAttributeValue string, comIntelSubdeviceIDAttributeValue string, hwMemoryLocationAttributeValue string, hwMemoryTypeAttributeValue string) {
-	mb.metricHwMemoryUsage.recordDataPoint(mb.startTime, ts, val, hwIDAttributeValue, hwNameAttributeValue, pciBdfAttributeValue, comIntelSubdeviceIDAttributeValue, hwMemoryLocationAttributeValue, hwMemoryTypeAttributeValue)
+func (mb *MetricsBuilder) RecordHwMemoryUsageDataPoint(ts pcommon.Timestamp, val int64, hwIDAttributeValue string, hwNameAttributeValue string, pciBdfAttributeValue string, comIntelSubdeviceIDAttributeValue string, comIntelVfIDAttributeValue string, hwMemoryLocationAttributeValue string, hwMemoryTypeAttributeValue string) {
+	mb.metricHwMemoryUsage.recordDataPoint(mb.startTime, ts, val, hwIDAttributeValue, hwNameAttributeValue, pciBdfAttributeValue, comIntelSubdeviceIDAttributeValue, comIntelVfIDAttributeValue, hwMemoryLocationAttributeValue, hwMemoryTypeAttributeValue)
 }
 
 // RecordHwMemoryUtilizationDataPoint adds a data point to hw.memory.utilization metric.
-func (mb *MetricsBuilder) RecordHwMemoryUtilizationDataPoint(ts pcommon.Timestamp, val float64, hwIDAttributeValue string, hwNameAttributeValue string, pciBdfAttributeValue string, comIntelSubdeviceIDAttributeValue string, hwMemoryLocationAttributeValue string, hwMemoryTypeAttributeValue string) {
-	mb.metricHwMemoryUtilization.recordDataPoint(mb.startTime, ts, val, hwIDAttributeValue, hwNameAttributeValue, pciBdfAttributeValue, comIntelSubdeviceIDAttributeValue, hwMemoryLocationAttributeValue, hwMemoryTypeAttributeValue)
+func (mb *MetricsBuilder) RecordHwMemoryUtilizationDataPoint(ts pcommon.Timestamp, val float64, hwIDAttributeValue string, hwNameAttributeValue string, pciBdfAttributeValue string, comIntelSubdeviceIDAttributeValue string, comIntelVfIDAttributeValue string, hwMemoryLocationAttributeValue string, hwMemoryTypeAttributeValue string) {
+	mb.metricHwMemoryUtilization.recordDataPoint(mb.startTime, ts, val, hwIDAttributeValue, hwNameAttributeValue, pciBdfAttributeValue, comIntelSubdeviceIDAttributeValue, comIntelVfIDAttributeValue, hwMemoryLocationAttributeValue, hwMemoryTypeAttributeValue)
 }
 
 // RecordHwPowerDataPoint adds a data point to hw.power metric.

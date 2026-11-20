@@ -858,6 +858,7 @@ const (
 	HwGpuUtilizationMetricAttributeKeyHwName              HwGpuUtilizationMetricAttributeKey = "hw.name"
 	HwGpuUtilizationMetricAttributeKeyPciBdf              HwGpuUtilizationMetricAttributeKey = "pci.bdf"
 	HwGpuUtilizationMetricAttributeKeyComIntelSubdeviceID HwGpuUtilizationMetricAttributeKey = "com.intel.subdevice_id"
+	HwGpuUtilizationMetricAttributeKeyComIntelVfID        HwGpuUtilizationMetricAttributeKey = "com.intel.vf_id"
 	HwGpuUtilizationMetricAttributeKeyHwGpuTask           HwGpuUtilizationMetricAttributeKey = "hw.gpu.task"
 )
 
@@ -887,9 +888,60 @@ func (ms *HwGpuUtilizationMetricConfig) Unmarshal(parser *confmap.Conf) error {
 func (ms *HwGpuUtilizationMetricConfig) Validate() error {
 	for _, val := range ms.EnabledAttributes {
 		switch val {
-		case HwGpuUtilizationMetricAttributeKeyHwID, HwGpuUtilizationMetricAttributeKeyHwName, HwGpuUtilizationMetricAttributeKeyPciBdf, HwGpuUtilizationMetricAttributeKeyComIntelSubdeviceID, HwGpuUtilizationMetricAttributeKeyHwGpuTask:
+		case HwGpuUtilizationMetricAttributeKeyHwID, HwGpuUtilizationMetricAttributeKeyHwName, HwGpuUtilizationMetricAttributeKeyPciBdf, HwGpuUtilizationMetricAttributeKeyComIntelSubdeviceID, HwGpuUtilizationMetricAttributeKeyComIntelVfID, HwGpuUtilizationMetricAttributeKeyHwGpuTask:
 		default:
-			return fmt.Errorf("metric hw.gpu.utilization doesn't have an attribute %v, valid attributes: [hw.id, hw.name, pci.bdf, com.intel.subdevice_id, hw.gpu.task]", val)
+			return fmt.Errorf("metric hw.gpu.utilization doesn't have an attribute %v, valid attributes: [hw.id, hw.name, pci.bdf, com.intel.subdevice_id, com.intel.vf_id, hw.gpu.task]", val)
+		}
+	}
+
+	switch ms.AggregationStrategy {
+	case AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax:
+	default:
+		return fmt.Errorf("invalid aggregation strategy %q, valid strategies: [%s, %s, %s, %s]", ms.AggregationStrategy, AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax)
+	}
+
+	return nil
+}
+
+// HwGpuVfInfoMetricAttributeKey specifies the key of an attribute for the hw.gpu.vf.info metric.
+type HwGpuVfInfoMetricAttributeKey string
+
+const (
+	HwGpuVfInfoMetricAttributeKeyHwID         HwGpuVfInfoMetricAttributeKey = "hw.id"
+	HwGpuVfInfoMetricAttributeKeyHwName       HwGpuVfInfoMetricAttributeKey = "hw.name"
+	HwGpuVfInfoMetricAttributeKeyPciBdf       HwGpuVfInfoMetricAttributeKey = "pci.bdf"
+	HwGpuVfInfoMetricAttributeKeyComIntelVfID HwGpuVfInfoMetricAttributeKey = "com.intel.vf_id"
+)
+
+// HwGpuVfInfoMetricConfig provides config for the hw.gpu.vf.info metric.
+type HwGpuVfInfoMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+
+	AggregationStrategy string                          `mapstructure:"aggregation_strategy"`
+	EnabledAttributes   []HwGpuVfInfoMetricAttributeKey `mapstructure:"attributes"`
+}
+
+func (ms *HwGpuVfInfoMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+func (ms *HwGpuVfInfoMetricConfig) Validate() error {
+	for _, val := range ms.EnabledAttributes {
+		switch val {
+		case HwGpuVfInfoMetricAttributeKeyHwID, HwGpuVfInfoMetricAttributeKeyHwName, HwGpuVfInfoMetricAttributeKeyPciBdf, HwGpuVfInfoMetricAttributeKeyComIntelVfID:
+		default:
+			return fmt.Errorf("metric hw.gpu.vf.info doesn't have an attribute %v, valid attributes: [hw.id, hw.name, pci.bdf, com.intel.vf_id]", val)
 		}
 	}
 
@@ -1176,6 +1228,7 @@ const (
 	HwMemorySizeMetricAttributeKeyHwName              HwMemorySizeMetricAttributeKey = "hw.name"
 	HwMemorySizeMetricAttributeKeyPciBdf              HwMemorySizeMetricAttributeKey = "pci.bdf"
 	HwMemorySizeMetricAttributeKeyComIntelSubdeviceID HwMemorySizeMetricAttributeKey = "com.intel.subdevice_id"
+	HwMemorySizeMetricAttributeKeyComIntelVfID        HwMemorySizeMetricAttributeKey = "com.intel.vf_id"
 	HwMemorySizeMetricAttributeKeyHwMemoryLocation    HwMemorySizeMetricAttributeKey = "hw.memory.location"
 	HwMemorySizeMetricAttributeKeyHwMemoryType        HwMemorySizeMetricAttributeKey = "hw.memory.type"
 )
@@ -1206,9 +1259,9 @@ func (ms *HwMemorySizeMetricConfig) Unmarshal(parser *confmap.Conf) error {
 func (ms *HwMemorySizeMetricConfig) Validate() error {
 	for _, val := range ms.EnabledAttributes {
 		switch val {
-		case HwMemorySizeMetricAttributeKeyHwID, HwMemorySizeMetricAttributeKeyHwName, HwMemorySizeMetricAttributeKeyPciBdf, HwMemorySizeMetricAttributeKeyComIntelSubdeviceID, HwMemorySizeMetricAttributeKeyHwMemoryLocation, HwMemorySizeMetricAttributeKeyHwMemoryType:
+		case HwMemorySizeMetricAttributeKeyHwID, HwMemorySizeMetricAttributeKeyHwName, HwMemorySizeMetricAttributeKeyPciBdf, HwMemorySizeMetricAttributeKeyComIntelSubdeviceID, HwMemorySizeMetricAttributeKeyComIntelVfID, HwMemorySizeMetricAttributeKeyHwMemoryLocation, HwMemorySizeMetricAttributeKeyHwMemoryType:
 		default:
-			return fmt.Errorf("metric hw.memory.size doesn't have an attribute %v, valid attributes: [hw.id, hw.name, pci.bdf, com.intel.subdevice_id, hw.memory.location, hw.memory.type]", val)
+			return fmt.Errorf("metric hw.memory.size doesn't have an attribute %v, valid attributes: [hw.id, hw.name, pci.bdf, com.intel.subdevice_id, com.intel.vf_id, hw.memory.location, hw.memory.type]", val)
 		}
 	}
 
@@ -1229,6 +1282,7 @@ const (
 	HwMemoryUsageMetricAttributeKeyHwName              HwMemoryUsageMetricAttributeKey = "hw.name"
 	HwMemoryUsageMetricAttributeKeyPciBdf              HwMemoryUsageMetricAttributeKey = "pci.bdf"
 	HwMemoryUsageMetricAttributeKeyComIntelSubdeviceID HwMemoryUsageMetricAttributeKey = "com.intel.subdevice_id"
+	HwMemoryUsageMetricAttributeKeyComIntelVfID        HwMemoryUsageMetricAttributeKey = "com.intel.vf_id"
 	HwMemoryUsageMetricAttributeKeyHwMemoryLocation    HwMemoryUsageMetricAttributeKey = "hw.memory.location"
 	HwMemoryUsageMetricAttributeKeyHwMemoryType        HwMemoryUsageMetricAttributeKey = "hw.memory.type"
 )
@@ -1259,9 +1313,9 @@ func (ms *HwMemoryUsageMetricConfig) Unmarshal(parser *confmap.Conf) error {
 func (ms *HwMemoryUsageMetricConfig) Validate() error {
 	for _, val := range ms.EnabledAttributes {
 		switch val {
-		case HwMemoryUsageMetricAttributeKeyHwID, HwMemoryUsageMetricAttributeKeyHwName, HwMemoryUsageMetricAttributeKeyPciBdf, HwMemoryUsageMetricAttributeKeyComIntelSubdeviceID, HwMemoryUsageMetricAttributeKeyHwMemoryLocation, HwMemoryUsageMetricAttributeKeyHwMemoryType:
+		case HwMemoryUsageMetricAttributeKeyHwID, HwMemoryUsageMetricAttributeKeyHwName, HwMemoryUsageMetricAttributeKeyPciBdf, HwMemoryUsageMetricAttributeKeyComIntelSubdeviceID, HwMemoryUsageMetricAttributeKeyComIntelVfID, HwMemoryUsageMetricAttributeKeyHwMemoryLocation, HwMemoryUsageMetricAttributeKeyHwMemoryType:
 		default:
-			return fmt.Errorf("metric hw.memory.usage doesn't have an attribute %v, valid attributes: [hw.id, hw.name, pci.bdf, com.intel.subdevice_id, hw.memory.location, hw.memory.type]", val)
+			return fmt.Errorf("metric hw.memory.usage doesn't have an attribute %v, valid attributes: [hw.id, hw.name, pci.bdf, com.intel.subdevice_id, com.intel.vf_id, hw.memory.location, hw.memory.type]", val)
 		}
 	}
 
@@ -1282,6 +1336,7 @@ const (
 	HwMemoryUtilizationMetricAttributeKeyHwName              HwMemoryUtilizationMetricAttributeKey = "hw.name"
 	HwMemoryUtilizationMetricAttributeKeyPciBdf              HwMemoryUtilizationMetricAttributeKey = "pci.bdf"
 	HwMemoryUtilizationMetricAttributeKeyComIntelSubdeviceID HwMemoryUtilizationMetricAttributeKey = "com.intel.subdevice_id"
+	HwMemoryUtilizationMetricAttributeKeyComIntelVfID        HwMemoryUtilizationMetricAttributeKey = "com.intel.vf_id"
 	HwMemoryUtilizationMetricAttributeKeyHwMemoryLocation    HwMemoryUtilizationMetricAttributeKey = "hw.memory.location"
 	HwMemoryUtilizationMetricAttributeKeyHwMemoryType        HwMemoryUtilizationMetricAttributeKey = "hw.memory.type"
 )
@@ -1312,9 +1367,9 @@ func (ms *HwMemoryUtilizationMetricConfig) Unmarshal(parser *confmap.Conf) error
 func (ms *HwMemoryUtilizationMetricConfig) Validate() error {
 	for _, val := range ms.EnabledAttributes {
 		switch val {
-		case HwMemoryUtilizationMetricAttributeKeyHwID, HwMemoryUtilizationMetricAttributeKeyHwName, HwMemoryUtilizationMetricAttributeKeyPciBdf, HwMemoryUtilizationMetricAttributeKeyComIntelSubdeviceID, HwMemoryUtilizationMetricAttributeKeyHwMemoryLocation, HwMemoryUtilizationMetricAttributeKeyHwMemoryType:
+		case HwMemoryUtilizationMetricAttributeKeyHwID, HwMemoryUtilizationMetricAttributeKeyHwName, HwMemoryUtilizationMetricAttributeKeyPciBdf, HwMemoryUtilizationMetricAttributeKeyComIntelSubdeviceID, HwMemoryUtilizationMetricAttributeKeyComIntelVfID, HwMemoryUtilizationMetricAttributeKeyHwMemoryLocation, HwMemoryUtilizationMetricAttributeKeyHwMemoryType:
 		default:
-			return fmt.Errorf("metric hw.memory.utilization doesn't have an attribute %v, valid attributes: [hw.id, hw.name, pci.bdf, com.intel.subdevice_id, hw.memory.location, hw.memory.type]", val)
+			return fmt.Errorf("metric hw.memory.utilization doesn't have an attribute %v, valid attributes: [hw.id, hw.name, pci.bdf, com.intel.subdevice_id, com.intel.vf_id, hw.memory.location, hw.memory.type]", val)
 		}
 	}
 
@@ -1558,6 +1613,7 @@ type MetricsConfig struct {
 	HwGpuIo                      HwGpuIoMetricConfig                      `mapstructure:"hw.gpu.io"`
 	HwGpuIoRate                  HwGpuIoRateMetricConfig                  `mapstructure:"hw.gpu.io.rate"`
 	HwGpuUtilization             HwGpuUtilizationMetricConfig             `mapstructure:"hw.gpu.utilization"`
+	HwGpuVfInfo                  HwGpuVfInfoMetricConfig                  `mapstructure:"hw.gpu.vf.info"`
 	HwMemoryBandwidthLimit       HwMemoryBandwidthLimitMetricConfig       `mapstructure:"hw.memory.bandwidth.limit"`
 	HwMemoryBandwidthUtilization HwMemoryBandwidthUtilizationMetricConfig `mapstructure:"hw.memory.bandwidth.utilization"`
 	HwMemoryFree                 HwMemoryFreeMetricConfig                 `mapstructure:"hw.memory.free"`
@@ -1657,7 +1713,12 @@ func DefaultMetricsConfig() MetricsConfig {
 		HwGpuUtilization: HwGpuUtilizationMetricConfig{
 			Enabled:             true,
 			AggregationStrategy: AggregationStrategyAvg,
-			EnabledAttributes:   []HwGpuUtilizationMetricAttributeKey{HwGpuUtilizationMetricAttributeKeyHwID, HwGpuUtilizationMetricAttributeKeyHwName, HwGpuUtilizationMetricAttributeKeyPciBdf, HwGpuUtilizationMetricAttributeKeyComIntelSubdeviceID, HwGpuUtilizationMetricAttributeKeyHwGpuTask},
+			EnabledAttributes:   []HwGpuUtilizationMetricAttributeKey{HwGpuUtilizationMetricAttributeKeyHwID, HwGpuUtilizationMetricAttributeKeyHwName, HwGpuUtilizationMetricAttributeKeyPciBdf, HwGpuUtilizationMetricAttributeKeyComIntelSubdeviceID, HwGpuUtilizationMetricAttributeKeyComIntelVfID, HwGpuUtilizationMetricAttributeKeyHwGpuTask},
+		},
+		HwGpuVfInfo: HwGpuVfInfoMetricConfig{
+			Enabled:             true,
+			AggregationStrategy: AggregationStrategySum,
+			EnabledAttributes:   []HwGpuVfInfoMetricAttributeKey{HwGpuVfInfoMetricAttributeKeyHwID, HwGpuVfInfoMetricAttributeKeyHwName, HwGpuVfInfoMetricAttributeKeyPciBdf, HwGpuVfInfoMetricAttributeKeyComIntelVfID},
 		},
 		HwMemoryBandwidthLimit: HwMemoryBandwidthLimitMetricConfig{
 			Enabled:             true,
@@ -1687,17 +1748,17 @@ func DefaultMetricsConfig() MetricsConfig {
 		HwMemorySize: HwMemorySizeMetricConfig{
 			Enabled:             true,
 			AggregationStrategy: AggregationStrategySum,
-			EnabledAttributes:   []HwMemorySizeMetricAttributeKey{HwMemorySizeMetricAttributeKeyHwID, HwMemorySizeMetricAttributeKeyHwName, HwMemorySizeMetricAttributeKeyPciBdf, HwMemorySizeMetricAttributeKeyComIntelSubdeviceID, HwMemorySizeMetricAttributeKeyHwMemoryLocation, HwMemorySizeMetricAttributeKeyHwMemoryType},
+			EnabledAttributes:   []HwMemorySizeMetricAttributeKey{HwMemorySizeMetricAttributeKeyHwID, HwMemorySizeMetricAttributeKeyHwName, HwMemorySizeMetricAttributeKeyPciBdf, HwMemorySizeMetricAttributeKeyComIntelSubdeviceID, HwMemorySizeMetricAttributeKeyComIntelVfID, HwMemorySizeMetricAttributeKeyHwMemoryLocation, HwMemorySizeMetricAttributeKeyHwMemoryType},
 		},
 		HwMemoryUsage: HwMemoryUsageMetricConfig{
 			Enabled:             true,
 			AggregationStrategy: AggregationStrategySum,
-			EnabledAttributes:   []HwMemoryUsageMetricAttributeKey{HwMemoryUsageMetricAttributeKeyHwID, HwMemoryUsageMetricAttributeKeyHwName, HwMemoryUsageMetricAttributeKeyPciBdf, HwMemoryUsageMetricAttributeKeyComIntelSubdeviceID, HwMemoryUsageMetricAttributeKeyHwMemoryLocation, HwMemoryUsageMetricAttributeKeyHwMemoryType},
+			EnabledAttributes:   []HwMemoryUsageMetricAttributeKey{HwMemoryUsageMetricAttributeKeyHwID, HwMemoryUsageMetricAttributeKeyHwName, HwMemoryUsageMetricAttributeKeyPciBdf, HwMemoryUsageMetricAttributeKeyComIntelSubdeviceID, HwMemoryUsageMetricAttributeKeyComIntelVfID, HwMemoryUsageMetricAttributeKeyHwMemoryLocation, HwMemoryUsageMetricAttributeKeyHwMemoryType},
 		},
 		HwMemoryUtilization: HwMemoryUtilizationMetricConfig{
 			Enabled:             true,
 			AggregationStrategy: AggregationStrategyAvg,
-			EnabledAttributes:   []HwMemoryUtilizationMetricAttributeKey{HwMemoryUtilizationMetricAttributeKeyHwID, HwMemoryUtilizationMetricAttributeKeyHwName, HwMemoryUtilizationMetricAttributeKeyPciBdf, HwMemoryUtilizationMetricAttributeKeyComIntelSubdeviceID, HwMemoryUtilizationMetricAttributeKeyHwMemoryLocation, HwMemoryUtilizationMetricAttributeKeyHwMemoryType},
+			EnabledAttributes:   []HwMemoryUtilizationMetricAttributeKey{HwMemoryUtilizationMetricAttributeKeyHwID, HwMemoryUtilizationMetricAttributeKeyHwName, HwMemoryUtilizationMetricAttributeKeyPciBdf, HwMemoryUtilizationMetricAttributeKeyComIntelSubdeviceID, HwMemoryUtilizationMetricAttributeKeyComIntelVfID, HwMemoryUtilizationMetricAttributeKeyHwMemoryLocation, HwMemoryUtilizationMetricAttributeKeyHwMemoryType},
 		},
 		HwPower: HwPowerMetricConfig{
 			Enabled:             true,

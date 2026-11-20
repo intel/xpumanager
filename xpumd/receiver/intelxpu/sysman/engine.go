@@ -126,6 +126,7 @@ func (e *engine) scrape(mb *metadata.MetricsBuilder, ts pcommon.Timestamp) bool 
 		e.attributes.HwName,
 		e.attributes.PciBDF,
 		e.attributes.SubdeviceID,
+		"", // PF
 		e.attributes.HwGpuTask,
 	)
 	return true

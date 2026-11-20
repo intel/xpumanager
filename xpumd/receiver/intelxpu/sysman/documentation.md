@@ -326,7 +326,25 @@ GPU engine / task pipeline utilization ratio.
 | hw.name | An easily-recognizable name for the hardware component. | Any Str | Recommended | - |
 | pci.bdf | PCI BDF (`<domain>:<bus>:<device>.<function>`) for the device. | Any Str | Recommended | - |
 | com.intel.subdevice_id | Sub-device ID of the hardware component. | Any Str | Recommended | - |
+| com.intel.vf_id | SR-IOV virtual function ID of the metric. Empty for the physical function. | Any Str | Recommended | - |
 | hw.gpu.task | GPU engine / task type. | Any Str | Recommended | - |
+
+### hw.gpu.vf.info
+
+Information about the SR-IOV virtual functions of the GPU device. `pci.bdf` is the virtual function BDF.
+
+| Unit | Metric Type | Value Type | Aggregation Temporality | Monotonic | Stability |
+| ---- | ----------- | ---------- | ----------------------- | --------- | --------- |
+| 1 | Sum | Int | Cumulative | false | Development |
+
+#### Attributes
+
+| Name | Description | Values | Requirement Level | Semantic Convention |
+| ---- | ----------- | ------ | ----------------- | ------------------- |
+| hw.id | Unique identifier for the hardware component. | Any Str | Recommended | - |
+| hw.name | An easily-recognizable name for the hardware component. | Any Str | Recommended | - |
+| pci.bdf | PCI BDF (`<domain>:<bus>:<device>.<function>`) for the device. | Any Str | Recommended | - |
+| com.intel.vf_id | SR-IOV virtual function ID of the metric. Empty for the physical function. | Any Str | Recommended | - |
 
 ### hw.memory.bandwidth.limit
 
@@ -440,6 +458,7 @@ Memory size. If physical memory size info is unavailable, provides max allocatab
 | hw.name | An easily-recognizable name for the hardware component. | Any Str | Recommended | - |
 | pci.bdf | PCI BDF (`<domain>:<bus>:<device>.<function>`) for the device. | Any Str | Recommended | - |
 | com.intel.subdevice_id | Sub-device ID of the hardware component. | Any Str | Recommended | - |
+| com.intel.vf_id | SR-IOV virtual function ID of the metric. Empty for the physical function. | Any Str | Recommended | - |
 | hw.memory.location | Location of the memory (device, system...). | Any Str | Recommended | - |
 | hw.memory.type | Type of the memory. | Any Str | Recommended | - |
 
@@ -459,6 +478,7 @@ Used memory amount. Derived from `hw.memory.size` + `hw.memory.free`.
 | hw.name | An easily-recognizable name for the hardware component. | Any Str | Recommended | - |
 | pci.bdf | PCI BDF (`<domain>:<bus>:<device>.<function>`) for the device. | Any Str | Recommended | - |
 | com.intel.subdevice_id | Sub-device ID of the hardware component. | Any Str | Recommended | - |
+| com.intel.vf_id | SR-IOV virtual function ID of the metric. Empty for the physical function. | Any Str | Recommended | - |
 | hw.memory.location | Location of the memory (device, system...). | Any Str | Recommended | - |
 | hw.memory.type | Type of the memory. | Any Str | Recommended | - |
 
@@ -478,6 +498,7 @@ Memory utilization ratio. Derived from `hw.memory.size` + `hw.memory.usage`.
 | hw.name | An easily-recognizable name for the hardware component. | Any Str | Recommended | - |
 | pci.bdf | PCI BDF (`<domain>:<bus>:<device>.<function>`) for the device. | Any Str | Recommended | - |
 | com.intel.subdevice_id | Sub-device ID of the hardware component. | Any Str | Recommended | - |
+| com.intel.vf_id | SR-IOV virtual function ID of the metric. Empty for the physical function. | Any Str | Recommended | - |
 | hw.memory.location | Location of the memory (device, system...). | Any Str | Recommended | - |
 | hw.memory.type | Type of the memory. | Any Str | Recommended | - |
 
