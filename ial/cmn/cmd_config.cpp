@@ -2631,10 +2631,7 @@ CommandPlan cmdConfig::needs(std::span<char *const> cmdArgs) const
 	if (!parsesCleanly(sub, cmdArgs)) {
 		return {.driver = DriverMode::None};
 	}
-	const bool reset = parsed[configCmdType::RESET].enabled || parsed[configCmdType::COLDRESET].enabled;
-	// A reset stays sysman-only: the compute runtime's queues would go stale across it.
-	return {.required = parsed[configCmdType::COLDRESET].enabled ? Privilege::Admin : Privilege::NONE,
-			.optional = reset ? std::span<const OptionalFeature>{} : std::span<const OptionalFeature>{ECC_FEATURES}};
+	return {.required = parsed[configCmdType::COLDRESET].enabled ? Privilege::Admin : Privilege::NONE};
 }
 
 /**

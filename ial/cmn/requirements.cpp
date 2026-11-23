@@ -10,24 +10,15 @@
 #include <filesystem>
 #include <system_error>
 #include <array>
+#include <atomic>
 #include <string_view>
 #include <utility>
 
 Resolution resolve(const CommandPlan &plan, Privilege held, DriverMode ceiling)
 {
-	Resolution r{.missing = missing(held, plan.required), .driver = plan.driver};
-	r.baselineWithheld = plan.driver > ceiling;
-	for (const OptionalFeature &f : plan.optional) {
-		if (!hasAll(held, f.capability)) {
-			r.skipped.push_back(f);
-		} else if (f.driver > ceiling) {
-			r.withheld.push_back(f);
-		} else {
-			r.driver = std::max(r.driver, f.driver);
-		}
-	}
-	r.driver = std::min(r.driver, ceiling);
-	return r;
+	return {.missing = missing(held, plan.required),
+			.driver = std::min(plan.driver, ceiling),
+			.baselineWithheld = plan.driver > ceiling};
 }
 
 std::optional<std::string> missingAccess(Requirement requirement, const std::string &meiPath)
@@ -69,6 +60,46 @@ RunAccess &mutableRunAccess() noexcept
 const RunAccess &runAccess() noexcept { return mutableRunAccess(); }
 
 void setRunAccess(const RunAccess &access) noexcept { mutableRunAccess() = access; }
+
+namespace {
+
+std::atomic<bool> computeRuntimeAsked{false};
+std::atomic<unsigned> unavailableBits{0};
+
+[[nodiscard]] constexpr unsigned bitOf(Unavailable what) noexcept { return 1U << static_cast<unsigned>(what); }
+
+} // namespace
+
+void setComputeRuntimeRequested(bool requested) noexcept { computeRuntimeAsked = requested; }
+
+bool computeRuntimeRequested() noexcept { return computeRuntimeAsked; }
+
+void noteUnavailable(Unavailable what) noexcept { unavailableBits |= bitOf(what); }
+
+std::vector<Unavailable> takeUnavailable()
+{
+	const unsigned bits = unavailableBits.exchange(0);
+	std::vector<Unavailable> out;
+	for (const Unavailable what : {Unavailable::EuMetrics, Unavailable::VfEngineUtilization}) {
+		if ((bits & bitOf(what)) != 0) {
+			out.push_back(what);
+		}
+	}
+	return out;
+}
+
+std::string_view unavailableHint(Unavailable what) noexcept
+{
+	switch (what) {
+	case Unavailable::EuMetrics:
+		return "EU metrics unavailable; reading them may need root, CAP_PERFMON (CAP_SYS_ADMIN on older kernels), "
+			   "or sysctl dev.xe.observation_paranoid=0 (dev.i915.perf_stream_paranoid=0 on i915)";
+	case Unavailable::VfEngineUtilization:
+		return "VF engine utilization unavailable; reading it may need root, CAP_PERFMON, or sysctl "
+			   "kernel.perf_event_paranoid=0";
+	}
+	return {};
+}
 
 bool zeInitDisabledBy(const std::optional<std::string> &value) noexcept
 {

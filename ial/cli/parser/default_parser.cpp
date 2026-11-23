@@ -364,8 +364,7 @@ void DefaultParser::printExtraOptions()
 std::optional<int> DefaultParser::handleTopLevel(arg_struct *args, const std::vector<std::unique_ptr<cmds>> &cmdList)
 {
 	if (args->argc == 1) {
-		return runPlanned(args, progName(), CommandPlan{.optional = DEFAULT_VIEW_FEATURES},
-						  [&] { return runSmiWithLoop(args, 0, 0); });
+		return runPlanned(args, progName(), CommandPlan{}, [&] { return runSmiWithLoop(args, 0, 0); });
 	}
 
 	if (!STRCASECMP(args->argv[1], "help")) {
@@ -486,7 +485,7 @@ std::optional<int> DefaultParser::handleTopLevel(arg_struct *args, const std::ve
 	if (argvVec.empty()) {
 		const auto fmt = buildQueryFormat(pre, formatStr);
 		const int loopMs = (fmt.count > 0 && fmt.loopMs <= 0) ? 1000 : fmt.loopMs;
-		return runPlanned(args, progName(), CommandPlan{.optional = DEFAULT_VIEW_FEATURES}, [&] {
+		return runPlanned(args, progName(), CommandPlan{}, [&] {
 			return runSmiWithLoop(args, loopMs, fmt.count, stdoutIsTerminal() && pre.logFilePath.empty(), pre.showAll);
 		});
 	}

@@ -341,9 +341,7 @@ ze_result_t cmdVgpu::stats(devInfo *d)
 	deviceInfo.bdfAddress = pciHandle->getBDFStr();
 	deviceInfo.drmPath = d->dev->getDrmDevPath();
 
-	// VF engine utilization is an optional PerfEvents feature: without it, only memory statistics.
-	const bool sampleEngines = hasAll(runAccess().held, Privilege::PerfEvents);
-	ze_result_t result = vfHandle->getVFStatsList(&deviceInfo, vfStatsList, sampleEngines);
+	ze_result_t result = vfHandle->getVFStatsList(&deviceInfo, vfStatsList);
 	if (result != ZE_RESULT_SUCCESS) {
 		ERR("Failed to get VF statistics.\n");
 		return result;
@@ -352,6 +350,11 @@ ze_result_t cmdVgpu::stats(devInfo *d)
 	if (vfStatsList.empty()) {
 		PRINT("No virtual GPUs found on device {}.\n", pciHandle->getBDFStr().c_str());
 		return ZE_RESULT_SUCCESS;
+	}
+
+	// Engine utilization N/A on every VF: the GPU PMU most likely refused the events.
+	if (std::ranges::all_of(vfStatsList, [](const VFStatsInfo &s) { return s.gpuUtilization < 0.0; })) {
+		noteUnavailable(Unavailable::VfEngineUtilization);
 	}
 
 	for (const auto &vfStats : vfStatsList) {
@@ -404,7 +407,6 @@ namespace {
 using VgpuCmdMap = std::unordered_map<vgpuCmdType, vgpuCmdStruct>;
 
 // VF engine utilization is read through a system-wide GPU PMU (perf_event_open).
-constexpr std::array VGPU_STATS_FEATURES{OptionalFeature{"VF engine utilization", Privilege::PerfEvents}};
 
 /// Clears @p cmds and declares vgpu's options on @p sub, bound into it. run() and needs() share it.
 void declareOptions(CLI::App &sub, VgpuCmdMap &cmds)
@@ -432,13 +434,12 @@ void declareOptions(CLI::App &sub, VgpuCmdMap &cmds)
 } // namespace
 
 /**
- * @brief Creating or removing VFs needs Admin; VF engine utilization needs PerfEvents.
+ * @brief Creating or removing VFs needs Admin.
  *
  * @param[in] cmdArgs  argv tokens after the subcommand name.
  *
  * @retval {.driver = DriverMode::None}      @p cmdArgs does not parse; run() reports why.
  * @retval {.required = Privilege::Admin}   --create or --remove.
- * @retval {.optional = VF engine util}      --stats.
  * @retval {}                                Otherwise.
  */
 CommandPlan cmdVgpu::needs(std::span<char *const> cmdArgs) const
@@ -452,9 +453,6 @@ CommandPlan cmdVgpu::needs(std::span<char *const> cmdArgs) const
 	CommandPlan plan;
 	if (parsed[VGPU_CREATE].enabled || parsed[VGPU_REMOVE].enabled) {
 		plan.required = Privilege::Admin;
-	}
-	if (parsed[VGPU_STATS].enabled) {
-		plan.optional = VGPU_STATS_FEATURES;
 	}
 	return plan;
 }

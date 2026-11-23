@@ -37,17 +37,6 @@ struct Credentials
 [[nodiscard]] Privilege evaluate(const Credentials &c);
 
 /**
- * @brief Whether credentials allow an observation stream on a device driven by @p driver.
- *
- * @param[in] c      Credentials of the process.
- * @param[in] driver The kernel driver bound to the device, e.g. "xe" or "i915".
- *
- * @retval true  perfmon_capable(), or @p driver's paranoid knob is 0.
- * @retval false Otherwise, including a driver with no observation knob.
- */
-[[nodiscard]] bool canObserve(const Credentials &c, std::string_view driver);
-
-/**
  * @brief Reads the CapEff mask from /proc/<pid>/status content.
  *
  * @param[in] status  Stream positioned at the start of the status text.

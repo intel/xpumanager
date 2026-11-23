@@ -590,8 +590,7 @@ void applyDeviceEu(std::span<psInfo> procs, const std::optional<EuMetricsData> &
 static std::optional<EuMetricsData> collectEuMetrics(const devInfo &dev)
 {
 	metric *m = dev.dev->getMetric();
-	// Without observation access to this device opening a stream would fail anyway.
-	if (m == nullptr || dev.deviceHdl == nullptr || !canObserve(devPciAddr(dev))) {
+	if (m == nullptr || dev.deviceHdl == nullptr) {
 		return std::nullopt;
 	}
 
@@ -639,12 +638,13 @@ void declareOptions(CLI::App &sub, PsCmdMap &cmds)
 } // namespace
 
 /**
- * @brief ps is sysman-only unless the EU columns are available.
+ * @brief ps is a report, so it is sysman-only: its EU columns are shown only where the compute
+ *        runtime is up, which ps does not start for them.
  *
  * @param[in] cmdArgs  argv tokens after the subcommand name.
  *
  * @retval {.driver = DriverMode::None}  @p cmdArgs does not parse; run() reports why.
- * @retval {.optional = EU_FEATURES}     Otherwise.
+ * @retval {}                            Otherwise.
  */
 CommandPlan cmdPs::needs(std::span<char *const> cmdArgs) const
 {
@@ -654,7 +654,7 @@ CommandPlan cmdPs::needs(std::span<char *const> cmdArgs) const
 	if (!parsesCleanly(sub, cmdArgs)) {
 		return {.driver = DriverMode::None};
 	}
-	return {.optional = EU_FEATURES};
+	return {};
 }
 
 /**

@@ -67,10 +67,10 @@ TEST_SUITE("cmds::plan driver")
 		CHECK(cmdVgpu{}.plan(Argv{"-l", "-d", "0"}.view()).driver == DriverMode::SysmanOnly);
 	}
 
-	TEST_CASE("only properties, P2P and EU without a sysman source need the compute runtime")
+	TEST_CASE("only requested properties, P2P and EU without a sysman source need the compute runtime")
 	{
 		const cmdDiscovery discovery;
-		CHECK(discovery.plan(Argv{"-d", "0", "-j"}.view()).driver == DriverMode::Full);
+		CHECK(discovery.plan(Argv{"-d", "0", "-j"}.view()).driver == DriverMode::SysmanOnly);
 		CHECK(discovery.plan(Argv{"--dump", "30"}.view()).driver == DriverMode::Full);
 		CHECK(discovery.plan(Argv{"-d", "0", "--listamcversions"}.view()).driver == DriverMode::SysmanOnly);
 		CHECK(cmdTopology{}.plan(Argv{"--p2p", "r"}.view()).driver == DriverMode::Full);
@@ -137,7 +137,7 @@ TEST_SUITE("cmds::plan driver")
 	TEST_CASE("a spelling CLI11 accepts is seen the same way")
 	{
 		CHECK(cmdTopology{}.plan(Argv{"--p2p=r"}.view()).driver == DriverMode::Full);
-		CHECK(cmdDiscovery{}.plan(Argv{"--device=0"}.view()).driver == DriverMode::Full);
+		CHECK(cmdDiscovery{}.plan(Argv{"--dump=30"}.view()).driver == DriverMode::Full);
 	}
 
 	TEST_CASE("arguments that do not parse need no driver: run() reports the error first")
@@ -170,13 +170,10 @@ TEST_SUITE("cmds::plan privilege")
 		CHECK(vgpu.plan(Argv{"-dc"}.view()).required == Privilege::NONE);
 	}
 
-	TEST_CASE("vgpu: stats skips VF engine utilization without PerfEvents")
+	TEST_CASE("vgpu: stats needs no privilege; the kernel decides what it may read")
 	{
-		const auto plan = cmdVgpu{}.plan(Argv{"-s", "-d", "0"}.view());
-		REQUIRE(plan.optional.size() == 1);
-		CHECK(plan.optional.front().capability == Privilege::PerfEvents);
-		CHECK(plan.optional.front().driver == DriverMode::None);
-		CHECK(cmdVgpu{}.plan(Argv{"-l", "-d", "0"}.view()).optional.empty());
+		CHECK(cmdVgpu{}.plan(Argv{"-s", "-d", "0"}.view()).required == Privilege::NONE);
+		CHECK(cmdVgpu{}.plan(Argv{"-s", "-d", "0"}.view()).driver == DriverMode::SysmanOnly);
 	}
 
 	TEST_CASE("config: only --coldreset requires Admin")
@@ -206,10 +203,10 @@ TEST_SUITE("cmds::plan privilege")
 		CHECK_FALSE(cmdDiscovery{}.recoversWithoutDriver(Argv{"-d", "0000:03:00.0"}.view()));
 	}
 
-	TEST_CASE("dump: sysman serves every field but the GPU IP version")
+	TEST_CASE("dump: sysman serves every field but the GPU IP version and the EU fields")
 	{
 		const cmdDump dump;
-		for (const char *fields : {"name", "uuid", "driver_version", "pci.device_id", "power.draw", "1", "eu.active"}) {
+		for (const char *fields : {"name", "uuid", "driver_version", "pci.device_id", "power.draw", "1"}) {
 			CAPTURE(fields);
 			CHECK(dump.plan(Argv{"--metrics", fields}.view()).driver == DriverMode::SysmanOnly);
 		}
@@ -241,11 +238,10 @@ TEST_SUITE("cmds::plan privilege")
 	{
 		CHECK(cmdDump::queryPlan("name,power.draw").driver == DriverMode::SysmanOnly);
 		CHECK(cmdDump::queryPlan("no.such").driver == DriverMode::None);
-		CHECK(cmdDump::queryPlan("eu.stall").optional.size() == 1);
-		CHECK(cmdDump::queryPlan("eu.stall").optional.front().announce);
-		// utilization.gpu reads engine counters, not the EU array.
-		CHECK(cmdDump::queryPlan("utilization.gpu").optional.empty());
-		CHECK(cmdDump::queryPlan("utilization.gpu,eu.active").optional.front().announce);
+		// Asking for an EU field asks for the compute runtime; utilization.gpu reads engine counters.
+		CHECK(cmdDump::queryPlan("eu.stall").driver == DriverMode::Full);
+		CHECK(cmdDump::queryPlan("utilization.gpu").driver == DriverMode::SysmanOnly);
+		CHECK(cmdDump::queryPlan("utilization.gpu,eu.active").driver == DriverMode::Full);
 	}
 
 	TEST_CASE("ps and stats are sysman-only at baseline")
@@ -256,51 +252,30 @@ TEST_SUITE("cmds::plan privilege")
 	}
 }
 
-TEST_SUITE("cmds::plan EU")
+TEST_SUITE("cmds::plan compute runtime")
 {
-	TEST_CASE("stats and dump declare EU as an optional PerfObserve feature that needs Full")
+	TEST_CASE("asking for compute-only data asks for the compute runtime, whatever the privileges")
 	{
-		const auto onlyEu = [](const CommandPlan &plan) {
-			return plan.required == Privilege::NONE && plan.optional.size() == 1 &&
-				   plan.optional.front().capability == Privilege::PerfObserve &&
-				   plan.optional.front().driver == DriverMode::Full;
-		};
 		for (const char *eu : {"--eu", "-e", "-je", "--eu=true"}) {
 			CAPTURE(eu);
-			CHECK(onlyEu(cmdStats{}.plan(Argv{"-d", "0", eu}.view())));
+			const auto plan = cmdStats{}.plan(Argv{"-d", "0", eu}.view());
+			CHECK(plan.driver == DriverMode::Full);
+			CHECK(resolve(plan, Privilege::NONE).driver == DriverMode::Full);
 		}
-		CHECK(cmdStats{}.plan(Argv{"-d", "0", "--eu=false"}.view()).optional.empty());
-		CHECK(cmdStats{}.plan(Argv{"-d", "0"}.view()).optional.empty());
-		CHECK(onlyEu(cmdDump{}.plan(Argv{"--metrics", "eu.active,power.draw"}.view())));
-		CHECK(onlyEu(cmdDump{}.plan(Argv{"--metrics=eu.stall"}.view())));
-		CHECK(cmdDump{}.plan(Argv{"--metrics", "power.draw"}.view()).optional.empty());
+		CHECK(cmdStats{}.plan(Argv{"-d", "0", "--eu=false"}.view()).driver == DriverMode::SysmanOnly);
+		CHECK(cmdDump{}.plan(Argv{"--metrics", "eu.active,power.draw"}.view()).driver == DriverMode::Full);
+		CHECK(cmdDump{}.plan(Argv{"--metrics", "power.draw"}.view()).driver == DriverMode::SysmanOnly);
+		CHECK(cmdDiscovery{}.plan(Argv{"--dump", "30"}.view()).driver == DriverMode::Full); // EU SIMD width
+		CHECK(cmdDiscovery{}.plan(Argv{"--dump", "-1"}.view()).driver == DriverMode::Full);
+		CHECK(cmdDiscovery{}.plan(Argv{"--dump", "1,2"}.view()).driver == DriverMode::SysmanOnly);
 	}
 
-	TEST_CASE("ps asks for the compute runtime only for its EU columns")
+	TEST_CASE("reports do not start the compute runtime for their compute-only rows")
 	{
-		// Argv holds pointers into its own strings, so each is built in place rather than copied.
-		const auto check = [](const Argv &args) {
-			const auto ps = cmdPs{}.plan(args.view());
-			REQUIRE(ps.optional.size() == 1);
-			CHECK(ps.optional[0].name == EU_METRICS.name);
-			// Unprivileged the EU columns are skipped, so ps stays sysman-only.
-			CHECK(resolve(ps, Privilege::NONE).driver == DriverMode::SysmanOnly);
-		};
-		check(Argv{});
-		check(Argv{"--all"});
-		// The default view brings the compute runtime up for the ECC flag sysman does not set.
-		CHECK(resolve(CommandPlan{.optional = DEFAULT_VIEW_FEATURES}, Privilege::NONE).driver == DriverMode::Full);
-		CHECK(resolve(CommandPlan{.optional = DEFAULT_VIEW_FEATURES}, Privilege::NONE, DriverMode::SysmanOnly)
-				  .withheld.size() == 1);
+		CHECK(cmdPs{}.plan(Argv{}.view()).driver == DriverMode::SysmanOnly);
+		CHECK(cmdPs{}.plan(Argv{"--all"}.view()).driver == DriverMode::SysmanOnly);
 		CHECK(cmdPs{}.plan(Argv{"--bogus"}.view()).driver == DriverMode::None);
-	}
-
-	TEST_CASE("without PerfObserve the EU feature is skipped and the driver stays sysman-only")
-	{
-		const auto plan = cmdStats{}.plan(Argv{"--eu"}.view());
-		CHECK(resolve(plan, Privilege::NONE).driver == DriverMode::SysmanOnly);
-		CHECK(resolve(plan, Privilege::NONE).skipped.size() == 1);
-		CHECK(resolve(plan, Privilege::PerfObserve).driver == DriverMode::Full);
-		CHECK(resolve(plan, Privilege::PerfObserve).skipped.empty());
+		CHECK(cmdDiscovery{}.plan(Argv{"-d", "0"}.view()).driver == DriverMode::SysmanOnly);
+		CHECK(cmdConfig{}.plan(Argv{"-d", "0"}.view()).driver == DriverMode::SysmanOnly);
 	}
 }

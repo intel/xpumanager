@@ -32,10 +32,11 @@ template <typename T> std::unique_ptr<cmds> createInstance() { return std::make_
  * @brief Runs @p body once @p plan is admitted for the user and its driver is up.
  *
  * The one path every invocation takes, subcommand or top-level form. A missing
- * required capability is refused before any driver call. The compute runtime
- * (zeInit) is not initialized when DISABLE_ZE_ENV turns it off. Each skipped
- * optional feature, and a plan the missing option cut short, gets one notice
- * after @p body has printed its output and restored the normal screen.
+ * required privilege is refused before any driver call. The compute runtime
+ * (zeInit) starts only for a plan that asks for it, and never when DISABLE_ZE_ENV
+ * turns it off. After @p body has printed its output and restored the normal
+ * screen, each piece of data it found unavailable, and a plan DISABLE_ZE_ENV cut
+ * short, gets one notice.
  *
  * @param[in,out] args     Receives the driver. The privileges in effect come from runAccess().
  * @param[in]     command  Name used in diagnostics, e.g. "vgpu" or "--query-gpu".
@@ -63,6 +64,7 @@ template <std::invocable Body>
 		ERR("{} requires {}. Re-run with sudo.\n", command, describeAll(admitted.missing));
 		return 1;
 	}
+	setComputeRuntimeRequested(admitted.driver == DriverMode::Full);
 	if (auto rc = requireDriver(args, admitted.driver, recoverable); rc.has_value()) {
 		return *rc;
 	}
@@ -71,14 +73,8 @@ template <std::invocable Body>
 	if (rc != 0) {
 		return rc;
 	}
-	for (const OptionalFeature &f : admitted.skipped | std::views::filter(&OptionalFeature::announce)) {
-		const bool alsoZeInit = f.driver > ceiling;
-		INFO("{}: {} omitted: needs {}. Re-run with sudo{}{} for the full output.\n", command, f.name,
-			 describeAll(f.capability), alsoZeInit ? " and without " : "",
-			 alsoZeInit ? DISABLE_ZE_ENV : std::string_view{});
-	}
-	for (const OptionalFeature &f : admitted.withheld) {
-		INFO("{}: {} omitted: {} is set.\n", command, f.name, DISABLE_ZE_ENV);
+	for (const Unavailable what : takeUnavailable()) {
+		INFO("{}: {}.\n", command, unavailableHint(what));
 	}
 	if (admitted.baselineWithheld) {
 		INFO("{}: {} is set, so values that need the compute runtime read \"N/A ({})\".\n", command, DISABLE_ZE_ENV,

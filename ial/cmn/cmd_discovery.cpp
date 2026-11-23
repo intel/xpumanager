@@ -2768,16 +2768,43 @@ void declareOptions(CLI::App &sub, DiscCmdMap &cmds)
 
 } // namespace
 
+namespace {
+
+/// The getters whose value only the compute runtime reports; see computeProps().
+constexpr std::array COMPUTE_ONLY_GETTERS{&cmdDiscovery::eus, &cmdDiscovery::physicalEUSimdWidth,
+										  &cmdDiscovery::maxMemAllocSize, &cmdDiscovery::memoryFreeSize};
+
+/// Whether a --dump list (comma-separated IDs, or -1 for all) names a compute-only property.
+[[nodiscard]] bool dumpNamesComputeOnly(std::string_view ids)
+{
+	const auto computeOnly = [](int id) {
+		return id > 0 && id < TOTAL_DISC_DUMPS &&
+			   std::ranges::find(COMPUTE_ONLY_GETTERS, DISC_DUMP_CMDS[static_cast<std::size_t>(id)].func) !=
+				   COMPUTE_ONLY_GETTERS.end();
+	};
+	if (ids == "-1") {
+		return true;
+	}
+	return std::ranges::any_of(ids | std::views::split(','), [&computeOnly](const auto part) {
+		const std::string_view token{part.begin(), part.end()};
+		int id = 0;
+		const auto [end, ec] = std::from_chars(token.data(), token.data() + token.size(), id);
+		return ec == std::errc{} && end == token.data() + token.size() && computeOnly(id);
+	});
+}
+
+} // namespace
+
 /**
- * @brief The device list is sysman-only; per-device properties need the compute runtime.
+ * @brief Sysman-only, unless --dump names a property only the compute runtime reports.
  *
- * The detail view and --dump include properties only the core API reports
- * (max allocation size, EU SIMD width, the EU count extension).
+ * The detail view lists such properties too, but as a report: they read "N/A (needs zeInit)"
+ * rather than starting the compute runtime the user did not ask for.
  *
  * @param[in] cmdArgs  argv tokens after the subcommand name.
  *
  * @retval {.driver = DriverMode::None}  @p cmdArgs does not parse; run() reports why.
- * @retval {.driver = DriverMode::Full}  --dump, or --device without --listamcversions.
+ * @retval {.driver = DriverMode::Full}  --dump with an ID in COMPUTE_ONLY_GETTERS, or -1.
  * @retval {}                            Otherwise.
  */
 CommandPlan cmdDiscovery::needs(std::span<char *const> cmdArgs) const
@@ -2788,10 +2815,8 @@ CommandPlan cmdDiscovery::needs(std::span<char *const> cmdArgs) const
 	if (!parsesCleanly(sub, cmdArgs)) {
 		return {.driver = DriverMode::None};
 	}
-	const bool perDevice =
-		parsed[discCmdType::DISC_DUMP].enabled ||
-		(parsed[discCmdType::DISC_DEVICE].enabled && !parsed[discCmdType::DISC_LISTAMCVERSIONS].enabled);
-	if (perDevice) {
+	// Only --dump names properties; the detail view shows its compute-only rows as needing zeInit.
+	if (parsed[discCmdType::DISC_DUMP].enabled && dumpNamesComputeOnly(parsed[discCmdType::DISC_DUMP].val)) {
 		return {.driver = DriverMode::Full};
 	}
 	return {};

@@ -88,23 +88,39 @@ Environment
    Set to ``true`` (or ``1``, ``yes``, ``on``) to keep every command from initializing the Level
    Zero compute runtime (``zeInit``), which opens a context and command queues on every GPU and
    may be unwanted next to the workloads being observed. ``xpu-smi`` then reads the GPUs through Sysman
-   alone. Unset, or any other value, the compute runtime is initialized where a command needs it.
+   alone, even for the requests below.
 
-   A few values have no Sysman source. With the variable set, text reports show them as
-   ``N/A (needs zeInit)``, or leave them out where a table has no room for them; comma-separated
-   and JSON output show them as plain ``N/A`` (``null`` in ``query --json``). The command also
-   prints a notice on stderr. The values are:
+The compute runtime
+~~~~~~~~~~~~~~~~~~~
 
-   - the EU fields (``eu.active``, ``eu.stall``, ``eu.idle``) of ``--query-gpu`` and ``dump``,
-     ``stats --eu``, and the EU columns of ``ps``, which also need the observation privilege
-   - ``ip_version`` (``GPU IP Version`` in ``query``)
-   - in ``discovery -d``, ``discovery --dump`` and ``query``: the number of EUs, the physical EU
-     SIMD width, the maximum memory allocation size, the free memory size, the memory type when
-     Sysman cannot name it, and the ECC state when Sysman cannot read it
-   - ``topology --p2p`` for every capability except ``n`` (fabric)
+``xpu-smi`` reads the GPUs through Sysman and initializes the compute runtime only when you ask
+for data that has no Sysman source:
 
-Text reports likewise name a missing permission, e.g. ``N/A (requires CAP_SYS_ADMIN)`` for the
-PCIe link in ``discovery -d``; comma-separated and JSON output show plain ``N/A``.
+- ``stats --eu``
+- ``--query-gpu``, ``--display`` and ``dump --metrics`` with an EU field (``eu.active``,
+  ``eu.stall``, ``eu.idle``) or ``ip_version``, by name or by section
+- ``discovery --dump`` with the number of EUs, the physical EU SIMD width, the maximum memory
+  allocation size or the free memory size
+- ``topology --p2p`` for every capability except ``n`` (fabric)
+
+The reports (the default view, ``ps``, ``query``, ``discovery -d``, ``config``) never start it.
+Their compute-only values read ``N/A (needs zeInit)`` in text output and plain ``N/A`` in
+comma-separated and JSON output (``null`` in ``query --json``): the EU columns of ``ps``, the GPU
+IP version and number of EUs in ``query``, the EU and memory values above in ``discovery -d``,
+and the ECC state where Sysman cannot read it. Use the requests above to read them.
+
+Privileges
+~~~~~~~~~~
+
+Which privilege a read needs depends on the kernel, the kernel driver and the container engine,
+so ``xpu-smi`` does not predict it: every read is attempted, and the kernel decides. When EU
+metrics or VF engine utilization come back empty, a notice on stderr names the privileges that
+may be missing. Only creating or removing VFs and ``config --coldreset`` are refused up front
+without root or membership of the ``xpum`` group.
+
+Text reports also name a missing permission where it is certain, e.g.
+``N/A (requires CAP_SYS_ADMIN)`` for the PCIe link in ``discovery -d``; comma-separated and JSON
+output show plain ``N/A``.
 
 Synopsis
 --------

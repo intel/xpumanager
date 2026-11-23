@@ -27,8 +27,7 @@ public:
 	ze_result_t createVFs(DeviceSriovInfo *deviceInfo);
 	ze_result_t removeVFs(DeviceSriovInfo *deviceInfo);
 	ze_result_t listVFs(DeviceSriovInfo *deviceInfo, std::vector<DeviceSriovInfo> &vfDeviceInfoList);
-	ze_result_t getVFStatsList(DeviceSriovInfo *deviceInfo, std::vector<VFStatsInfo> &statsList,
-							   bool sampleEngines = true);
+	ze_result_t getVFStatsList(DeviceSriovInfo *deviceInfo, std::vector<VFStatsInfo> &statsList);
 	bool vmxSupport();
 	bool iommuSupport();
 	bool sriovSupport(DeviceSriovInfo *deviceInfo);

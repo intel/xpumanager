@@ -76,13 +76,14 @@ inline constexpr std::string_view NEEDS_ZEINIT = "needs zeInit";
 [[nodiscard]] nlohmann::ordered_json jsonForData(nlohmann::ordered_json json);
 
 /**
- * @brief Whether this run left the compute runtime out because DISABLE_ZE_ENV turned it off.
+ * @brief Whether this run left the compute runtime out: the user asked for no compute-only data,
+ *        or DISABLE_ZE_ENV is set.
  *
- * Only then is "needs zeInit" the reason a compute-only value is absent: when zeInit was allowed
- * but failed, the value is absent for a reason the run cannot name.
+ * Only then is "needs zeInit" the reason a compute-only value is absent: when zeInit was asked
+ * for but failed, the value is absent for a reason the run cannot name.
  *
- * @retval true  DISABLE_ZE_ENV is set.
- * @retval false zeInit was allowed.
+ * @retval true  The run did not ask for the compute runtime.
+ * @retval false It did.
  */
 [[nodiscard]] bool computeRuntimeWithheld() noexcept;
 

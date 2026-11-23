@@ -1356,16 +1356,18 @@ void cmdQuery::help(HELP helpType)
 }
 
 /**
- * @brief `query help` only prints help; any other form reads devices.
+ * @brief `query help` only prints help; the report itself is sysman-only.
+ *
+ * Its few compute-only rows read "N/A (needs zeInit)" rather than starting the compute runtime.
  *
  * @param[in] cmdArgs argv tokens after the subcommand name.
  *
- * @retval {.driver = DriverMode::None} `query help`.
- * @retval {.driver = DriverMode::Full} Otherwise.
+ * @retval {.driver = DriverMode::None}       `query help`.
+ * @retval {.driver = DriverMode::SysmanOnly} Otherwise.
  */
 CommandPlan cmdQuery::needs(std::span<char *const> cmdArgs) const
 {
-	return {.driver = printsHelpOnly(cmdArgs) ? DriverMode::None : DriverMode::Full};
+	return {.driver = printsHelpOnly(cmdArgs) ? DriverMode::None : DriverMode::SysmanOnly};
 }
 
 std::variant<QueryOptions, int> cmdQuery::parseOptions(arg_struct *args)

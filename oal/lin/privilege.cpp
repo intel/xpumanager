@@ -9,13 +9,11 @@
 #include <algorithm>
 #include <charconv>
 #include <fcntl.h>
-#include <filesystem>
 #include <fstream>
 #include <grp.h>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <system_error>
 #include <unistd.h>
 
 namespace {
@@ -54,7 +52,7 @@ Privilege evaluate(const Credentials &c)
 	const bool perfmonCapable = isPerfmonCapable(c.capEff.value_or(c.euid == 0 ? ~std::uint64_t{0} : 0));
 
 	// Before driver init the GPUs a command touches are not known, so the knob of any loaded
-	// driver is enough here; canObserve() decides for each device before a stream is opened.
+	// driver is enough here. This is a hint only: no read is skipped for it.
 	const bool observationOpen = c.xeObservation == 0 || c.i915PerfStream == 0;
 	if (perfmonCapable || observationOpen) {
 		held |= Privilege::PerfObserve;
@@ -65,17 +63,6 @@ Privilege evaluate(const Credentials &c)
 		held |= Privilege::PerfEvents;
 	}
 	return held;
-}
-
-bool canObserve(const Credentials &c, std::string_view driver)
-{
-	if (isPerfmonCapable(c.capEff.value_or(c.euid == 0 ? ~std::uint64_t{0} : 0))) {
-		return true;
-	}
-	if (driver == "xe") {
-		return c.xeObservation == 0;
-	}
-	return driver == "i915" && c.i915PerfStream == 0;
 }
 
 std::optional<std::uint64_t> parseCapEff(std::istream &status)
@@ -153,26 +140,9 @@ constexpr const char XPUM_GROUP[] = "xpum"; // NOLINT(modernize-avoid-c-arrays):
 	};
 }
 
-/// The kernel driver bound to the PCI function at @p bdf, e.g. "xe"; empty when none or unreadable.
-[[nodiscard]] std::string boundDriver(std::string_view bdf)
-{
-	std::error_code ec;
-	const auto link = std::filesystem::read_symlink(std::filesystem::path{"/sys/bus/pci/devices"} / bdf / "driver", ec);
-	return ec ? std::string{} : link.filename().string();
-}
-
 } // namespace
 
 Privilege currentPrivileges() { return privilege_detail::evaluate(gatherCredentials()); }
-
-bool canObserve(std::string_view bdf) noexcept
-{
-	try {
-		return privilege_detail::canObserve(gatherCredentials(), boundDriver(bdf));
-	} catch (...) {
-		return false;
-	}
-}
 
 bool hasCapability(Capability cap) noexcept
 {

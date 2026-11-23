@@ -1486,8 +1486,7 @@ ze_result_t cmdStats::collectDeviceStats(devInfo *device, size_t sampleCount, st
 		// rather than after it: a sample then costs max(interval, EU window), not both. It only
 		// writes metrics.euMetrics, which nothing else in this loop touches.
 		std::future<ze_result_t> euFut;
-		// Without observation access to this device opening a stream would fail anyway.
-		if (collectEuMetrics && canObserve(devPciAddr(*device))) {
+		if (collectEuMetrics) {
 			euFut = std::async(std::launch::async, collectEuMetricsPerTile, dev->getMetric(), dev->getDeviceHandle(),
 							   dev->getDriverHandle(), std::ref(metrics.euMetrics));
 		}
@@ -1866,6 +1865,11 @@ ze_result_t cmdStats::collectDeviceStats(devInfo *device, size_t sampleCount, st
 		}
 	}
 
+	// A failure with a compute handle is most likely the kernel refusing the OA stream.
+	if (collectEuMetrics && metrics.euResult != ZE_RESULT_SUCCESS &&
+		metrics.euResult != ZE_RESULT_ERROR_UNINITIALIZED) {
+		noteUnavailable(Unavailable::EuMetrics);
+	}
 	if (collectEuMetrics && withheldByZeInit(metrics.euResult)) {
 		for (const char *key : {"eu_active_percent", "eu_stall_percent", "eu_idle_percent"}) {
 			deviceJson["utilization"][key] = absentFor(metrics.euResult);
@@ -2913,16 +2917,15 @@ void declareOptions(CLI::App &sub, StatsCmdMap &cmds)
 } // namespace
 
 /**
- * @brief stats is sysman-only unless --eu is requested and available.
+ * @brief stats is sysman-only unless --eu asks for the EU metrics, which need the compute runtime.
  *
- * An explicit --eu without PerfObserve still prints the remaining statistics,
- * plus a notice.
+ * --eu is attempted whatever the privileges look like; a notice follows when it yields nothing.
  *
  * @param[in] cmdArgs  argv tokens after the subcommand name.
  *
- * @retval {.driver = DriverMode::None}                 @p cmdArgs does not parse; run() reports why.
- * @retval {.driver = SysmanOnly, .optional = EU}       --eu.
- * @retval {.driver = DriverMode::SysmanOnly}           Otherwise.
+ * @retval {.driver = DriverMode::None}        @p cmdArgs does not parse; run() reports why.
+ * @retval {.driver = DriverMode::Full}        --eu.
+ * @retval {.driver = DriverMode::SysmanOnly}  Otherwise.
  */
 CommandPlan cmdStats::needs(std::span<char *const> cmdArgs) const
 {
@@ -2932,11 +2935,7 @@ CommandPlan cmdStats::needs(std::span<char *const> cmdArgs) const
 	if (!parsesCleanly(sub, cmdArgs)) {
 		return {.driver = DriverMode::None};
 	}
-	CommandPlan plan;
-	if (parsed[STATS_EU].enabled) {
-		plan.optional = EU_FEATURES;
-	}
-	return plan;
+	return {.driver = parsed[STATS_EU].enabled ? DriverMode::Full : DriverMode::SysmanOnly};
 }
 
 /**

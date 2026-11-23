@@ -60,7 +60,7 @@ nlohmann::ordered_json jsonForData(nlohmann::ordered_json json)
 	return json;
 }
 
-bool computeRuntimeWithheld() noexcept { return !runAccess().zeInitAllowed; }
+bool computeRuntimeWithheld() noexcept { return !computeRuntimeRequested(); }
 
 bool withheldByZeInit(ze_result_t result) noexcept
 {

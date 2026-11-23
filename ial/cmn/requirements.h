@@ -47,47 +47,16 @@ enum class Requirement : uint8_t
 inline constexpr std::string_view DISABLE_ZE_ENV = "XPU_SMI_DISABLE_ZE";
 
 /**
- * @brief A command feature that is skipped when its privilege is not held.
- *
- * Declaring the driver level next to the capability keeps the two in one
- * place: the dispatcher brings up @c driver only while the feature is available.
- */
-struct OptionalFeature
-{
-	std::string_view name;				 ///< User-facing, e.g. "EU active/stall columns"
-	Privilege capability;				 ///< What the feature needs, all of it
-	DriverMode driver{DriverMode::None}; ///< Driver level the feature needs while it runs
-	bool announce{true};				 ///< Notice when skipped; false where a fallback still serves the feature
-};
-
-/// The EU metrics: the compute runtime's metric streamer (zet), behind the observation privilege.
-inline constexpr OptionalFeature EU_METRICS{"EU metrics", Privilege::PerfObserve, DriverMode::Full};
-
-/**
- * The ECC state where sysman cannot read it (unprivileged): only the compute runtime sets the
- * core property flag it falls back to. Without it the state reads "N/A (needs zeInit)".
- */
-inline constexpr OptionalFeature ECC_FLAG{
-	.name = "ECC state", .capability = Privilege::NONE, .driver = DriverMode::Full, .announce = false};
-
-/// Optional features of a command that samples EU metrics.
-inline constexpr std::array EU_FEATURES{EU_METRICS};
-
-/// Optional features of a command that shows the ECC state.
-inline constexpr std::array ECC_FEATURES{ECC_FLAG};
-
-/// Optional features of the default view.
-inline constexpr std::array DEFAULT_VIEW_FEATURES{ECC_FLAG};
-
-/**
  * @brief What one invocation needs, decided from its arguments before any driver call.
+ *
+ * Privilege only refuses what upstream always refused (writes that need root or the 'xpum'
+ * group). Everything else is attempted and the kernel decides: what a read needs varies with
+ * the kernel, the driver and the container engine, so a prediction must not gate it.
  */
 struct CommandPlan
 {
-	DriverMode driver{DriverMode::SysmanOnly}; ///< Baseline, before any optional feature
+	DriverMode driver{DriverMode::SysmanOnly}; ///< Full only for compute-only data the user asked for
 	Privilege required{Privilege::NONE};	   ///< Missing any of these: refuse before driver init
-	/// Skipped with a notice when not held. Must view static storage: a plan outlives the call that made it.
-	std::span<const OptionalFeature> optional{};
 };
 
 /**
@@ -95,11 +64,9 @@ struct CommandPlan
  */
 struct Resolution
 {
-	Privilege missing{Privilege::NONE};		 ///< Required but not held
-	DriverMode driver{DriverMode::None};	 ///< Baseline raised by every available optional feature, then capped
-	std::vector<OptionalFeature> skipped{};	 ///< Optional features not held, in declaration order
-	bool baselineWithheld{false};			 ///< The plan itself wanted the compute runtime, which the cap left out
-	std::vector<OptionalFeature> withheld{}; ///< Held optional features the cap left out, in declaration order
+	Privilege missing{Privilege::NONE};	 ///< Required but not held
+	DriverMode driver{DriverMode::None}; ///< The plan's driver mode, capped
+	bool baselineWithheld{false};		 ///< The plan wanted the compute runtime, which the cap left out
 
 	[[nodiscard]] bool permitted() const noexcept { return missing == Privilege::NONE; }
 };
@@ -110,7 +77,7 @@ struct Resolution
  * @param[in] plan     What the invocation needs.
  * @param[in] held     What the user holds.
  * @param[in] ceiling  The most of the driver the run may initialize.
- * @return What is missing, the driver level to bring up, and what is skipped.
+ * @return What is missing and the driver level to bring up.
  */
 [[nodiscard]] Resolution resolve(const CommandPlan &plan, Privilege held, DriverMode ceiling = DriverMode::Full);
 
@@ -139,6 +106,51 @@ struct RunAccess
  * @param[in] access The run's access.
  */
 void setRunAccess(const RunAccess &access) noexcept;
+
+/**
+ * @brief Records whether this run asked for the compute runtime. runPlanned() calls it before driver init.
+ *
+ * @param[in] requested The resolved driver mode was DriverMode::Full.
+ */
+void setComputeRuntimeRequested(bool requested) noexcept;
+
+/**
+ * @brief Whether this run asked for the compute runtime (it may still have failed to start).
+ *
+ * @retval true  The resolved driver mode was DriverMode::Full.
+ * @retval false It was not: the user asked for no compute-only data, or DISABLE_ZE_ENV is set.
+ */
+[[nodiscard]] bool computeRuntimeRequested() noexcept;
+
+/// Data a command attempted and got nothing back for, where a privilege is the likely cause.
+enum class Unavailable : std::uint8_t
+{
+	EuMetrics,			 ///< The OA stream behind the EU metrics
+	VfEngineUtilization, ///< The GPU PMU behind VF engine utilization
+};
+
+/**
+ * @brief Records that @p what came back empty. Thread-safe; the sampling threads call it.
+ *
+ * @param[in] what The data.
+ */
+void noteUnavailable(Unavailable what) noexcept;
+
+/**
+ * @brief Returns and clears what noteUnavailable() recorded.
+ *
+ * @retval list Each recorded kind once, in enum order.
+ */
+[[nodiscard]] std::vector<Unavailable> takeUnavailable();
+
+/**
+ * @brief What may have kept @p what from being read, as a hint: the kernel, not this list, decides.
+ *
+ * @param[in] what The data.
+ *
+ * @retval hint E.g. "EU metrics unavailable; they may need root, CAP_PERFMON, ...".
+ */
+[[nodiscard]] std::string_view unavailableHint(Unavailable what) noexcept;
 
 /**
  * @brief Whether a value of DISABLE_ZE_ENV turns the compute runtime off.
