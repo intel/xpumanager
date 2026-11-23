@@ -77,7 +77,7 @@ inline constexpr std::string_view NEEDS_ZEINIT = "needs zeInit";
 
 /**
  * @brief Whether this run left the compute runtime out: the user asked for no compute-only data,
- *        or DISABLE_ZE_ENV is set.
+ *        or ENABLE_ZEINIT_ENV is not set.
  *
  * Only then is "needs zeInit" the reason a compute-only value is absent: when zeInit was asked
  * for but failed, the value is absent for a reason the run cannot name.
@@ -102,7 +102,7 @@ inline constexpr std::string_view NEEDS_ZEINIT = "needs zeInit";
 [[nodiscard]] std::string absentFor(ze_result_t result);
 
 /**
- * @brief Whether @p result says a value is absent only because DISABLE_ZE_ENV withheld zeInit.
+ * @brief Whether @p result says a value is absent only because the run did not start zeInit.
  *
  * @param[in] result A read's result.
  *

@@ -43,8 +43,9 @@ enum class Requirement : uint8_t
  */
 [[nodiscard]] std::optional<std::string> missingAccess(Requirement requirement, const std::string &meiPath = {});
 
-/// The environment variable that, set to true, keeps every command from initializing the compute runtime (zeInit).
-inline constexpr std::string_view DISABLE_ZE_ENV = "XPU_SMI_DISABLE_ZE";
+/// The environment variable that, set to true, lets a request for compute-only data initialize the compute runtime
+/// (zeInit).
+inline constexpr std::string_view ENABLE_ZEINIT_ENV = "XPU_SMI_ENABLE_ZEINIT";
 
 /**
  * @brief What one invocation needs, decided from its arguments before any driver call.
@@ -90,13 +91,13 @@ struct Resolution
 struct RunAccess
 {
 	Privilege held{Privilege::NONE}; ///< What the user holds
-	bool zeInitAllowed{true};		 ///< false when DISABLE_ZE_ENV turns the compute runtime off
+	bool zeInitAllowed{false};		 ///< true when ENABLE_ZEINIT_ENV lets the compute runtime start
 };
 
 /**
  * @brief The access of this run.
  *
- * @retval access What setRunAccess() last set; nothing held and zeInit allowed before that.
+ * @retval access What setRunAccess() last set; nothing held and zeInit not allowed before that.
  */
 [[nodiscard]] const RunAccess &runAccess() noexcept;
 
@@ -118,7 +119,7 @@ void setComputeRuntimeRequested(bool requested) noexcept;
  * @brief Whether this run asked for the compute runtime (it may still have failed to start).
  *
  * @retval true  The resolved driver mode was DriverMode::Full.
- * @retval false It was not: the user asked for no compute-only data, or DISABLE_ZE_ENV is set.
+ * @retval false It was not: ENABLE_ZEINIT_ENV is not set, or the user asked for no compute-only data.
  */
 [[nodiscard]] bool computeRuntimeRequested() noexcept;
 
@@ -153,14 +154,14 @@ void noteUnavailable(Unavailable what) noexcept;
 [[nodiscard]] std::string_view unavailableHint(Unavailable what) noexcept;
 
 /**
- * @brief Whether a value of DISABLE_ZE_ENV turns the compute runtime off.
+ * @brief Whether a value of ENABLE_ZEINIT_ENV lets the compute runtime start.
  *
  * @param[in] value  The variable's value, or nullopt when it is not set.
  *
  * @retval true   "true", "1", "yes" or "on", in any case.
  * @retval false  Not set, or any other value, e.g. "false" or "0".
  */
-[[nodiscard]] bool zeInitDisabledBy(const std::optional<std::string> &value) noexcept;
+[[nodiscard]] bool zeInitEnabledBy(const std::optional<std::string> &value) noexcept;
 
 /**
  * @brief How to obtain every capability in @p set, joined for a diagnostic message.

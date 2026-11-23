@@ -101,7 +101,7 @@ std::string_view unavailableHint(Unavailable what) noexcept
 	return {};
 }
 
-bool zeInitDisabledBy(const std::optional<std::string> &value) noexcept
+bool zeInitEnabledBy(const std::optional<std::string> &value) noexcept
 {
 	if (!value) {
 		return false;

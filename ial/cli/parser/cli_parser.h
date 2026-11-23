@@ -33,9 +33,9 @@ template <typename T> std::unique_ptr<cmds> createInstance() { return std::make_
  *
  * The one path every invocation takes, subcommand or top-level form. A missing
  * required privilege is refused before any driver call. The compute runtime
- * (zeInit) starts only for a plan that asks for it, and never when DISABLE_ZE_ENV
- * turns it off. After @p body has printed its output and restored the normal
- * screen, each piece of data it found unavailable, and a plan DISABLE_ZE_ENV cut
+ * (zeInit) starts only for a plan that asks for it, and only when ENABLE_ZEINIT_ENV
+ * allows it. After @p body has printed its output and restored the normal
+ * screen, each piece of data it found unavailable, and a plan the missing ENABLE_ZEINIT_ENV cut
  * short, gets one notice.
  *
  * @param[in,out] args     Receives the driver. The privileges in effect come from runAccess().
@@ -77,8 +77,8 @@ template <std::invocable Body>
 		INFO("{}: {}.\n", command, unavailableHint(what));
 	}
 	if (admitted.baselineWithheld) {
-		INFO("{}: {} is set, so values that need the compute runtime read \"N/A ({})\".\n", command, DISABLE_ZE_ENV,
-			 NEEDS_ZEINIT);
+		INFO("{}: values that need the compute runtime read \"N/A ({})\". Set {}=true to read them.\n", command,
+			 NEEDS_ZEINIT, ENABLE_ZEINIT_ENV);
 	}
 	return rc;
 }

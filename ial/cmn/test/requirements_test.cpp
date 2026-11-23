@@ -76,17 +76,17 @@ TEST_CASE("without zeInit the driver is capped at sysman and the plan says what 
 		  DriverMode::None);
 }
 
-TEST_CASE("XPU_SMI_DISABLE_ZE turns the compute runtime off only when it says so")
+TEST_CASE("XPU_SMI_ENABLE_ZEINIT lets the compute runtime start only when it says so")
 {
 	for (const char *on : {"true", "TRUE", "True", "1", "yes", "on"}) {
 		CAPTURE(on);
-		CHECK(zeInitDisabledBy(std::string{on}));
+		CHECK(zeInitEnabledBy(std::string{on}));
 	}
 	for (const char *off : {"false", "0", "no", "off", "", "truthy"}) {
 		CAPTURE(off);
-		CHECK_FALSE(zeInitDisabledBy(std::string{off}));
+		CHECK_FALSE(zeInitEnabledBy(std::string{off}));
 	}
-	CHECK_FALSE(zeInitDisabledBy(std::nullopt));
+	CHECK_FALSE(zeInitEnabledBy(std::nullopt));
 }
 
 TEST_CASE("an absent value carries its reason to text output only")
