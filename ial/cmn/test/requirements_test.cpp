@@ -154,18 +154,20 @@ TEST_CASE("JSON output says a value is absent, not why")
 	CHECK(plain["name"] == "N/A (looks like a reason)");
 }
 
-TEST_CASE("needs zeInit only when the environment withheld the compute runtime")
+TEST_CASE("needs zeInit follows from the result, only when the environment withheld zeInit")
 {
 	const RunAccess saved = runAccess();
-	setRunAccess({.held = Privilege::PerfObserve, .zeInitAllowed = true});
+	setRunAccess({.held = Privilege::NONE, .zeInitAllowed = true});
 	CHECK_FALSE(computeRuntimeWithheld());
-	CHECK_FALSE(euWithheldByZeInit());
-	setRunAccess({.held = Privilege::PerfObserve, .zeInitAllowed = false});
-	CHECK(computeRuntimeWithheld());
-	CHECK(euWithheldByZeInit());
-	// Without the observation privilege zeInit would not bring the EU metrics back.
+	// zeInit allowed but no compute handle, e.g. it failed: absent for a reason the run cannot name.
+	CHECK(absentFor(ZE_RESULT_ERROR_UNINITIALIZED) == "N/A");
 	setRunAccess({.held = Privilege::NONE, .zeInitAllowed = false});
-	CHECK_FALSE(euWithheldByZeInit());
+	CHECK(computeRuntimeWithheld());
+	CHECK(withheldByZeInit(ZE_RESULT_ERROR_UNINITIALIZED));
+	CHECK(forText(absentFor(ZE_RESULT_ERROR_UNINITIALIZED)) == "N/A (needs zeInit)");
+	// Any other failure is not the environment's doing.
+	CHECK_FALSE(withheldByZeInit(ZE_RESULT_ERROR_UNSUPPORTED_FEATURE));
+	CHECK(absentFor(ZE_RESULT_ERROR_UNSUPPORTED_FEATURE) == "N/A");
 	setRunAccess(saved);
 }
 

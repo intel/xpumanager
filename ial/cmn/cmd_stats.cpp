@@ -940,8 +940,12 @@ ze_result_t cmdStats::collectEuMetricsPerTile(metric *metricHandler, ze_device_h
 											  ze_driver_handle_t driver, EuArrayMetrics &euMetrics)
 {
 	TRACING();
-	if (metricHandler == nullptr || device == nullptr || driver == nullptr) {
-		DBG("Metric handler, device, or driver not available.\n");
+	// The metric streamer belongs to the compute runtime: without a compute handle there is none.
+	if (device == nullptr) {
+		return ZE_RESULT_ERROR_UNINITIALIZED;
+	}
+	if (metricHandler == nullptr || driver == nullptr) {
+		DBG("Metric handler or driver not available.\n");
 		return ZE_RESULT_ERROR_INVALID_ARGUMENT;
 	}
 
@@ -1550,7 +1554,7 @@ ze_result_t cmdStats::collectDeviceStats(devInfo *device, size_t sampleCount, st
 
 		if (euFut.valid()) {
 			// A failed collection is logged inside and leaves the EU rows empty, as before.
-			static_cast<void>(euFut.get());
+			metrics.euResult = euFut.get();
 		}
 	}
 
@@ -1862,9 +1866,9 @@ ze_result_t cmdStats::collectDeviceStats(devInfo *device, size_t sampleCount, st
 		}
 	}
 
-	if (collectEuMetrics && euWithheldByZeInit()) {
+	if (collectEuMetrics && withheldByZeInit(metrics.euResult)) {
 		for (const char *key : {"eu_active_percent", "eu_stall_percent", "eu_idle_percent"}) {
-			deviceJson["utilization"][key] = absent(NEEDS_ZEINIT);
+			deviceJson["utilization"][key] = absentFor(metrics.euResult);
 		}
 	}
 	if (metrics.euMetrics.valid) {

@@ -5,6 +5,7 @@
  */
 
 #include "cmd_config.h"
+#include "absent.h"
 #include "printer.h"
 #include "debug.h"
 #include <CLI/CLI.hpp>
@@ -349,8 +350,8 @@ static std::string eccStateToString(zes_device_ecc_state_t state)
  * @brief Gets current and pending memory ECC states for a device.
  *
  * @param[in] d Device information.
- * @param[out] current Current ECC state string.
- * @param[out] pending Pending ECC state string.
+ * @param[out] current Current ECC state string; an absent value (see absent.h) when unknown.
+ * @param[out] pending Pending ECC state string; likewise.
  */
 static void getMemoryEccStates(devInfo *d, std::string &current, std::string &pending)
 {
@@ -367,13 +368,17 @@ static void getMemoryEccStates(devInfo *d, std::string &current, std::string &pe
 		}
 	}
 
-	// Only the compute runtime sets the property flag; sysman's core properties leave it clear.
+	// The property flag is the fallback; only the compute runtime sets it.
 	auto zeDevProp = ze_device_properties_t{};
-	if (d->deviceHdl != nullptr && d->dev->getDevProps(d->deviceHdl, &zeDevProp) == ZE_RESULT_SUCCESS) {
-		const std::string fallback = (zeDevProp.flags & ZE_DEVICE_PROPERTY_FLAG_ECC) ? "enabled" : "disabled";
-		current = fallback;
-		pending = fallback;
+	const ze_result_t flagResult = d->dev->getComputeDevProps(d->deviceHdl, &zeDevProp);
+	if (flagResult != ZE_RESULT_SUCCESS) {
+		current = absentFor(flagResult);
+		pending = current;
+		return;
 	}
+	const std::string fallback = (zeDevProp.flags & ZE_DEVICE_PROPERTY_FLAG_ECC) ? "enabled" : "disabled";
+	current = fallback;
+	pending = fallback;
 }
 
 /**
@@ -505,8 +510,8 @@ std::string cmdConfig::buildDeviceConfigJson(devInfo *d, size_t indent)
 
 	nlohmann::ordered_json deviceJson;
 	deviceJson["device_id"] = d->index;
-	deviceJson["memory_ecc_current_state"] = eccCurrent;
-	deviceJson["memory_ecc_pending_state"] = eccPending;
+	deviceJson["memory_ecc_current_state"] = forData(eccCurrent);
+	deviceJson["memory_ecc_pending_state"] = forData(eccPending);
 	deviceJson["pl_card_sustain"] = plCardSustain;
 	deviceJson["pl_card_burst"] = plCardBurst;
 	deviceJson["pl_card_peak"] = plCardPeak;
@@ -878,8 +883,8 @@ void cmdConfig::displayDeviceConfig(devInfo *d)
 	std::string eccCurrent;
 	std::string eccPending;
 	getMemoryEccStates(d, eccCurrent, eccPending);
-	table.addRow("", "", "  Current: " + eccCurrent);
-	table.addRow("", "", "  Pending: " + eccPending);
+	table.addRow("", "", "  Current: " + forText(eccCurrent));
+	table.addRow("", "", "  Pending: " + forText(eccPending));
 
 	// PCIe Gen4 Downgrade (if available - this may not be available on all platforms)
 	// TODO: Check if there's a sysman API for this
@@ -2626,7 +2631,10 @@ CommandPlan cmdConfig::needs(std::span<char *const> cmdArgs) const
 	if (!parsesCleanly(sub, cmdArgs)) {
 		return {.driver = DriverMode::None};
 	}
-	return {.required = parsed[configCmdType::COLDRESET].enabled ? Privilege::Admin : Privilege::NONE};
+	const bool reset = parsed[configCmdType::RESET].enabled || parsed[configCmdType::COLDRESET].enabled;
+	// A reset stays sysman-only: the compute runtime's queues would go stale across it.
+	return {.required = parsed[configCmdType::COLDRESET].enabled ? Privilege::Admin : Privilege::NONE,
+			.optional = reset ? std::span<const OptionalFeature>{} : std::span<const OptionalFeature>{ECC_FEATURES}};
 }
 
 /**

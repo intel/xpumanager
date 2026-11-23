@@ -184,6 +184,14 @@ public:
 
 	std::unique_ptr<nlohmann::ordered_json> printDeviceDetail(devInfo *device, devFuncType funcType);
 
+	/**
+	 * @brief Runs one property getter; a value the run has no source for reads as absent, with its reason.
+	 *
+	 * See the definition for the contract.
+	 */
+	ze_result_t readProperty(ze_result_t (cmdDiscovery::*getter)(devInfo *, std::string *), devInfo *d,
+							 std::string *outputLine);
+
 	int run(arg_struct *args);
 
 protected:

@@ -258,16 +258,13 @@ inline std::span<const QueryMetric> getIdentityMetrics() noexcept
 			.groups = MetricGroup::IDENTITY,
 			.needsComputeRuntime = true,
 			.getter = [](devInfo &d, MetricValue &out, const MetricCache &) -> ze_result_t {
-				// Sysman's core properties do not fill the extension; only the compute runtime does.
-				if (d.deviceHdl == nullptr) {
-					return ZE_RESULT_ERROR_UNINITIALIZED;
-				}
 				ze_device_ip_version_ext_t ip{};
 				ip.stype = ZE_STRUCTURE_TYPE_DEVICE_IP_VERSION_EXT;
 				ze_device_properties_t props{};
 				props.stype = ZE_STRUCTURE_TYPE_DEVICE_PROPERTIES;
 				props.pNext = &ip;
-				if (auto const r = d.dev->getDevProps(d.deviceHdl, &props); r != ZE_RESULT_SUCCESS) {
+				// Only the compute runtime fills the extension; without it this fails ZE_RESULT_ERROR_UNINITIALIZED.
+				if (auto const r = d.dev->getComputeDevProps(d.deviceHdl, &props); r != ZE_RESULT_SUCCESS) {
 					return r;
 				}
 				// A runtime without the extension leaves the version at 0.

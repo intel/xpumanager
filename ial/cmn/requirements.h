@@ -65,13 +65,16 @@ inline constexpr OptionalFeature EU_METRICS{"EU metrics", Privilege::PerfObserve
 
 /**
  * The ECC state where sysman cannot read it (unprivileged): only the compute runtime sets the
- * core property flag it falls back to. Silent, as the value reads N/A without it.
+ * core property flag it falls back to. Without it the state reads "N/A (needs zeInit)".
  */
 inline constexpr OptionalFeature ECC_FLAG{
 	.name = "ECC state", .capability = Privilege::NONE, .driver = DriverMode::Full, .announce = false};
 
 /// Optional features of a command that samples EU metrics.
 inline constexpr std::array EU_FEATURES{EU_METRICS};
+
+/// Optional features of a command that shows the ECC state.
+inline constexpr std::array ECC_FEATURES{ECC_FLAG};
 
 /// Optional features of the default view.
 inline constexpr std::array DEFAULT_VIEW_FEATURES{ECC_FLAG};

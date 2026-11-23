@@ -4,7 +4,6 @@
  */
 
 #include "absent.h"
-#include "device.h"
 
 std::string absent(std::string_view reason)
 {
@@ -63,17 +62,14 @@ nlohmann::ordered_json jsonForData(nlohmann::ordered_json json)
 
 bool computeRuntimeWithheld() noexcept { return !runAccess().zeInitAllowed; }
 
-std::optional<std::string> withoutComputeRuntime(const devInfo &d)
+bool withheldByZeInit(ze_result_t result) noexcept
 {
-	if (d.deviceHdl != nullptr) {
-		return std::nullopt;
-	}
-	return computeRuntimeWithheld() ? absent(NEEDS_ZEINIT) : std::string{"N/A"};
+	return result == ZE_RESULT_ERROR_UNINITIALIZED && computeRuntimeWithheld();
 }
 
-bool euWithheldByZeInit() noexcept
+std::string absentFor(ze_result_t result)
 {
-	return computeRuntimeWithheld() && hasAll(runAccess().held, Privilege::PerfObserve);
+	return withheldByZeInit(result) ? absent(NEEDS_ZEINIT) : std::string{"N/A"};
 }
 
 std::string absentFor(Requirement requirement, const std::string &meiPath)

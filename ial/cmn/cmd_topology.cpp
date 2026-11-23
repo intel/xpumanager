@@ -1037,7 +1037,7 @@ ze_result_t cmdTopology::buildP2PMatrix(arg_struct *args, P2PCapability capabili
 					{"headers", nlohmann::ordered_json::array()},
 					{"matrix", nlohmann::ordered_json::array()},
 					{"p2p_list", nlohmann::ordered_json::array()},
-					{"unavailable", computeRuntimeWithheld() ? absent(NEEDS_ZEINIT) : std::string{"N/A"}}};
+					{"unavailable", absentFor(ZE_RESULT_ERROR_UNINITIALIZED)}};
 		return ZE_RESULT_SUCCESS;
 	}
 

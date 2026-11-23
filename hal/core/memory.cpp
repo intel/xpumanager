@@ -1061,8 +1061,10 @@ ze_device_memory_ext_type_t memory::collectCoreMemoryType(ze_device_handle_t cor
  * @param[out] spec Memory specification to populate; left at its default
  *                  (MEMORY_SPEC_UNKNOWN) when no source answers
  * @return ze_result_t ZE_RESULT_SUCCESS when at least one source answered, the
- *         last error encountered when every source failed, or
- *         ZE_RESULT_ERROR_UNSUPPORTED_FEATURE when there was nothing to query
+ *         last error encountered when every source failed,
+ *         ZE_RESULT_ERROR_UNSUPPORTED_FEATURE when there was nothing to query, or
+ *         ZE_RESULT_ERROR_UNINITIALIZED when sysman could not name the type and
+ *         @p coreDevice is null, so the core properties that might have were not read
  */
 ze_result_t memory::getMemorySpec(ze_device_handle_t coreDevice, MemorySpecData &spec)
 {
@@ -1096,6 +1098,10 @@ ze_result_t memory::getMemorySpec(ze_device_handle_t coreDevice, MemorySpecData 
 	DBG("Memory specification: type={} (sysman {}, core {})\n", spec.typeName, sysmanMemoryTypeToString(sysmanType),
 		coreMemoryTypeToString(coreType));
 
+	// Sysman alone could not name the type; the compute runtime's memory properties might have.
+	if (spec.typeName == MEMORY_SPEC_UNKNOWN && coreDevice == nullptr) {
+		return ZE_RESULT_ERROR_UNINITIALIZED;
+	}
 	return ZE_RESULT_SUCCESS;
 }
 

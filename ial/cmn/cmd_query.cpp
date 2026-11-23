@@ -439,19 +439,17 @@ struct BuildContext
  *        cause is known and worth telling.
  *
  * @param[in] result The getter's result.
- * @param[in] field  The field it read.
  *
  * @retval "driver did not respond" CALL_ABANDONED: the call did not return in time.
- * @retval NEEDS_ZEINIT             Only the compute runtime reports @p field, and DISABLE_ZE_ENV left it out.
+ * @retval NEEDS_ZEINIT             withheldByZeInit(): only the compute runtime reports the value.
  * @retval empty                    Anything else.
  */
-[[nodiscard]] std::string_view absentReasonOf(ze_result_t result, const metrics::QueryMetric &field) noexcept
+[[nodiscard]] std::string_view absentReasonOf(ze_result_t result) noexcept
 {
 	if (result == CALL_ABANDONED) {
 		return "driver did not respond";
 	}
-	const bool withheld = result != ZE_RESULT_SUCCESS && field.needsComputeRuntime && computeRuntimeWithheld();
-	return withheld ? NEEDS_ZEINIT : std::string_view{};
+	return withheldByZeInit(result) ? NEEDS_ZEINIT : std::string_view{};
 }
 
 [[nodiscard]] QueryNode leafOf(std::string_view label, std::string_view key, std::optional<std::string> value,
@@ -542,7 +540,7 @@ void buildRows(std::span<const Spec> rows, const BuildContext &ctx, std::vector<
 		}
 		// A row left out when absent stays out: after a failure, whether the device has it is unknown.
 		if (!node.value && node.absentReason.empty() && !node.hideWhenAbsent) {
-			node.absentReason = absentReasonOf(failure, *field);
+			node.absentReason = absentReasonOf(failure);
 		}
 		if (!node.value && node.absentReason.empty() && ctx.notes.verbose) {
 			node.absentText = absentTextOf(failure);
@@ -972,7 +970,7 @@ namespace {
 			continue;
 		}
 		std::string line;
-		const ze_result_t result = (discovery.*spec.getter)(&dev, &line);
+		const ze_result_t result = discovery.readProperty(spec.getter, &dev, &line);
 		staticProps.values.push_back({spec.key, result == ZE_RESULT_SUCCESS ? std::optional{line} : std::nullopt});
 	}
 	return staticProps;

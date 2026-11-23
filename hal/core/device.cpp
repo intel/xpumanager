@@ -62,6 +62,29 @@ device::~device()
 }
 
 /**
+ * @brief Reads the device properties from the compute runtime only, without sysman's fallback.
+ *
+ * For a field sysman's core properties leave unset (maxMemAllocSize, physicalEUSimdWidth, the
+ * ECC flag) or a pNext extension it ignores (EU count, IP version): with sysman's copy the value
+ * would read as a real 0.
+ *
+ * @param[in]  dev       The compute device handle; null when the compute runtime is not initialized.
+ * @param[out] zeDevProp Receives the properties, pNext chain included.
+ *
+ * @retval ZE_RESULT_SUCCESS                    The compute runtime answered.
+ * @retval ZE_RESULT_ERROR_UNINITIALIZED        @p dev is null: the run has no compute runtime for this device.
+ * @retval ZE_RESULT_ERROR_SURVIVABILITY_MODE_DETECTED The device is in survivability mode.
+ * @retval ZE_RESULT_ERROR_*                    zeDeviceGetProperties() failed.
+ */
+ze_result_t device::getComputeDevProps(ze_device_handle_t dev, ze_device_properties_t *zeDevProp)
+{
+	if (dev == nullptr) {
+		return isInSurvMode() ? ZE_RESULT_ERROR_SURVIVABILITY_MODE_DETECTED : ZE_RESULT_ERROR_UNINITIALIZED;
+	}
+	return getDevProps(dev, zeDevProp);
+}
+
+/**
  * @brief Retrieves and prints Level Zero device properties.
  *
  * This function retrieves the properties of a Level Zero device and prints them to the debug output.
@@ -508,14 +531,20 @@ ze_result_t device::getCmdQueueProps(ze_device_handle_t dev, ze_command_queue_gr
  * @param zeMemProps A pointer to a pointer to a structure to store the memory properties.
  * @param memPropsCount A pointer to a variable to store the number of memory properties.
  *
- * @return ze_result_t indicating success or failure.
+ * @retval ZE_RESULT_SUCCESS             The properties were read.
+ * @retval ZE_RESULT_ERROR_UNINITIALIZED @p dev is null: the run has no compute runtime for this device.
+ * @retval ZE_RESULT_ERROR_*             Survivability mode, invalid arguments, or the driver failed.
  */
 ze_result_t device::getMemProps(ze_device_handle_t dev, ze_device_memory_properties_t **zeMemProps,
 								uint32_t *memPropsCount)
 {
 	if (dev == nullptr) {
-		ERR("Failed to get memory properties: device handle is NULL -- device may be in survivability mode\n");
-		return ZE_RESULT_ERROR_SURVIVABILITY_MODE_DETECTED;
+		if (isInSurvMode()) {
+			ERR("Failed to get memory properties: device is in survivability mode\n");
+			return ZE_RESULT_ERROR_SURVIVABILITY_MODE_DETECTED;
+		}
+		DBG("No compute handle: memory properties need the compute runtime\n");
+		return ZE_RESULT_ERROR_UNINITIALIZED;
 	}
 
 	if (memPropsCount == nullptr) {

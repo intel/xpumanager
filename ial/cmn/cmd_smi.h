@@ -48,6 +48,7 @@ struct SmiDeviceStats
 
 	// Static properties
 	std::optional<bool> eccEnabled; ///< nullopt when no source can tell
+	std::string eccUnknown{"N/A"};	///< What to show when eccEnabled is nullopt, e.g. "N/A (needs zeInit)"
 
 	// Fan
 	int32_t fanSpeedPct = -1;

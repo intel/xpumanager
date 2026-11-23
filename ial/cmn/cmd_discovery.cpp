@@ -483,7 +483,7 @@ std::unique_ptr<nlohmann::ordered_json> cmdDiscovery::printDeviceDetail(devInfo 
 	(*jsonObj)["device_id"] = device->index;
 
 	outputLine.clear();
-	deviceName(device, &outputLine);
+	static_cast<void>(readProperty(&cmdDiscovery::deviceName, device, &outputLine));
 	(*jsonObj)["device_name"] = outputLine;
 
 	const auto condition = xpum::detail::deviceConditionOf(device->dev->getDevState());
@@ -495,32 +495,32 @@ std::unique_ptr<nlohmann::ordered_json> cmdDiscovery::printDeviceDetail(devInfo 
 	}
 
 	outputLine.clear();
-	deviceType(device, &outputLine);
+	static_cast<void>(readProperty(&cmdDiscovery::deviceType, device, &outputLine));
 	(*jsonObj)["device_type"] = outputLine;
 
 	(*jsonObj)["drm_device"] = device->dev->getDrmDevPath();
 
 	outputLine.clear();
-	pciBDFAddress(device, &outputLine);
+	static_cast<void>(readProperty(&cmdDiscovery::pciBDFAddress, device, &outputLine));
 	(*jsonObj)["pci_bdf_address"] = outputLine;
 
 	outputLine.clear();
-	pciDeviceID(device, &outputLine);
+	static_cast<void>(readProperty(&cmdDiscovery::pciDeviceID, device, &outputLine));
 	(*jsonObj)["pci_device_id"] = outputLine;
 
 	outputLine.clear();
-	socUuid(device, &outputLine);
+	static_cast<void>(readProperty(&cmdDiscovery::socUuid, device, &outputLine));
 	(*jsonObj)["uuid"] = outputLine;
 
 	outputLine.clear();
-	vendorName(device, &outputLine);
+	static_cast<void>(readProperty(&cmdDiscovery::vendorName, device, &outputLine));
 	(*jsonObj)["vendor_name"] = outputLine;
 
 	if (device->dev->hasAmc()) {
-		amcFirmwareName(device, &outputLine);
+		static_cast<void>(readProperty(&cmdDiscovery::amcFirmwareName, device, &outputLine));
 		(*jsonObj)["amc_firmware_name"] = outputLine;
 
-		amcFirmwareVersion(device, &outputLine);
+		static_cast<void>(readProperty(&cmdDiscovery::amcFirmwareVersion, device, &outputLine));
 		(*jsonObj)["amc_firmware_version"] = outputLine;
 	}
 
@@ -654,6 +654,31 @@ ze_result_t cmdDiscovery::dumpHeading(nlohmann::ordered_json *jsonObj)
 }
 
 /**
+ * @brief Runs one property getter; a value the run has no source for reads as absent, with its reason.
+ *
+ * A getter for a value only the compute runtime reports returns ZE_RESULT_ERROR_UNINITIALIZED
+ * without a compute handle, as the HAL does; absentFor() turns that into the value to show, so
+ * no getter writes the reason itself.
+ *
+ * @param[in]  getter     The getter.
+ * @param[in]  d          The device.
+ * @param[out] outputLine Receives the value, or the absent value.
+ *
+ * @retval ZE_RESULT_SUCCESS @p outputLine holds the value or an absent value.
+ * @retval ZE_RESULT_ERROR_* The getter failed otherwise; @p outputLine is as it left it.
+ */
+ze_result_t cmdDiscovery::readProperty(ze_result_t (cmdDiscovery::*getter)(devInfo *, std::string *), devInfo *d,
+									   std::string *outputLine)
+{
+	const ze_result_t result = (this->*getter)(d, outputLine);
+	if (result == ZE_RESULT_ERROR_UNINITIALIZED) {
+		*outputLine = absentFor(result);
+		return ZE_RESULT_SUCCESS;
+	}
+	return result;
+}
+
+/**
  * @brief Executes the dump command. This command dumps the device properties
  *
  * @param[in] d Pointer to the device info structure
@@ -681,7 +706,7 @@ ze_result_t cmdDiscovery::dump(devInfo *d, nlohmann::ordered_json *jsonObj)
 	for (const auto arg : dumpArgs) {
 		const auto &cmd = DISC_DUMP_CMDS[arg];
 		DBG("Running command: {}\n", arg);
-		result = (this->*cmd.func)(d, &outputLine);
+		result = readProperty(cmd.func, d, &outputLine);
 		if (result != ZE_RESULT_SUCCESS) {
 			return result;
 		}
@@ -769,16 +794,16 @@ ze_result_t cmdDiscovery::gatherDeviceProperties(devInfo *d, DeviceProperties &p
 	ze_result_t result = ZE_RESULT_SUCCESS;
 
 	if (d->dev->hasAmc()) {
-		amcFirmwareName(d, &outputLine);
+		static_cast<void>(readProperty(&cmdDiscovery::amcFirmwareName, d, &outputLine));
 		props["amc_firmware_name"] = outputLine;
 
-		amcFirmwareVersion(d, &outputLine);
+		static_cast<void>(readProperty(&cmdDiscovery::amcFirmwareVersion, d, &outputLine));
 		props["amc_firmware_version"] = outputLine;
 
-		amcSvnStatus(d, &outputLine);
+		static_cast<void>(readProperty(&cmdDiscovery::amcSvnStatus, d, &outputLine));
 		props["amc_firmware_svn_state"] = outputLine;
 
-		partNumber(d, &outputLine);
+		static_cast<void>(readProperty(&cmdDiscovery::partNumber, d, &outputLine));
 		props["part_number"] = outputLine;
 
 		const auto tdpResult = queryTdpFromAMC(d, &outputLine);
@@ -789,11 +814,11 @@ ze_result_t cmdDiscovery::gatherDeviceProperties(devInfo *d, DeviceProperties &p
 		}
 	}
 
-	deviceID(d, &outputLine);
+	static_cast<void>(readProperty(&cmdDiscovery::deviceID, d, &outputLine));
 	props["device_id"] = outputLine;
 
 	outputLine.clear();
-	deviceName(d, &outputLine);
+	static_cast<void>(readProperty(&cmdDiscovery::deviceName, d, &outputLine));
 	props["device_name"] = outputLine;
 
 	const auto condition = xpum::detail::deviceConditionOf(d->dev->getDevState());
@@ -804,20 +829,20 @@ ze_result_t cmdDiscovery::gatherDeviceProperties(devInfo *d, DeviceProperties &p
 		}
 	}
 	outputLine.clear();
-	vendorName(d, &outputLine);
+	static_cast<void>(readProperty(&cmdDiscovery::vendorName, d, &outputLine));
 	props["vendor_name"] = outputLine;
 
 	outputLine.clear();
-	socUuid(d, &outputLine);
+	static_cast<void>(readProperty(&cmdDiscovery::socUuid, d, &outputLine));
 	props["uuid"] = outputLine;
 
-	serialNumber(d, &outputLine);
+	static_cast<void>(readProperty(&cmdDiscovery::serialNumber, d, &outputLine));
 	props["serial_number"] = outputLine;
 
-	stepping(d, &outputLine);
+	static_cast<void>(readProperty(&cmdDiscovery::stepping, d, &outputLine));
 	props["device_stepping"] = outputLine;
 
-	driverVersion(d, &outputLine);
+	static_cast<void>(readProperty(&cmdDiscovery::driverVersion, d, &outputLine));
 	props["driver_version"] = outputLine;
 
 	outputLine = kmdVersionOf(d);
@@ -825,40 +850,40 @@ ze_result_t cmdDiscovery::gatherDeviceProperties(devInfo *d, DeviceProperties &p
 		props["kernel_driver_version"] = outputLine;
 	}
 
-	gfxFirmwareVersion(d, &outputLine);
+	static_cast<void>(readProperty(&cmdDiscovery::gfxFirmwareVersion, d, &outputLine));
 	props["gfx_firmware_version"] = outputLine;
 
-	gfxDataFirmwareVersion(d, &outputLine);
+	static_cast<void>(readProperty(&cmdDiscovery::gfxDataFirmwareVersion, d, &outputLine));
 	props["gfx_data_firmware_version"] = outputLine;
 
-	pciBDFAddress(d, &outputLine);
+	static_cast<void>(readProperty(&cmdDiscovery::pciBDFAddress, d, &outputLine));
 	props["pci_bdf_address"] = outputLine;
 
-	pciSlot(d, &outputLine);
+	static_cast<void>(readProperty(&cmdDiscovery::pciSlot, d, &outputLine));
 	props["pci_slot"] = outputLine;
 
-	pcieGeneration(d, &outputLine);
+	static_cast<void>(readProperty(&cmdDiscovery::pcieGeneration, d, &outputLine));
 	props["pcie_generation"] = outputLine;
 
-	pcieMaxLinkWidth(d, &outputLine);
+	static_cast<void>(readProperty(&cmdDiscovery::pcieMaxLinkWidth, d, &outputLine));
 	props["pcie_max_link_width"] = outputLine;
 
-	memoryChannels(d, &outputLine);
+	static_cast<void>(readProperty(&cmdDiscovery::memoryChannels, d, &outputLine));
 	props["number_of_memory_channels"] = outputLine;
 
-	memoryBusWidth(d, &outputLine);
+	static_cast<void>(readProperty(&cmdDiscovery::memoryBusWidth, d, &outputLine));
 	props["memory_bus_width"] = outputLine;
 
-	memoryVendor(d, &outputLine);
+	static_cast<void>(readProperty(&cmdDiscovery::memoryVendor, d, &outputLine));
 	props["memory_vendor"] = outputLine;
 
-	eus(d, &outputLine);
+	static_cast<void>(readProperty(&cmdDiscovery::eus, d, &outputLine));
 	props["number_of_eus"] = outputLine;
 
-	mediaEngines(d, &outputLine);
+	static_cast<void>(readProperty(&cmdDiscovery::mediaEngines, d, &outputLine));
 	props["number_of_media_engines"] = outputLine;
 
-	mediaEnhancementEngines(d, &outputLine);
+	static_cast<void>(readProperty(&cmdDiscovery::mediaEnhancementEngines, d, &outputLine));
 	props["number_of_media_enh_engines"] = outputLine;
 
 	props["gfx_firmware_name"] = "GFX";
@@ -869,22 +894,22 @@ ze_result_t cmdDiscovery::gatherDeviceProperties(devInfo *d, DeviceProperties &p
 
 	// OPROM and GFX_PSCBIN are also only on devices with AMC
 	if (d->dev->hasAmc()) {
-		gfxPscBinFirmwareName(d, &outputLine);
+		static_cast<void>(readProperty(&cmdDiscovery::gfxPscBinFirmwareName, d, &outputLine));
 		props["gfx_pscbin_firmware_name"] = outputLine;
 
-		gfxPscBinFirmwareVersion(d, &outputLine);
+		static_cast<void>(readProperty(&cmdDiscovery::gfxPscBinFirmwareVersion, d, &outputLine));
 		props["gfx_pscbin_firmware_version"] = outputLine;
 
-		opromCodeFirmwareName(d, &outputLine);
+		static_cast<void>(readProperty(&cmdDiscovery::opromCodeFirmwareName, d, &outputLine));
 		props["oprom_code_firmware_name"] = outputLine;
 
-		opromCodeFirmwareVersion(d, &outputLine);
+		static_cast<void>(readProperty(&cmdDiscovery::opromCodeFirmwareVersion, d, &outputLine));
 		props["oprom_code_firmware_version"] = outputLine;
 
-		opromDataFirmwareName(d, &outputLine);
+		static_cast<void>(readProperty(&cmdDiscovery::opromDataFirmwareName, d, &outputLine));
 		props["oprom_data_firmware_name"] = outputLine;
 
-		opromDataFirmwareVersion(d, &outputLine);
+		static_cast<void>(readProperty(&cmdDiscovery::opromDataFirmwareVersion, d, &outputLine));
 		props["oprom_data_firmware_version"] = outputLine;
 	}
 
@@ -899,62 +924,62 @@ ze_result_t cmdDiscovery::gatherDeviceProperties(devInfo *d, DeviceProperties &p
 	// collection fails: a device that reports no memory source still has the
 	// property, it is just unknown, and dropping the key would make the JSON
 	// shape depend on the device.
-	memoryType(d, &outputLine);
+	static_cast<void>(readProperty(&cmdDiscovery::memoryType, d, &outputLine));
 	props["memory_type"] = outputLine;
 	// memory_vendor is set above by memoryVendor() from the memory vendor sysman extension.
 
-	pciVendorID(d, &outputLine);
+	static_cast<void>(readProperty(&cmdDiscovery::pciVendorID, d, &outputLine));
 	props["pci_vendor_id"] = outputLine;
 
-	pciDeviceID(d, &outputLine);
+	static_cast<void>(readProperty(&cmdDiscovery::pciDeviceID, d, &outputLine));
 	props["pci_device_id"] = outputLine;
 
-	numberOfTiles(d, &outputLine);
+	static_cast<void>(readProperty(&cmdDiscovery::numberOfTiles, d, &outputLine));
 	props["number_of_tiles"] = outputLine;
 
-	numberOfSlices(d, &outputLine);
+	static_cast<void>(readProperty(&cmdDiscovery::numberOfSlices, d, &outputLine));
 	props["number_of_slices"] = outputLine;
 
-	numberOfSubslicesPerSlice(d, &outputLine);
+	static_cast<void>(readProperty(&cmdDiscovery::numberOfSubslicesPerSlice, d, &outputLine));
 	props["number_of_sub_slices_per_slice"] = outputLine;
 
-	numberOfEUsPerSubslice(d, &outputLine);
+	static_cast<void>(readProperty(&cmdDiscovery::numberOfEUsPerSubslice, d, &outputLine));
 	props["number_of_eus_per_sub_slice"] = outputLine;
 
-	numberOfThreadsPerEU(d, &outputLine);
+	static_cast<void>(readProperty(&cmdDiscovery::numberOfThreadsPerEU, d, &outputLine));
 	props["number_of_threads_per_eu"] = outputLine;
 
-	physicalEUSimdWidth(d, &outputLine);
+	static_cast<void>(readProperty(&cmdDiscovery::physicalEUSimdWidth, d, &outputLine));
 	props["physical_eu_simd_width"] = outputLine;
 
-	maxCommandQueuePriority(d, &outputLine);
+	static_cast<void>(readProperty(&cmdDiscovery::maxCommandQueuePriority, d, &outputLine));
 	props["max_command_queue_priority"] = outputLine;
 
-	maxHardwareContexts(d, &outputLine);
+	static_cast<void>(readProperty(&cmdDiscovery::maxHardwareContexts, d, &outputLine));
 	props["max_hardware_contexts"] = outputLine;
 
-	maxMemAllocSize(d, &outputLine);
+	static_cast<void>(readProperty(&cmdDiscovery::maxMemAllocSize, d, &outputLine));
 	props["max_mem_alloc_size_byte"] = outputLine;
 
-	memoryFreeSize(d, &outputLine);
+	static_cast<void>(readProperty(&cmdDiscovery::memoryFreeSize, d, &outputLine));
 	props["memory_free_size_byte"] = outputLine;
 
-	memoryEccState(d, &outputLine);
+	static_cast<void>(readProperty(&cmdDiscovery::memoryEccState, d, &outputLine));
 	props["memory_ecc_state"] = outputLine;
 
-	kernelVersion(d, &outputLine);
+	static_cast<void>(readProperty(&cmdDiscovery::kernelVersion, d, &outputLine));
 	props["kernel_version"] = outputLine;
 
-	drmDevice(d, &outputLine);
+	static_cast<void>(readProperty(&cmdDiscovery::drmDevice, d, &outputLine));
 	props["drm_device"] = outputLine;
 
-	deviceType(d, &outputLine);
+	static_cast<void>(readProperty(&cmdDiscovery::deviceType, d, &outputLine));
 	props["device_type"] = outputLine;
 
-	skuType(d, &outputLine);
+	static_cast<void>(readProperty(&cmdDiscovery::skuType, d, &outputLine));
 	props["sku_type"] = outputLine;
 
-	pcieMaxBandwidth(d, &outputLine);
+	static_cast<void>(readProperty(&cmdDiscovery::pcieMaxBandwidth, d, &outputLine));
 	props["pcie_max_bandwidth"] = outputLine;
 
 	props["oam_socket_id"] = "N/A";
@@ -1476,22 +1501,22 @@ ze_result_t cmdDiscovery::memoryBusWidth(devInfo *d, std::string *outputLine)
 }
 
 /**
- * @brief Writes the absent value for a property only the compute runtime reports, when @p d has no compute handle.
+ * @brief Reads @p d's properties from the compute runtime, for a field sysman's copy leaves unset.
  *
- * @param[in]  d          The device.
- * @param[out] outputLine Receives withoutComputeRuntime()'s value when @p d has no compute handle.
+ * @param[in]  d     The device.
+ * @param[out] props Receives the properties, pNext chain included.
  *
- * @retval true   @p d has no compute handle; @p outputLine was written.
- * @retval false  It has one; @p outputLine is untouched.
+ * @retval ZE_RESULT_SUCCESS             The compute runtime answered.
+ * @retval ZE_RESULT_ERROR_UNINITIALIZED The run has no compute runtime for @p d; readProperty() says so.
+ * @retval ZE_RESULT_ERROR_*             The driver failed; logged.
  */
-[[nodiscard]] static bool annotateWithoutComputeRuntime(const devInfo *d, std::string *outputLine)
+[[nodiscard]] static ze_result_t computeProps(devInfo *d, ze_device_properties_t *props)
 {
-	auto value = withoutComputeRuntime(*d);
-	if (!value) {
-		return false;
+	const ze_result_t result = d->dev->getComputeDevProps(d->deviceHdl, props);
+	if (result != ZE_RESULT_SUCCESS && result != ZE_RESULT_ERROR_UNINITIALIZED) {
+		ERR("Failed to get device properties: 0x{:X} ({})\n", result, l0_error_to_string(result));
 	}
-	*outputLine = std::move(*value);
-	return true;
+	return result;
 }
 
 /**
@@ -1514,15 +1539,14 @@ ze_result_t cmdDiscovery::memoryType(devInfo *d, std::string *outputLine)
 
 	MemorySpecData spec;
 	auto *const m = d->dev->getMemory();
-	if (const auto result = m->getMemorySpec(d->deviceHdl, spec); result != ZE_RESULT_SUCCESS) {
+	const auto result = m->getMemorySpec(d->deviceHdl, spec);
+	if (result == ZE_RESULT_ERROR_UNINITIALIZED) {
+		return result;
+	}
+	if (result != ZE_RESULT_SUCCESS) {
 		DBG("Memory specification unavailable: 0x{:X} ({})\n", result, l0_error_to_string(result));
 	}
-
 	*outputLine = spec.typeName;
-	// Sysman alone may not name the type; the compute runtime's memory properties can.
-	if (spec.typeName == MEMORY_SPEC_UNKNOWN && d->deviceHdl == nullptr && computeRuntimeWithheld()) {
-		*outputLine = absent(NEEDS_ZEINIT);
-	}
 	return ZE_RESULT_SUCCESS;
 }
 
@@ -1582,30 +1606,16 @@ ze_result_t cmdDiscovery::eus(devInfo *d, std::string *outputLine)
 {
 	TRACING();
 
-	if (annotateWithoutComputeRuntime(d, outputLine)) {
-		return ZE_RESULT_SUCCESS;
-	}
-	ze_device_properties_t zeDevProp = {};
-
+	ze_eu_count_ext_t euCount{};
+	euCount.stype = ZE_STRUCTURE_TYPE_EU_COUNT_EXT;
+	ze_device_properties_t zeDevProp{};
 	zeDevProp.stype = ZE_STRUCTURE_TYPE_DEVICE_PROPERTIES;
-	ze_eu_count_ext_t *extendedPropertiesPtr = new ze_eu_count_ext_t();
-	memset(extendedPropertiesPtr, 0, sizeof(ze_eu_count_ext_t));
-	extendedPropertiesPtr->stype = ZE_STRUCTURE_TYPE_EU_COUNT_EXT;
-	zeDevProp.pNext = extendedPropertiesPtr;
+	zeDevProp.pNext = &euCount;
 
-	const auto result = d->dev->getDevProps(d->deviceHdl, &zeDevProp);
-	if (result != ZE_RESULT_SUCCESS) {
-		ERR("Failed to get device properties: 0x{:X} ({})\n", result, l0_error_to_string(result));
-		delete extendedPropertiesPtr;
+	if (const auto result = computeProps(d, &zeDevProp); result != ZE_RESULT_SUCCESS) {
 		return result;
 	}
-
-	if (zeDevProp.pNext != nullptr) {
-		ze_eu_count_ext_t *euCountExt = (ze_eu_count_ext_t *)(zeDevProp.pNext);
-		*outputLine = std::to_string(euCountExt->numTotalEUs);
-	}
-
-	delete extendedPropertiesPtr;
+	*outputLine = std::to_string(euCount.numTotalEUs);
 	return ZE_RESULT_SUCCESS;
 }
 
@@ -1922,12 +1932,8 @@ ze_result_t cmdDiscovery::numberOfThreadsPerEU(devInfo *d, std::string *outputLi
 ze_result_t cmdDiscovery::physicalEUSimdWidth(devInfo *d, std::string *outputLine)
 {
 	TRACING();
-	if (annotateWithoutComputeRuntime(d, outputLine)) {
-		return ZE_RESULT_SUCCESS;
-	}
 	auto zeDevProp = ze_device_properties_t{};
-	if (const auto result = d->dev->getDevProps(d->deviceHdl, &zeDevProp); result != ZE_RESULT_SUCCESS) {
-		ERR("Failed to get device properties: 0x{:X} ({})\n", result, l0_error_to_string(result));
+	if (const auto result = computeProps(d, &zeDevProp); result != ZE_RESULT_SUCCESS) {
 		return result;
 	}
 	*outputLine = std::to_string(zeDevProp.physicalEUSimdWidth);
@@ -1991,16 +1997,10 @@ ze_result_t cmdDiscovery::maxHardwareContexts(devInfo *d, std::string *outputLin
 ze_result_t cmdDiscovery::maxMemAllocSize(devInfo *d, std::string *outputLine)
 {
 	TRACING();
-	if (annotateWithoutComputeRuntime(d, outputLine)) {
-		return ZE_RESULT_SUCCESS;
-	}
 	auto zeDevProp = ze_device_properties_t{};
-	const auto result = d->dev->getDevProps(d->deviceHdl, &zeDevProp);
-	if (result != ZE_RESULT_SUCCESS) {
-		ERR("Failed to get device properties: 0x{:X} ({})\n", result, l0_error_to_string(result));
+	if (const auto result = computeProps(d, &zeDevProp); result != ZE_RESULT_SUCCESS) {
 		return result;
 	}
-	// Use maxMemAllocSize directly from device properties
 	*outputLine = std::to_string(zeDevProp.maxMemAllocSize);
 	return ZE_RESULT_SUCCESS;
 }
@@ -2018,14 +2018,13 @@ ze_result_t cmdDiscovery::memoryFreeSize(devInfo *d, std::string *outputLine)
 {
 	TRACING();
 
-	if (annotateWithoutComputeRuntime(d, outputLine)) {
-		return ZE_RESULT_SUCCESS;
-	}
 	// Get memory properties to calculate free memory
 	uint32_t memCount = 0;
 	ze_device_memory_properties_t *memProps = nullptr;
 	ze_result_t result = d->dev->getMemProps(d->deviceHdl, &memProps, &memCount);
-
+	if (result == ZE_RESULT_ERROR_UNINITIALIZED) {
+		return result;
+	}
 	if (result != ZE_RESULT_SUCCESS || memCount == 0 || memProps == nullptr) {
 		*outputLine = "0";
 		return ZE_RESULT_SUCCESS;
@@ -2090,15 +2089,9 @@ ze_result_t cmdDiscovery::memoryEccState(devInfo *d, std::string *outputLine)
 		return ZE_RESULT_SUCCESS;
 	}
 
-	// The device property flag is the fallback, but only the compute runtime sets it: sysman's
-	// core properties leave it clear, which would read as "disabled" on a GPU with ECC on.
-	if (annotateWithoutComputeRuntime(d, outputLine)) {
-		return ZE_RESULT_SUCCESS;
-	}
+	// The device property flag is the fallback; only the compute runtime sets it.
 	auto zeDevProp = ze_device_properties_t{};
-	result = d->dev->getDevProps(d->deviceHdl, &zeDevProp);
-	if (result != ZE_RESULT_SUCCESS) {
-		ERR("Failed to get device properties: 0x{:X} ({})\n", result, l0_error_to_string(result));
+	if (result = computeProps(d, &zeDevProp); result != ZE_RESULT_SUCCESS) {
 		return result;
 	}
 	if (zeDevProp.flags & ZE_DEVICE_PROPERTY_FLAG_ECC) {

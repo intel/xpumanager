@@ -16,11 +16,10 @@
 
 #include "requirements.h"
 #include <nlohmann/json.hpp>
+#include <ze_api.h>
 #include <optional>
 #include <string>
 #include <string_view>
-
-struct devInfo;
 
 /// Starts an encoded absent value; the reason follows.
 inline constexpr char ABSENT_MARK = '\x1f';
@@ -88,28 +87,28 @@ inline constexpr std::string_view NEEDS_ZEINIT = "needs zeInit";
 [[nodiscard]] bool computeRuntimeWithheld() noexcept;
 
 /**
- * @brief The value to show for a property of @p d that only the compute runtime reports.
+ * @brief The absent value for a read that failed with @p result.
  *
- * Sysman's core properties leave such fields at 0, which would read as a real value.
+ * The HAL fails a read of a value only the compute runtime reports with
+ * ZE_RESULT_ERROR_UNINITIALIZED when the run has no compute handle; this names the reason, so
+ * no getter writes it itself.
  *
- * @param[in] d The device.
+ * @param[in] result The read's result.
  *
- * @retval absent  @p d has no compute handle: absent(NEEDS_ZEINIT) when computeRuntimeWithheld(),
- *                 else plain N/A.
- * @retval nullopt @p d has a compute handle; read the property.
+ * @retval absent(NEEDS_ZEINIT) ZE_RESULT_ERROR_UNINITIALIZED and computeRuntimeWithheld().
+ * @retval "N/A"                Any other failure: absent for a reason the run cannot name.
  */
-[[nodiscard]] std::optional<std::string> withoutComputeRuntime(const devInfo &d);
+[[nodiscard]] std::string absentFor(ze_result_t result);
 
 /**
- * @brief Whether the EU metrics of this run are missing only because DISABLE_ZE_ENV is set.
+ * @brief Whether @p result says a value is absent only because DISABLE_ZE_ENV withheld zeInit.
  *
- * A user without the observation privilege gets no EU metrics either way, and the run's notice
- * says so.
+ * @param[in] result A read's result.
  *
- * @retval true  computeRuntimeWithheld() and the user may open an observation stream.
+ * @retval true  ZE_RESULT_ERROR_UNINITIALIZED and computeRuntimeWithheld().
  * @retval false Otherwise.
  */
-[[nodiscard]] bool euWithheldByZeInit() noexcept;
+[[nodiscard]] bool withheldByZeInit(ze_result_t result) noexcept;
 
 /**
  * @brief The absent value for something that needs @p requirement.

@@ -239,6 +239,7 @@ struct DeviceMetrics
 
 	std::map<zes_ras_error_category_exp_t, RasCounter> rasCounters;
 	EuArrayMetrics euMetrics;
+	ze_result_t euResult = ZE_RESULT_SUCCESS; ///< Result of the last EU collection; see absentFor()
 
 	uint32_t offlinePageCount = 0;
 
