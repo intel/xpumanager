@@ -219,6 +219,16 @@ down the collector so that the devices are re-enumerated on restart.
 See the [`intel_device_watch` extension documentation](extension/inteldevicewatch/README.md)
 for detailed configuration and usage instructions.
 
+### OTLP receiver
+
+The XPUM daemon includes the upstream
+[`otlp` receiver](https://github.com/open-telemetry/opentelemetry-collector/tree/main/receiver/otlpreceiver),
+for forwarding telemetry from other local OTLP sources through the XPUMD
+pipelines. It is not enabled by the default configuration.
+
+See [OTEL_STACK.md](docs/OTEL_STACK.md#forwarding-local-otlp-telemetry) for
+configuration and security considerations.
+
 ### Authentication
 
 The XPUM daemon includes the following authentication extensions from the
@@ -230,7 +240,8 @@ OpenTelemetry collector contrib distribution:
   Bearer token authentication, with optional token file reloading
 
 Both can be used as client authenticators for the OTLP exporters (`otlp`, `otlphttp`),
-and as server authenticators for the Prometheus exporter (`prometheus`) metrics endpoint.
+and as server authenticators for the Prometheus exporter (`prometheus`) metrics endpoint
+and the OTLP receiver (`otlp`).
 The device info exporter (`intel_xpu_info`) only serves gRPC over a local Unix
 domain socket and does not support authentication.
 

@@ -129,6 +129,48 @@ Look for Intel GPU metrics, e.g.:
 > See the [`intel_xpu` receiver documentation](../receiver/intelxpu/sysman/documentation.md)
 > for all available metrics.
 
+## Forwarding Local OTLP Telemetry
+
+The XPUM daemon includes the upstream
+[`otlp` receiver](https://github.com/open-telemetry/opentelemetry-collector/tree/main/receiver/otlpreceiver),
+for accepting telemetry from other local OTLP sources and forwarding it through
+the XPUMD pipelines. It is intended for telemetry from the same node, not as a
+proxy for other nodes. To enable it, configure it and add it to the desired
+pipelines:
+
+```yaml
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: /run/xpumd/otlp-grpc.sock
+        transport: unix
+      http:
+        endpoint: /run/xpumd/otlp-http.sock
+        transport: unix
+
+exporters:
+  otlphttp:
+    # Replace with your downstream collector's endpoint.
+    endpoint: http://otel-collector:4318
+
+service:
+  pipelines:
+    metrics/otlp:
+      receivers: [otlp]
+      exporters: [otlphttp]
+```
+
+> [!NOTE]
+> Use a separate pipeline unless the received data should be processed by
+> the `intel_xpu_status` processor and exported by the `intel_xpu_info` exporter.
+
+> [!IMPORTANT]
+> The receiver accepts data from any client that can reach its endpoints.
+> Prefer Unix sockets. If it must listen on a network interface, enable TLS
+> and [authentication](../README.md#authentication). Follow the OpenTelemetry
+> [configuration best practices](https://opentelemetry.io/docs/security/config-best-practices/).
+
 ## Visualization with Grafana
 
 Visualization requires metrics to be stored in a timeseries database, and Prometheus is a popular choice for that.

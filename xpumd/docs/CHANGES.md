@@ -2,6 +2,7 @@
 
 Contents:
 
+* [XPUM 2.x.x](#xpum-2xx)
 * [XPUM 2.4.1](#xpum-241)
 * [XPUM 2.4.0](#xpum-240)
 * [XPUM 2.3.0](#xpum-230)
@@ -43,6 +44,9 @@ Changes are listed in the following order:
   * `intel_xpu_info` exporter:
     * `metric` and `state_attribute` options for `hw_status_mappings`, to derive
       health status from other status metrics than `hw.status`
+* Other changes:
+  * Upstream `otlp` receiver included in XPUMD, for forwarding telemetry from other local
+    OTLP sources (not enabled by the default configuration)
 
 
 ## XPUM 2.4.1
