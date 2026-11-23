@@ -1360,12 +1360,16 @@ int getXeDevPciProps(std::vector<xeDevPciInfo> *pciPropsList)
 				// non-numeric character, giving us the GT/s value directly.
 				const std::string speedStr = getSysfsLine(linkBdf, "/max_link_speed");
 				if (!speedStr.empty()) {
-					try {
-						const double s = std::stod(speedStr);
-						if (s > 0.0 && (speedGTs <= 0.0 || s < speedGTs))
-							speedGTs = s;
-					} catch (const std::exception &) {
-						ERR("Failed to parse max_link_speed for {}: \"{}\"\n", linkBdf.c_str(), speedStr.c_str());
+					if (speedStr == "Unknown") {
+						DBG("max_link_speed for {} is Unknown\n", linkBdf.c_str());
+					} else {
+						try {
+							const double s = std::stod(speedStr);
+							if (s > 0.0 && (speedGTs <= 0.0 || s < speedGTs))
+								speedGTs = s;
+						} catch (const std::exception &) {
+							ERR("Failed to parse max_link_speed for {}: \"{}\"\n", linkBdf.c_str(), speedStr.c_str());
+						}
 					}
 				}
 
