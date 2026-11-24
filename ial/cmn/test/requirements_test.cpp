@@ -10,6 +10,7 @@
 #include "requirements.h"
 
 #include <array>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -140,4 +141,28 @@ TEST_CASE("a missing MEI node is not an access problem")
 	CHECK_FALSE(missingAccess(Requirement::MeiDevice, "/nonexistent/mei9"));
 	CHECK_FALSE(missingAccess(Requirement::MeiDevice, ""));
 	CHECK_FALSE(missingAccess(Requirement::None));
+}
+
+TEST_CASE("a plan from an option table combines the enabled options")
+{
+	struct Entry
+	{
+		bool enabled{false};
+		Privilege required{Privilege::NONE};
+		DriverMode driver{DriverMode::SysmanOnly};
+	};
+	std::map<int, Entry> table{{0, {.required = Privilege::Admin}},
+							   {1, {.driver = DriverMode::Full}},
+							   {2, {.required = Privilege::PerfEvents}}};
+	CHECK(planFromOptions(table).required == Privilege::NONE);
+	CHECK(planFromOptions(table).driver == DriverMode::SysmanOnly);
+
+	table[0].enabled = true;
+	table[1].enabled = true;
+	const auto plan = planFromOptions(table);
+	CHECK(plan.required == Privilege::Admin);
+	CHECK(plan.driver == DriverMode::Full);
+
+	table[2].enabled = true;
+	CHECK(planFromOptions(table).required == (Privilege::Admin | Privilege::PerfEvents));
 }

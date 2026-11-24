@@ -124,7 +124,7 @@ static std::unordered_map<configCmdType, configCmdStruct> configCmds = {
 	{configCmdType::FANCURVE, {.func = &cmdConfig::setFanCurve}},
 	{configCmdType::FANCURVERPM, {.func = &cmdConfig::setFanCurveRpm}},
 	{configCmdType::FANID, {}},
-	{configCmdType::COLDRESET, {.func = &cmdConfig::coldResetDevice}},
+	{configCmdType::COLDRESET, {.func = &cmdConfig::coldResetDevice, .required = Privilege::Admin}},
 	{configCmdType::IGNORE_GPU_USER_PROCESSES, {}},
 	{configCmdType::FORCE_RESET_GPUS, {}},
 	{configCmdType::POWERTYPE, {}},
@@ -2618,9 +2618,8 @@ void declareOptions(CLI::App &sub, ConfigCmdMap &cmds, bool &isQueryMode)
  *
  * @param[in] cmdArgs  argv tokens after the subcommand name.
  *
- * @retval {.driver = DriverMode::None}     @p cmdArgs does not parse; run() reports why.
- * @retval {.required = Privilege::Admin}  --coldreset.
- * @retval {}                               Otherwise.
+ * @retval {.driver = DriverMode::None}  @p cmdArgs does not parse; run() reports why.
+ * @retval planFromOptions()             Otherwise: --coldreset requires Admin (see configCmds).
  */
 CommandPlan cmdConfig::needs(std::span<char *const> cmdArgs) const
 {
@@ -2631,7 +2630,7 @@ CommandPlan cmdConfig::needs(std::span<char *const> cmdArgs) const
 	if (!parsesCleanly(sub, cmdArgs)) {
 		return {.driver = DriverMode::None};
 	}
-	return {.required = parsed[configCmdType::COLDRESET].enabled ? Privilege::Admin : Privilege::NONE};
+	return planFromOptions(parsed);
 }
 
 /**

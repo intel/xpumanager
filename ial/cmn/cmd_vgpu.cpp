@@ -24,8 +24,8 @@ static std::unordered_map<vgpuCmdType, vgpuCmdStruct> vgpuCmds = {
 	{VGPU_DEVICE, {.canRunOnIGPU = true}},
 	{VGPU_PRECHECK, {.func = &cmdVgpu::precheck, .canRunOnIGPU = true}},
 	{VGPU_NUMBER, {.canRunOnIGPU = true}},
-	{VGPU_CREATE, {.func = &cmdVgpu::create, .canRunOnIGPU = true}},
-	{VGPU_REMOVE, {.func = &cmdVgpu::remove, .canRunOnIGPU = true}},
+	{VGPU_CREATE, {.func = &cmdVgpu::create, .canRunOnIGPU = true, .required = Privilege::Admin}},
+	{VGPU_REMOVE, {.func = &cmdVgpu::remove, .canRunOnIGPU = true, .required = Privilege::Admin}},
 	{VGPU_LIST, {.func = &cmdVgpu::listGpus, .canRunOnIGPU = true}},
 	{VGPU_STATS, {.func = &cmdVgpu::stats, .canRunOnIGPU = true}},
 	{VGPU_LMEM, {.canRunOnIGPU = false}},
@@ -438,9 +438,8 @@ void declareOptions(CLI::App &sub, VgpuCmdMap &cmds)
  *
  * @param[in] cmdArgs  argv tokens after the subcommand name.
  *
- * @retval {.driver = DriverMode::None}      @p cmdArgs does not parse; run() reports why.
- * @retval {.required = Privilege::Admin}   --create or --remove.
- * @retval {}                                Otherwise.
+ * @retval {.driver = DriverMode::None}  @p cmdArgs does not parse; run() reports why.
+ * @retval planFromOptions()             Otherwise: --create and --remove require Admin (see vgpuCmds).
  */
 CommandPlan cmdVgpu::needs(std::span<char *const> cmdArgs) const
 {
@@ -450,11 +449,7 @@ CommandPlan cmdVgpu::needs(std::span<char *const> cmdArgs) const
 	if (!parsesCleanly(sub, cmdArgs)) {
 		return {.driver = DriverMode::None};
 	}
-	CommandPlan plan;
-	if (parsed[VGPU_CREATE].enabled || parsed[VGPU_REMOVE].enabled) {
-		plan.required = Privilege::Admin;
-	}
-	return plan;
+	return planFromOptions(parsed);
 }
 
 /**

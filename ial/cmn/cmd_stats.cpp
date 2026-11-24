@@ -2565,7 +2565,7 @@ static std::unordered_map<statsCmdType, statsCmdStruct> statsCmds = {
 	{statsCmdType::STATS_HELP, {}},
 	{statsCmdType::STATS_JSON, {}},
 	{statsCmdType::STATS_DEVICE, {}},
-	{statsCmdType::STATS_EU, {.func = &cmdStats::eu}},
+	{statsCmdType::STATS_EU, {.func = &cmdStats::eu, .driver = DriverMode::Full}},
 	{statsCmdType::STATS_RAS, {.func = &cmdStats::ras}},
 	{statsCmdType::STATS_SAMPLES, {}},
 	{statsCmdType::STATS_INTERVAL, {}},
@@ -2923,9 +2923,8 @@ void declareOptions(CLI::App &sub, StatsCmdMap &cmds)
  *
  * @param[in] cmdArgs  argv tokens after the subcommand name.
  *
- * @retval {.driver = DriverMode::None}        @p cmdArgs does not parse; run() reports why.
- * @retval {.driver = DriverMode::Full}        --eu.
- * @retval {.driver = DriverMode::SysmanOnly}  Otherwise.
+ * @retval {.driver = DriverMode::None}  @p cmdArgs does not parse; run() reports why.
+ * @retval planFromOptions()             Otherwise: --eu needs Full (see statsCmds).
  */
 CommandPlan cmdStats::needs(std::span<char *const> cmdArgs) const
 {
@@ -2935,7 +2934,7 @@ CommandPlan cmdStats::needs(std::span<char *const> cmdArgs) const
 	if (!parsesCleanly(sub, cmdArgs)) {
 		return {.driver = DriverMode::None};
 	}
-	return {.driver = parsed[STATS_EU].enabled ? DriverMode::Full : DriverMode::SysmanOnly};
+	return planFromOptions(parsed);
 }
 
 /**

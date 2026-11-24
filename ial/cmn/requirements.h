@@ -7,6 +7,9 @@
 #define IAL_REQUIREMENTS_H
 
 #include <array>
+#include <ranges>
+#include <concepts>
+#include <algorithm>
 #include <cstdint>
 #include <optional>
 #include <privilege.h>
@@ -81,6 +84,38 @@ struct Resolution
  * @return What is missing and the driver level to bring up.
  */
 [[nodiscard]] Resolution resolve(const CommandPlan &plan, Privilege held, DriverMode ceiling = DriverMode::Full);
+
+/// An entry of a command's option table that declares what its option needs.
+template <typename Entry>
+concept PlannedOption = requires(const Entry &entry) {
+	{ entry.enabled } -> std::convertible_to<bool>;
+	{ entry.required } -> std::convertible_to<Privilege>;
+	{ entry.driver } -> std::convertible_to<DriverMode>;
+};
+
+/**
+ * @brief The plan of a command whose options alone decide what it needs.
+ *
+ * Each table entry declares the privilege and driver mode its option needs; the plan is what
+ * every enabled option needs together.
+ *
+ * @param[in] options The command's option table, as its parser filled it.
+ *
+ * @retval plan Every enabled option's privilege, and the highest driver mode any of them needs.
+ */
+template <typename Table>
+	requires PlannedOption<typename Table::mapped_type>
+[[nodiscard]] CommandPlan planFromOptions(const Table &options)
+{
+	CommandPlan plan;
+	for (const auto &entry : options | std::views::values) {
+		if (entry.enabled) {
+			plan.required |= entry.required;
+			plan.driver = std::max(plan.driver, entry.driver);
+		}
+	}
+	return plan;
+}
 
 /**
  * @brief What this run may do, decided once in main() before any driver call or thread.

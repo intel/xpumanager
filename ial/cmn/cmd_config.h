@@ -164,6 +164,8 @@ struct configCmdStruct
 	bool enabled{false};
 	std::string val{};
 	bool canRunOnIGPU{false};
+	Privilege required{Privilege::NONE};	   ///< What the option needs; see planFromOptions()
+	DriverMode driver{DriverMode::SysmanOnly}; ///< Driver mode the option needs
 };
 
 #endif

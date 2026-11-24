@@ -68,6 +68,8 @@ struct vgpuCmdStruct
 	bool enabled{false};
 	std::string val{}; // NOLINT(readability-redundant-member-init)
 	bool canRunOnIGPU{false};
+	Privilege required{Privilege::NONE};	   ///< What the option needs; see planFromOptions()
+	DriverMode driver{DriverMode::SysmanOnly}; ///< Driver mode the option needs
 };
 
 constexpr std::string_view vgpuCmdName(vgpuCmdType t) noexcept
