@@ -319,6 +319,10 @@ std::optional<uint64_t> ProcessFacts::ageNs(uint32_t pid) const
  * list, such as an iGPU or another vendor's GPU a desktop process also holds,
  * do not count towards it.  A process fdinfo cannot see is kept.
  *
+ * A process holding at least ALWAYS_LIST_MIN_MEM_FRACTION of @p deviceMemKiB on this
+ * device is kept however idle it is: that much VRAM matters to the user whether or
+ * not the process computes, such as an idle model server next to a busy workload.
+ *
  * A process that opened the device during the window is kept as well, so a job
  * starting while ps samples shows on every GPU in that run and only where it
  * works in the next.  With no before snapshot its setup on every GPU falls inside
@@ -340,14 +344,23 @@ std::optional<uint64_t> ProcessFacts::ageNs(uint32_t pid) const
  * @param[in]     processFacts  GPUs each process holds, out of every GPU xpu-smi lists, and
  *                              its age; shared by all devices' calls so /proc is read once
  *                              per PID.
+ * @param[in]     deviceMemKiB  Device memory of the device, in KiB; 0 when unknown, which
+ *                              keeps no process for the memory it holds.
  */
 void cmdPs::dropIdleRuntimeContexts(std::vector<psInfo> &psInfoList, std::size_t first,
 									const std::vector<fdinfo::ProcessSnapshot> &before,
-									const std::vector<fdinfo::ProcessSnapshot> &after, const ProcessFacts &processFacts)
+									const std::vector<fdinfo::ProcessSnapshot> &after, const ProcessFacts &processFacts,
+									uint64_t deviceMemKiB)
 {
 	const auto ranWork = fdinfo::ranWorkBetween(before, after, IDLE_CONTEXT_MAX_BUSY_FRACTION);
 	const auto busyNs = fdinfo::lifetimeBusyNs(before, after);
 	const auto idleContext = [&](const psInfo &p) {
+		if (deviceMemKiB > 0 &&
+			static_cast<double>(p.memSize) >= ALWAYS_LIST_MIN_MEM_FRACTION * static_cast<double>(deviceMemKiB)) {
+			DBG("  - PID {} kept on device {}: holds {} KiB of {} KiB device memory\n", p.processId, p.devId, p.memSize,
+				deviceMemKiB);
+			return false;
+		}
 		const auto it = ranWork.find(p.processId);
 		if (it == ranWork.end() || it->second) {
 			DBG("  - PID {} kept on device {}: {}\n", p.processId, p.devId,
@@ -407,6 +420,21 @@ void cmdPs::dropIdleRuntimeContexts(std::vector<psInfo> &psInfoList, std::size_t
 		}
 	}
 	psInfoList.erase(psInfoList.begin() + static_cast<std::ptrdiff_t>(kept), psInfoList.end());
+}
+
+/**
+ * @brief Device memory of a device, for dropIdleRuntimeContexts().
+ *
+ * @param dev  Device to query.
+ * @return Its device memory in KiB; 0 when it cannot be read.
+ */
+uint64_t cmdPs::deviceMemKiB(const devInfo *dev)
+{
+	uint64_t sizeBytes = 0;
+	if (dev->dev->getMemory()->getMemorySize(&sizeBytes) != ZE_RESULT_SUCCESS) {
+		return 0;
+	}
+	return sizeBytes / 1024;
 }
 
 /**
@@ -675,7 +703,7 @@ int cmdPs::run(arg_struct *args)
 			const auto &fdBeforeDev = fdinfo::snapshotsFor(fdBefore, pci);
 			const auto &fdAfter = fdinfo::snapshotsFor(fdAfterAll, pci);
 			if (!psCmds[psCmdType::PS_ALL].enabled) {
-				dropIdleRuntimeContexts(psInfoList, startIdx, fdBeforeDev, fdAfter, processFacts);
+				dropIdleRuntimeContexts(psInfoList, startIdx, fdBeforeDev, fdAfter, processFacts, deviceMemKiB(&dev));
 			}
 			const std::size_t count = psInfoList.size() - startIdx;
 			auto utilMap = fdinfo::delta(fdBeforeDev, fdAfter);

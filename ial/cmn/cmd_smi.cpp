@@ -797,7 +797,8 @@ std::pair<ze_result_t, std::string> cmdSmi::collectAndRender(arg_struct *args)
 				applyFdinfoUtil(stats, fdinfo::aggregateDeviceUtil(before, after));
 			}
 			if (!showAll) {
-				cmdPs::dropIdleRuntimeContexts(procs, 0, before, after, processFacts);
+				cmdPs::dropIdleRuntimeContexts(procs, 0, before, after, processFacts,
+											   static_cast<uint64_t>(stats.memTotalMiB * 1024.0));
 			}
 		}
 		devStats.push_back(std::move(stats));

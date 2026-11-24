@@ -73,7 +73,8 @@ public:
 	static void dropIdleRuntimeContexts(std::vector<psInfo> &psInfoList, std::size_t first,
 										const std::vector<fdinfo::ProcessSnapshot> &before,
 										const std::vector<fdinfo::ProcessSnapshot> &after,
-										const ProcessFacts &processFacts);
+										const ProcessFacts &processFacts, uint64_t deviceMemKiB);
+	[[nodiscard]] static uint64_t deviceMemKiB(const devInfo *dev);
 };
 
 /// Most an idle runtime context keeps a GPU's engines busy, as a share of time: during
@@ -94,6 +95,12 @@ inline constexpr uint64_t FALLBACK_MIN_LIFETIME_BUSY_NS = 1'000'000'000;
 /// idle context next to a busy client, which grows with age: about 1.8 s an hour, so a
 /// long-lived idle context would otherwise pass the fixed minimum once the GPU's worker exits.
 inline constexpr double FALLBACK_MIN_LIFETIME_BUSY_FRACTION = 0.001;
+
+/// Least share of a GPU's device memory a process holds there for dropIdleRuntimeContexts()
+/// to keep it listed however idle it is: a process holding that much VRAM matters to the
+/// user, as an idle model server loaded next to another workload does.  Far above the
+/// ~20 MiB an idle runtime context reserves on each GPU.
+inline constexpr double ALWAYS_LIST_MIN_MEM_FRACTION = 0.10;
 
 using psSubCmdFunc = ze_result_t (cmdPs::*)(devInfo *d, nlohmann::ordered_json *jsonObj);
 
