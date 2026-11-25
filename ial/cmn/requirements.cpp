@@ -80,7 +80,8 @@ std::vector<Unavailable> takeUnavailable()
 {
 	const unsigned bits = unavailableBits.exchange(0);
 	std::vector<Unavailable> out;
-	for (const Unavailable what : {Unavailable::EuMetrics, Unavailable::VfEngineUtilization}) {
+	for (const Unavailable what :
+		 {Unavailable::EuMetrics, Unavailable::VfEngineUtilization, Unavailable::ComputeRuntime}) {
 		if ((bits & bitOf(what)) != 0) {
 			out.push_back(what);
 		}
@@ -97,11 +98,13 @@ std::string_view unavailableHint(Unavailable what) noexcept
 	case Unavailable::VfEngineUtilization:
 		return "VF engine utilization unavailable; reading it may need root, CAP_PERFMON, or sysctl "
 			   "kernel.perf_event_paranoid=0";
+	case Unavailable::ComputeRuntime:
+		return "XPU_SMI_DISABLE_ZEINIT is set, so values that need the compute runtime read \"N/A (needs zeInit)\"";
 	}
 	return {};
 }
 
-bool zeInitEnabledBy(const std::optional<std::string> &value) noexcept
+bool zeInitDisabledBy(const std::optional<std::string> &value) noexcept
 {
 	if (!value) {
 		return false;

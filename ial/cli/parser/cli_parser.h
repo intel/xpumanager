@@ -8,7 +8,6 @@
 
 #include "../cli.h"
 #include "absent.h"
-#include <dynload.h>
 #include <debug.h>
 #include <algorithm>
 #include <concepts>
@@ -33,10 +32,9 @@ template <typename T> std::unique_ptr<cmds> createInstance() { return std::make_
  *
  * The one path every invocation takes, subcommand or top-level form. A missing
  * required privilege is refused before any driver call. The compute runtime
- * (zeInit) starts only for a plan that asks for it, and only when ENABLE_ZEINIT_ENV
- * allows it. After @p body has printed its output and restored the normal
- * screen, each piece of data it found unavailable, and a plan the missing ENABLE_ZEINIT_ENV cut
- * short, gets one notice.
+ * (zeInit) starts for a plan that asks for it, as before, unless DISABLE_ZEINIT_ENV
+ * turns it off. After @p body has printed its output and restored the normal
+ * screen, each kind of data it found unavailable gets one notice.
  *
  * @param[in,out] args     Receives the driver. The privileges in effect come from runAccess().
  * @param[in]     command  Name used in diagnostics, e.g. "vgpu" or "--query-gpu".
@@ -54,12 +52,7 @@ template <std::invocable Body>
 {
 	const RunAccess &access = runAccess();
 	const DriverMode ceiling = access.zeInitAllowed ? DriverMode::Full : DriverMode::SysmanOnly;
-	// Where the OS cannot read the UMD version from the driver library, only zeInit reports it.
-	CommandPlan effective = plan;
-	if (!loadedGpuDriverVersionSupported() && effective.driver == DriverMode::SysmanOnly) {
-		effective.driver = DriverMode::Full;
-	}
-	const Resolution admitted = resolve(effective, access.held, ceiling);
+	const Resolution admitted = resolve(plan, access.held, ceiling);
 	if (!admitted.permitted()) {
 		ERR("{} requires {}. Re-run with sudo.\n", command, describeAll(admitted.missing));
 		return 1;
@@ -75,10 +68,6 @@ template <std::invocable Body>
 	}
 	for (const Unavailable what : takeUnavailable()) {
 		INFO("{}: {}.\n", command, unavailableHint(what));
-	}
-	if (admitted.baselineWithheld) {
-		INFO("{}: values that need the compute runtime read \"N/A ({})\". Set {}=true to read them.\n", command,
-			 NEEDS_ZEINIT, ENABLE_ZEINIT_ENV);
 	}
 	return rc;
 }

@@ -411,8 +411,8 @@ struct statsCmdStruct
 	statsSubCmdFunc func{nullptr};
 	bool enabled{false};
 	std::string val{};
-	Privilege required{Privilege::NONE};	   ///< What the option needs; see planFromOptions()
-	DriverMode driver{DriverMode::SysmanOnly}; ///< Driver mode the option needs
+	Privilege required{Privilege::NONE}; ///< What the option needs; see planFromOptions()
+	DriverMode driver{DriverMode::None}; ///< Driver mode the option needs beyond the plan's
 };
 
 #endif

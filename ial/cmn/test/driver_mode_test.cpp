@@ -59,20 +59,20 @@ public:
 // the same selection runCli() makes.
 TEST_SUITE("cmds::plan driver")
 {
-	TEST_CASE("device-facing commands default to sysman only")
+	TEST_CASE("device-facing commands initialize the compute runtime, as before")
 	{
 		const cmdDiscovery discovery;
-		CHECK(discovery.plan(Argv{}.view()).driver == DriverMode::SysmanOnly);
-		CHECK(discovery.plan(Argv{"--pf", "-j"}.view()).driver == DriverMode::SysmanOnly);
-		CHECK(cmdVgpu{}.plan(Argv{"-l", "-d", "0"}.view()).driver == DriverMode::SysmanOnly);
+		CHECK(discovery.plan(Argv{}.view()).driver == DriverMode::Full);
+		CHECK(discovery.plan(Argv{"--pf", "-j"}.view()).driver == DriverMode::Full);
+		CHECK(cmdVgpu{}.plan(Argv{"-l", "-d", "0"}.view()).driver == DriverMode::Full);
 	}
 
-	TEST_CASE("only requested properties, P2P and EU without a sysman source need the compute runtime")
+	TEST_CASE("discovery, P2P and EU initialize the compute runtime, as before")
 	{
 		const cmdDiscovery discovery;
-		CHECK(discovery.plan(Argv{"-d", "0", "-j"}.view()).driver == DriverMode::SysmanOnly);
+		CHECK(discovery.plan(Argv{"-d", "0", "-j"}.view()).driver == DriverMode::Full);
 		CHECK(discovery.plan(Argv{"--dump", "30"}.view()).driver == DriverMode::Full);
-		CHECK(discovery.plan(Argv{"-d", "0", "--listamcversions"}.view()).driver == DriverMode::SysmanOnly);
+		CHECK(discovery.plan(Argv{"-d", "0", "--listamcversions"}.view()).driver == DriverMode::Full);
 		CHECK(cmdTopology{}.plan(Argv{"--p2p", "r"}.view()).driver == DriverMode::Full);
 	}
 
@@ -93,12 +93,12 @@ TEST_SUITE("cmds::plan driver")
 		CHECK(cmdTopology{}.plan(Argv{}.view()).driver == DriverMode::None);
 	}
 
-	TEST_CASE("the same commands need sysman once they have work to do")
+	TEST_CASE("the same commands need the driver once they have work to do")
 	{
-		CHECK(cmdDump{}.plan(Argv{"-d", "0", "--metrics", "name"}.view()).driver == DriverMode::SysmanOnly);
-		CHECK(cmdHealth{}.plan(Argv{"-d", "0"}.view()).driver == DriverMode::SysmanOnly);
-		CHECK(cmdCrashlog{}.plan(Argv{"--extract", "-d", "0"}.view()).driver == DriverMode::SysmanOnly);
-		CHECK(cmdTopology{}.plan(Argv{"-m"}.view()).driver == DriverMode::SysmanOnly);
+		CHECK(cmdDump{}.plan(Argv{"-d", "0", "--metrics", "name"}.view()).driver == DriverMode::Full);
+		CHECK(cmdHealth{}.plan(Argv{"-d", "0"}.view()).driver == DriverMode::Full);
+		CHECK(cmdCrashlog{}.plan(Argv{"--extract", "-d", "0"}.view()).driver == DriverMode::Full);
+		CHECK(cmdTopology{}.plan(Argv{"-m"}.view()).driver == DriverMode::Full);
 	}
 
 	TEST_CASE("health reports argument errors without the driver")
@@ -107,14 +107,14 @@ TEST_SUITE("cmds::plan driver")
 		CHECK(health.plan(Argv{"-d", "0", "-c", "6", "-j"}.view()).driver == DriverMode::None);
 		CHECK(health.plan(Argv{"-d", "0", "-c", "abc"}.view()).driver == DriverMode::None);
 		CHECK(health.plan(Argv{"-d", "0", "-c", "0"}.view()).driver == DriverMode::None);
-		CHECK(health.plan(Argv{"-d", "0", "-c", "04"}.view()).driver == DriverMode::SysmanOnly);
+		CHECK(health.plan(Argv{"-d", "0", "-c", "04"}.view()).driver == DriverMode::Full);
 		CHECK(health.plan(Argv{"-d", "0", "-c", "+4"}.view()).driver == DriverMode::None);
 		CHECK(health.plan(Argv{"-d", "0", "--component=5"}.view()).driver == DriverMode::None);
 		CHECK(health.plan(Argv{"-j"}.view()).driver == DriverMode::None);
 		CHECK(health.plan(Argv{"-d", "0", "--bogus"}.view()).driver == DriverMode::None);
-		CHECK(health.plan(Argv{"-d", "0", "-c", "1", "-j"}.view()).driver == DriverMode::SysmanOnly);
-		CHECK(health.plan(Argv{"-d", "0", "--component=4"}.view()).driver == DriverMode::SysmanOnly);
-		CHECK(health.plan(Argv{"-l", "-j"}.view()).driver == DriverMode::SysmanOnly);
+		CHECK(health.plan(Argv{"-d", "0", "-c", "1", "-j"}.view()).driver == DriverMode::Full);
+		CHECK(health.plan(Argv{"-d", "0", "--component=4"}.view()).driver == DriverMode::Full);
+		CHECK(health.plan(Argv{"-l", "-j"}.view()).driver == DriverMode::Full);
 	}
 
 	TEST_CASE("commands that never touch Level Zero need no driver")
@@ -128,9 +128,14 @@ TEST_SUITE("cmds::plan driver")
 	TEST_CASE("config keeps the compute runtime off a device it is about to reset")
 	{
 		const cmdConfig config;
-		for (const char *form : {"--reset", "--reset=true", "--resetfrequencyrange", "--coldreset"}) {
+		for (const char *form : {"--reset", "--reset=true"}) {
 			CAPTURE(form);
 			CHECK(config.plan(Argv{"-d", "0", form}.view()).driver == DriverMode::SysmanOnly);
+		}
+		// Every other form initializes the compute runtime as before.
+		for (const char *form : {"--resetfrequencyrange", "--coldreset"}) {
+			CAPTURE(form);
+			CHECK(config.plan(Argv{"-d", "0", form}.view()).driver == DriverMode::Full);
 		}
 	}
 
@@ -173,7 +178,7 @@ TEST_SUITE("cmds::plan privilege")
 	TEST_CASE("vgpu: stats needs no privilege; the kernel decides what it may read")
 	{
 		CHECK(cmdVgpu{}.plan(Argv{"-s", "-d", "0"}.view()).required == Privilege::NONE);
-		CHECK(cmdVgpu{}.plan(Argv{"-s", "-d", "0"}.view()).driver == DriverMode::SysmanOnly);
+		CHECK(cmdVgpu{}.plan(Argv{"-s", "-d", "0"}.view()).driver == DriverMode::Full);
 	}
 
 	TEST_CASE("config: only --coldreset requires Admin")
@@ -203,26 +208,26 @@ TEST_SUITE("cmds::plan privilege")
 		CHECK_FALSE(cmdDiscovery{}.recoversWithoutDriver(Argv{"-d", "0000:03:00.0"}.view()));
 	}
 
-	TEST_CASE("dump: sysman serves every field but the GPU IP version and the EU fields")
+	TEST_CASE("dump: every field query initializes the compute runtime, as before")
 	{
 		const cmdDump dump;
 		for (const char *fields : {"name", "uuid", "driver_version", "pci.device_id", "power.draw", "1"}) {
 			CAPTURE(fields);
-			CHECK(dump.plan(Argv{"--metrics", fields}.view()).driver == DriverMode::SysmanOnly);
+			CHECK(dump.plan(Argv{"--metrics", fields}.view()).driver == DriverMode::Full);
 		}
-		CHECK(dump.plan(Argv{"--metrics=uuid", "--loop-ms", "50"}.view()).driver == DriverMode::SysmanOnly);
+		CHECK(dump.plan(Argv{"--metrics=uuid", "--loop-ms", "50"}.view()).driver == DriverMode::Full);
 		// Only the compute runtime fills the IP version extension.
 		CHECK(dump.plan(Argv{"--metrics", "ip_version"}.view()).driver == DriverMode::Full);
 		CHECK(dump.plan(Argv{"--metrics", "IDENTITY"}.view()).driver == DriverMode::Full);
 	}
 
-	TEST_CASE("topology: only the P2P queries the compute runtime answers need it")
+	TEST_CASE("topology: every form that reads devices initializes the compute runtime")
 	{
 		const cmdTopology topology;
 		CHECK(topology.plan(Argv{"--p2p", "r"}.view()).driver == DriverMode::Full);
-		CHECK(topology.plan(Argv{"--p2p", "n"}.view()).driver == DriverMode::SysmanOnly);
+		CHECK(topology.plan(Argv{"--p2p", "n"}.view()).driver == DriverMode::Full);
 		CHECK(topology.plan(Argv{"--p2p", "bogus"}.view()).driver == DriverMode::None);
-		CHECK(topology.plan(Argv{"-m"}.view()).driver == DriverMode::SysmanOnly);
+		CHECK(topology.plan(Argv{"-m"}.view()).driver == DriverMode::Full);
 	}
 
 	TEST_CASE("dump: forms run() rejects before touching a device need no driver")
@@ -236,25 +241,25 @@ TEST_SUITE("cmds::plan privilege")
 
 	TEST_CASE("top-level queries use the same field-derived plan")
 	{
-		CHECK(cmdDump::queryPlan("name,power.draw").driver == DriverMode::SysmanOnly);
+		CHECK(cmdDump::queryPlan("name,power.draw").driver == DriverMode::Full);
 		CHECK(cmdDump::queryPlan("no.such").driver == DriverMode::None);
 		// Asking for an EU field asks for the compute runtime; utilization.gpu reads engine counters.
 		CHECK(cmdDump::queryPlan("eu.stall").driver == DriverMode::Full);
-		CHECK(cmdDump::queryPlan("utilization.gpu").driver == DriverMode::SysmanOnly);
+		CHECK(cmdDump::queryPlan("utilization.gpu").driver == DriverMode::Full);
 		CHECK(cmdDump::queryPlan("utilization.gpu,eu.active").driver == DriverMode::Full);
 	}
 
-	TEST_CASE("ps and stats are sysman-only at baseline")
+	TEST_CASE("ps and stats initialize the compute runtime, as before")
 	{
-		CHECK(cmdPs{}.plan(Argv{}.view()).driver == DriverMode::SysmanOnly);
-		CHECK(cmdStats{}.plan(Argv{"-d", "0"}.view()).driver == DriverMode::SysmanOnly);
+		CHECK(cmdPs{}.plan(Argv{}.view()).driver == DriverMode::Full);
+		CHECK(cmdStats{}.plan(Argv{"-d", "0"}.view()).driver == DriverMode::Full);
 		CHECK(cmdStats{}.plan(Argv{"-d", "0", "--bogus"}.view()).driver == DriverMode::None);
 	}
 }
 
 TEST_SUITE("cmds::plan compute runtime")
 {
-	TEST_CASE("asking for compute-only data asks for the compute runtime, whatever the privileges")
+	TEST_CASE("privilege never changes what a command initializes")
 	{
 		for (const char *eu : {"--eu", "-e", "-je", "--eu=true"}) {
 			CAPTURE(eu);
@@ -262,20 +267,20 @@ TEST_SUITE("cmds::plan compute runtime")
 			CHECK(plan.driver == DriverMode::Full);
 			CHECK(resolve(plan, Privilege::NONE).driver == DriverMode::Full);
 		}
-		CHECK(cmdStats{}.plan(Argv{"-d", "0", "--eu=false"}.view()).driver == DriverMode::SysmanOnly);
+		CHECK(cmdStats{}.plan(Argv{"-d", "0", "--eu=false"}.view()).driver == DriverMode::Full);
 		CHECK(cmdDump{}.plan(Argv{"--metrics", "eu.active,power.draw"}.view()).driver == DriverMode::Full);
-		CHECK(cmdDump{}.plan(Argv{"--metrics", "power.draw"}.view()).driver == DriverMode::SysmanOnly);
+		CHECK(cmdDump{}.plan(Argv{"--metrics", "power.draw"}.view()).driver == DriverMode::Full);
 		CHECK(cmdDiscovery{}.plan(Argv{"--dump", "30"}.view()).driver == DriverMode::Full); // EU SIMD width
 		CHECK(cmdDiscovery{}.plan(Argv{"--dump", "-1"}.view()).driver == DriverMode::Full);
-		CHECK(cmdDiscovery{}.plan(Argv{"--dump", "1,2"}.view()).driver == DriverMode::SysmanOnly);
+		CHECK(cmdDiscovery{}.plan(Argv{"--dump", "1,2"}.view()).driver == DriverMode::Full);
 	}
 
-	TEST_CASE("reports do not start the compute runtime for their compute-only rows")
+	TEST_CASE("reports initialize the compute runtime, as before")
 	{
-		CHECK(cmdPs{}.plan(Argv{}.view()).driver == DriverMode::SysmanOnly);
-		CHECK(cmdPs{}.plan(Argv{"--all"}.view()).driver == DriverMode::SysmanOnly);
+		CHECK(cmdPs{}.plan(Argv{}.view()).driver == DriverMode::Full);
+		CHECK(cmdPs{}.plan(Argv{"--all"}.view()).driver == DriverMode::Full);
 		CHECK(cmdPs{}.plan(Argv{"--bogus"}.view()).driver == DriverMode::None);
-		CHECK(cmdDiscovery{}.plan(Argv{"-d", "0"}.view()).driver == DriverMode::SysmanOnly);
-		CHECK(cmdConfig{}.plan(Argv{"-d", "0"}.view()).driver == DriverMode::SysmanOnly);
+		CHECK(cmdDiscovery{}.plan(Argv{"-d", "0"}.view()).driver == DriverMode::Full);
+		CHECK(cmdConfig{}.plan(Argv{"-d", "0"}.view()).driver == DriverMode::Full);
 	}
 }

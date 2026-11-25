@@ -64,7 +64,12 @@ bool computeRuntimeWithheld() noexcept { return !computeRuntimeRequested(); }
 
 bool withheldByZeInit(ze_result_t result) noexcept
 {
-	return result == ZE_RESULT_ERROR_UNINITIALIZED && computeRuntimeWithheld();
+	if (result != ZE_RESULT_ERROR_UNINITIALIZED || !computeRuntimeWithheld()) {
+		return false;
+	}
+	// The run's notice says why, once, if any value came back this way.
+	noteUnavailable(Unavailable::ComputeRuntime);
+	return true;
 }
 
 std::string absentFor(ze_result_t result)

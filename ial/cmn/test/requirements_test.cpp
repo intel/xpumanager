@@ -35,7 +35,7 @@ TEST_CASE("privilege never changes the driver mode")
 {
 	for (const Privilege held : {Privilege::NONE, PERF, Privilege::ALL}) {
 		CHECK(resolve(CommandPlan{.driver = DriverMode::Full}, held).driver == DriverMode::Full);
-		CHECK(resolve(CommandPlan{}, held).driver == DriverMode::SysmanOnly);
+		CHECK(resolve(CommandPlan{.driver = DriverMode::SysmanOnly}, held).driver == DriverMode::SysmanOnly);
 	}
 }
 
@@ -77,17 +77,17 @@ TEST_CASE("without zeInit the driver is capped at sysman and the plan says what 
 		  DriverMode::None);
 }
 
-TEST_CASE("XPU_SMI_ENABLE_ZEINIT lets the compute runtime start only when it says so")
+TEST_CASE("XPU_SMI_DISABLE_ZEINIT turns the compute runtime off only when it says so")
 {
 	for (const char *on : {"true", "TRUE", "True", "1", "yes", "on"}) {
 		CAPTURE(on);
-		CHECK(zeInitEnabledBy(std::string{on}));
+		CHECK(zeInitDisabledBy(std::string{on}));
 	}
 	for (const char *off : {"false", "0", "no", "off", "", "truthy"}) {
 		CAPTURE(off);
-		CHECK_FALSE(zeInitEnabledBy(std::string{off}));
+		CHECK_FALSE(zeInitDisabledBy(std::string{off}));
 	}
-	CHECK_FALSE(zeInitEnabledBy(std::nullopt));
+	CHECK_FALSE(zeInitDisabledBy(std::nullopt));
 }
 
 TEST_CASE("an absent value carries its reason to text output only")
@@ -149,13 +149,13 @@ TEST_CASE("a plan from an option table combines the enabled options")
 	{
 		bool enabled{false};
 		Privilege required{Privilege::NONE};
-		DriverMode driver{DriverMode::SysmanOnly};
+		DriverMode driver{DriverMode::None};
 	};
 	std::map<int, Entry> table{{0, {.required = Privilege::Admin}},
 							   {1, {.driver = DriverMode::Full}},
 							   {2, {.required = Privilege::PerfEvents}}};
 	CHECK(planFromOptions(table).required == Privilege::NONE);
-	CHECK(planFromOptions(table).driver == DriverMode::SysmanOnly);
+	CHECK(planFromOptions(table).driver == DriverMode::Full);
 
 	table[0].enabled = true;
 	table[1].enabled = true;

@@ -1027,7 +1027,7 @@ ze_result_t cmdTopology::buildP2PMatrix(arg_struct *args, P2PCapability capabili
 	const auto deviceCount = deviceList.size();
 	const std::string capKey{capabilityKey(capability)};
 
-	// Every capability but fabric connectivity is a compute runtime query, which only ENABLE_ZEINIT_ENV lets start.
+	// Every capability but fabric connectivity is a compute runtime query, which DISABLE_ZEINIT_ENV can turn off.
 	const bool computeRuntimeAbsent =
 		std::ranges::any_of(deviceList, [](const devInfo &d) { return d.deviceHdl == nullptr; });
 	if (capability != P2PCapability::Fabric && computeRuntimeAbsent) {

@@ -7,6 +7,7 @@
 #ifndef METRICS_REGISTRY_H
 #define METRICS_REGISTRY_H
 
+#include "absent.h"
 #include "device.h"
 #include "proc_fdinfo.h"
 #include "utility/bitmask_enum.h"
@@ -491,12 +492,6 @@ struct QueryMetric
 	 * device runs, and is safe to run on its own thread alongside the device's other getters.
 	 */
 	bool readsFirmware = false;
-	/**
-	 * Only the compute runtime reports the value, so a query that selects it asks for zeInit.
-	 * Without it, the getter returns ZE_RESULT_ERROR_UNINITIALIZED. The EU fields declare
-	 * MetricInput::EU instead.
-	 */
-	bool needsComputeRuntime = false;
 	ze_result_t (*getter)(devInfo &d, MetricValue &out, const MetricCache &cache);
 };
 
@@ -785,7 +780,9 @@ void emitMetrics(Output &output, std::span<const QueryMetric *> fields, std::spa
 		output.onBeginDevice(devices[i]);
 		for (const QueryMetric *f : fields) {
 			std::string val{"N/A"};
-			if (f->getter(devices[i], val, caches[i]) != ZE_RESULT_SUCCESS) {
+			if (const ze_result_t result = f->getter(devices[i], val, caches[i]); result != ZE_RESULT_SUCCESS) {
+				// Field output shows plain N/A; withheldByZeInit() records why for the run's notice.
+				static_cast<void>(withheldByZeInit(result));
 				val = "N/A";
 			}
 			// Identity getters query firmware per device and take seconds each on some cards,

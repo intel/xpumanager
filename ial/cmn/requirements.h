@@ -46,9 +46,8 @@ enum class Requirement : uint8_t
  */
 [[nodiscard]] std::optional<std::string> missingAccess(Requirement requirement, const std::string &meiPath = {});
 
-/// The environment variable that, set to true, lets a request for compute-only data initialize the compute runtime
-/// (zeInit).
-inline constexpr std::string_view ENABLE_ZEINIT_ENV = "XPU_SMI_ENABLE_ZEINIT";
+/// The environment variable that, set to true, keeps every command from initializing the compute runtime (zeInit).
+inline constexpr std::string_view DISABLE_ZEINIT_ENV = "XPU_SMI_DISABLE_ZEINIT";
 
 /**
  * @brief What one invocation needs, decided from its arguments before any driver call.
@@ -59,8 +58,8 @@ inline constexpr std::string_view ENABLE_ZEINIT_ENV = "XPU_SMI_ENABLE_ZEINIT";
  */
 struct CommandPlan
 {
-	DriverMode driver{DriverMode::SysmanOnly}; ///< Full only for compute-only data the user asked for
-	Privilege required{Privilege::NONE};	   ///< Missing any of these: refuse before driver init
+	DriverMode driver{DriverMode::Full}; ///< Full, as before; SysmanOnly where the command must not start zeInit
+	Privilege required{Privilege::NONE}; ///< Missing any of these: refuse before driver init
 };
 
 /**
@@ -126,13 +125,13 @@ template <typename Table>
 struct RunAccess
 {
 	Privilege held{Privilege::NONE}; ///< What the user holds
-	bool zeInitAllowed{false};		 ///< true when ENABLE_ZEINIT_ENV lets the compute runtime start
+	bool zeInitAllowed{true};		 ///< false when DISABLE_ZEINIT_ENV turns the compute runtime off
 };
 
 /**
  * @brief The access of this run.
  *
- * @retval access What setRunAccess() last set; nothing held and zeInit not allowed before that.
+ * @retval access What setRunAccess() last set; nothing held and zeInit allowed before that.
  */
 [[nodiscard]] const RunAccess &runAccess() noexcept;
 
@@ -154,7 +153,7 @@ void setComputeRuntimeRequested(bool requested) noexcept;
  * @brief Whether this run asked for the compute runtime (it may still have failed to start).
  *
  * @retval true  The resolved driver mode was DriverMode::Full.
- * @retval false It was not: ENABLE_ZEINIT_ENV is not set, or the user asked for no compute-only data.
+ * @retval false It was not: DISABLE_ZEINIT_ENV is set, or the command needs no driver or must stay on sysman.
  */
 [[nodiscard]] bool computeRuntimeRequested() noexcept;
 
@@ -163,6 +162,7 @@ enum class Unavailable : std::uint8_t
 {
 	EuMetrics,			 ///< The OA stream behind the EU metrics
 	VfEngineUtilization, ///< The GPU PMU behind VF engine utilization
+	ComputeRuntime,		 ///< A value only the compute runtime reports, which DISABLE_ZEINIT_ENV left out
 };
 
 /**
@@ -189,14 +189,14 @@ void noteUnavailable(Unavailable what) noexcept;
 [[nodiscard]] std::string_view unavailableHint(Unavailable what) noexcept;
 
 /**
- * @brief Whether a value of ENABLE_ZEINIT_ENV lets the compute runtime start.
+ * @brief Whether a value of DISABLE_ZEINIT_ENV turns the compute runtime off.
  *
  * @param[in] value  The variable's value, or nullopt when it is not set.
  *
  * @retval true   "true", "1", "yes" or "on", in any case.
  * @retval false  Not set, or any other value, e.g. "false" or "0".
  */
-[[nodiscard]] bool zeInitEnabledBy(const std::optional<std::string> &value) noexcept;
+[[nodiscard]] bool zeInitDisabledBy(const std::optional<std::string> &value) noexcept;
 
 /**
  * @brief How to obtain every capability in @p set, joined for a diagnostic message.

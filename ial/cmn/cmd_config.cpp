@@ -2611,14 +2611,14 @@ void declareOptions(CLI::App &sub, ConfigCmdMap &cmds, bool &isQueryMode)
 /**
  * @brief Power-cycling the slot for --coldreset needs Admin.
  *
- * config stays on sysman like every command does by default. --reset depends
- * on it: zeInit would open render fds and GuC exec queues on the device, which
- * go stale across the reset, and tearing them down at exit makes xe emit a
- * "Missing outer runtime PM protection" WARN.
+ * --reset stays on sysman: zeInit would open render fds and GuC exec queues on
+ * the device, which go stale across the reset, and tearing them down at exit
+ * makes xe emit a "Missing outer runtime PM protection" WARN.
  *
  * @param[in] cmdArgs  argv tokens after the subcommand name.
  *
  * @retval {.driver = DriverMode::None}  @p cmdArgs does not parse; run() reports why.
+ * @retval {.driver = DriverMode::SysmanOnly}  --reset.
  * @retval planFromOptions()             Otherwise: --coldreset requires Admin (see configCmds).
  */
 CommandPlan cmdConfig::needs(std::span<char *const> cmdArgs) const
@@ -2630,7 +2630,12 @@ CommandPlan cmdConfig::needs(std::span<char *const> cmdArgs) const
 	if (!parsesCleanly(sub, cmdArgs)) {
 		return {.driver = DriverMode::None};
 	}
-	return planFromOptions(parsed);
+	CommandPlan plan = planFromOptions(parsed);
+	// zeInit's render fds and exec queues would go stale across the reset; see above.
+	if (parsed[configCmdType::RESET].enabled) {
+		plan.driver = DriverMode::SysmanOnly;
+	}
+	return plan;
 }
 
 /**

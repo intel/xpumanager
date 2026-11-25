@@ -83,33 +83,27 @@ These options are available at the top level (without a subcommand), except
 Environment
 -----------
 
-.. envvar:: XPU_SMI_ENABLE_ZEINIT
+.. envvar:: XPU_SMI_DISABLE_ZEINIT
 
-   Set to ``true`` (or ``1``, ``yes``, ``on``) to let the requests below initialize the Level
-   Zero compute runtime (``zeInit``). Without it ``xpu-smi`` never initializes the compute
-   runtime, which opens a context and command queues on every GPU and may be unwanted next to the workloads
-   being observed: every command reads the GPUs through Sysman alone.
+   Set to ``true`` (or ``1``, ``yes``, ``on``) to keep every command from initializing the Level
+   Zero compute runtime (``zeInit``), which opens a context and command queues on every GPU and
+   may be unwanted next to the workloads being observed. ``xpu-smi`` then reads the GPUs through Sysman
+   alone. Unset, or any other value, ``xpu-smi`` initializes the compute runtime as it always has.
 
 The compute runtime
 ~~~~~~~~~~~~~~~~~~~
 
-A few values have no Sysman source. With :envvar:`XPU_SMI_ENABLE_ZEINIT` set, these requests
-initialize the compute runtime to read them:
+A few values have no Sysman source. With :envvar:`XPU_SMI_DISABLE_ZEINIT` set, they read
+``N/A (needs zeInit)`` in text output and plain ``N/A`` in comma-separated and JSON output
+(``null`` in ``query --json``), and the command says why once on stderr:
 
-- ``stats --eu``
-- ``--query-gpu``, ``--display`` and ``dump --metrics`` with an EU field (``eu.active``,
-  ``eu.stall``, ``eu.idle``) or ``ip_version``, by name or by section
-- ``discovery --dump`` with the number of EUs, the physical EU SIMD width, the maximum memory
-  allocation size or the free memory size
+- the EU fields (``eu.active``, ``eu.stall``, ``eu.idle``) of ``--query-gpu`` and ``dump``,
+  ``stats --eu``, and the EU columns of ``ps``
+- ``ip_version`` (``GPU IP Version`` in ``query``)
+- in ``discovery -d``, ``discovery --dump`` and ``query``: the number of EUs, the physical EU
+  SIMD width, the maximum memory allocation size, the free memory size, the memory type when
+  Sysman cannot name it, and the ECC state when Sysman cannot read it
 - ``topology --p2p`` for every capability except ``n`` (fabric)
-
-Without the variable, those values read ``N/A (needs zeInit)`` in text output and plain ``N/A``
-in comma-separated and JSON output (``null`` in ``query --json``), and the command says on
-stderr how to read them. The reports (the default view, ``ps``, ``query``, ``discovery -d``,
-``config``) never start the compute runtime, with or without the variable; their compute-only
-values read the same way: the EU columns of ``ps``, the GPU IP version and number of EUs in
-``query``, the EU and memory values above in ``discovery -d``, and the ECC state where Sysman
-cannot read it.
 
 Privileges
 ~~~~~~~~~~

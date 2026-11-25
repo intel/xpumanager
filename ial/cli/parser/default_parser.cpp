@@ -357,10 +357,9 @@ void DefaultParser::printExtraOptions()
 	PRINT("                              (default: 60, plus 5 per GPU on Linux; 0 = off;\n");
 	PRINT("                              any command, any position)\n");
 	PRINT("\nEnvironment:\n");
-	PRINT("  XPU_SMI_ENABLE_ZEINIT=true  Let requests for compute-only data (EU metrics, ip_version, P2P,\n");
-	PRINT("                              discovery --dump EU/memory IDs) initialize the Level Zero compute\n");
-	PRINT("                              runtime (zeInit), which opens a context on every GPU; without it they\n");
-	PRINT("                              read \"N/A (needs zeInit)\"\n");
+	PRINT("  XPU_SMI_DISABLE_ZEINIT=true Never initialize the Level Zero compute runtime (zeInit), which\n");
+	PRINT("                              opens a context on every GPU; values only it reports read\n");
+	PRINT("                              \"N/A (needs zeInit)\"\n");
 }
 
 std::optional<int> DefaultParser::handleTopLevel(arg_struct *args, const std::vector<std::unique_ptr<cmds>> &cmdList)

@@ -141,11 +141,11 @@ namespace {
  * @param[in] cmdArgs  argv tokens after the subcommand name.
  *
  * @retval {.driver = DriverMode::None}  @p cmdArgs is empty.
- * @retval {.driver = DriverMode::SysmanOnly}  Otherwise.
+ * @retval {}                            Otherwise.
  */
 CommandPlan cmdCrashlog::needs(std::span<char *const> cmdArgs) const
 {
-	return {.driver = printsHelpOnly(cmdArgs) ? DriverMode::None : DriverMode::SysmanOnly};
+	return printsHelpOnly(cmdArgs) ? CommandPlan{.driver = DriverMode::None} : CommandPlan{};
 }
 
 /**

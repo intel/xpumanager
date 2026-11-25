@@ -1289,23 +1289,14 @@ void cmdDump::help(HELP helpType)
 /**
  * @brief What a query over @p fields needs.
  *
- * Sysman serves every field but the ones only the compute runtime reports: those that declare
- * needsComputeRuntime, and the EU fields. Selecting one, by name or by section, asks for Full.
- *
  * @param[in] fields  Resolved metrics.
  *
- * @retval {.driver = DriverMode::None}        @p fields is empty; the caller rejects the query first.
- * @retval {.driver = DriverMode::Full}        A field needs the compute runtime.
- * @retval {.driver = DriverMode::SysmanOnly}  Otherwise.
+ * @retval {.driver = DriverMode::None}  @p fields is empty; the caller rejects the query first.
+ * @retval {}                            Otherwise.
  */
 CommandPlan cmdDump::queryPlan(std::span<const metrics::QueryMetric *const> fields)
 {
-	if (fields.empty()) {
-		return {.driver = DriverMode::None};
-	}
-	const bool computeOnly = std::ranges::any_of(fields, &metrics::QueryMetric::needsComputeRuntime) ||
-							 metrics::hasInput(metrics::inputsOf(fields), metrics::MetricInput::EU);
-	return {.driver = computeOnly ? DriverMode::Full : DriverMode::SysmanOnly};
+	return fields.empty() ? CommandPlan{.driver = DriverMode::None} : CommandPlan{};
 }
 
 /**

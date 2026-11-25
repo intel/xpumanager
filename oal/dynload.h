@@ -38,14 +38,6 @@
 [[nodiscard]] std::optional<std::string> loadedGpuDriverVersion();
 
 /**
- * @brief Whether loadedGpuDriverVersion() can report a version on this OS.
- *
- * @retval true  Linux: the version is in the driver library's file name.
- * @retval false Windows: only zeInit reports it.
- */
-[[nodiscard]] bool loadedGpuDriverVersionSupported() noexcept;
-
-/**
  * @brief The version suffix of a driver library file name.
  *
  * @param[in] fileName  E.g. "libze_intel_gpu.so.1.17.39980".

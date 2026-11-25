@@ -251,7 +251,7 @@ int main(int argc, char *argv[])
 	setCommandLabel(argc > 1 ? std::string_view{argv[1]} : std::string_view{"default view"});
 	// Before the watchdog starts the first thread: the getters read it, see RunAccess.
 	setRunAccess({.held = currentPrivileges(),
-				  .zeInitAllowed = zeInitEnabledBy(getEnv(std::string{ENABLE_ZEINIT_ENV}.c_str()))});
+				  .zeInitAllowed = !zeInitDisabledBy(getEnv(std::string{DISABLE_ZEINIT_ENV}.c_str()))});
 	xpum::watchdog::Watchdog watchdog{xpum::watchdog::initialTimeout(timeoutOption), onWatchdogExpiry};
 	xpum::watchdog::applyDefaultTimeout(watchdog, timeoutOption, hostGpuCount);
 	// A large AMC FRU table is read in many parts; each one is progress, not a hang.
@@ -273,9 +273,8 @@ int main(int argc, char *argv[])
 		}
 	}
 
-	if (runAccess().zeInitAllowed) {
-		DBG("{} is set: requests for compute-only data may initialize the compute runtime (zeInit).\n",
-			ENABLE_ZEINIT_ENV);
+	if (!runAccess().zeInitAllowed) {
+		DBG("{} is set: the compute runtime (zeInit) is never initialized.\n", DISABLE_ZEINIT_ENV);
 	}
 
 	// Sync the library's log level now; Level Zero itself is brought up per

@@ -1005,10 +1005,9 @@ TEST_SUITE("query command line")
 		CHECK(driverFor({"help"}) == DriverMode::None);
 		CHECK(driverFor({"-h"}) == DriverMode::None);
 		CHECK(driverFor({"--help"}) == DriverMode::None);
-		// The report is sysman-only: its compute-only rows read "N/A (needs zeInit)".
-		CHECK(driverFor({}) == DriverMode::SysmanOnly);
-		CHECK(driverFor({"--json"}) == DriverMode::SysmanOnly);
-		CHECK(driverFor({"--display", "MEMORY"}) == DriverMode::SysmanOnly);
+		CHECK(driverFor({}) == DriverMode::Full);
+		CHECK(driverFor({"--json"}) == DriverMode::Full);
+		CHECK(driverFor({"--display", "MEMORY"}) == DriverMode::Full);
 	}
 
 	TEST_CASE("the command is named query and its help prints")

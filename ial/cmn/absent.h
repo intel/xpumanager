@@ -76,8 +76,8 @@ inline constexpr std::string_view NEEDS_ZEINIT = "needs zeInit";
 [[nodiscard]] nlohmann::ordered_json jsonForData(nlohmann::ordered_json json);
 
 /**
- * @brief Whether this run left the compute runtime out: the user asked for no compute-only data,
- *        or ENABLE_ZEINIT_ENV is not set.
+ * @brief Whether this run left the compute runtime out: DISABLE_ZEINIT_ENV is set, or the command
+ *        must stay on sysman (config --reset).
  *
  * Only then is "needs zeInit" the reason a compute-only value is absent: when zeInit was asked
  * for but failed, the value is absent for a reason the run cannot name.
@@ -105,6 +105,8 @@ inline constexpr std::string_view NEEDS_ZEINIT = "needs zeInit";
  * @brief Whether @p result says a value is absent only because the run did not start zeInit.
  *
  * @param[in] result A read's result.
+ *
+ * Records Unavailable::ComputeRuntime when it returns true, so the run says why once.
  *
  * @retval true  ZE_RESULT_ERROR_UNINITIALIZED and computeRuntimeWithheld().
  * @retval false Otherwise.

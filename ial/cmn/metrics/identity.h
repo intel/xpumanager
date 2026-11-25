@@ -256,7 +256,6 @@ inline std::span<const QueryMetric> getIdentityMetrics() noexcept
 						   "and stepping; newer devices have higher values",
 			.source = MetricSource::Static,
 			.groups = MetricGroup::IDENTITY,
-			.needsComputeRuntime = true,
 			.getter = [](devInfo &d, MetricValue &out, const MetricCache &) -> ze_result_t {
 				ze_device_ip_version_ext_t ip{};
 				ip.stype = ZE_STRUCTURE_TYPE_DEVICE_IP_VERSION_EXT;
