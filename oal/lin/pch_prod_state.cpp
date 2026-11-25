@@ -25,9 +25,9 @@ constexpr GUID MKHI_GUID = {
 };
 
 constexpr int TEE_RETRY_DELAY_MS = 50;
-// Firmware may take up to 120 ms to answer GET_PCH_INFO.
-constexpr uint32_t TEE_READ_TIMEOUT_MS = 120U;
-constexpr uint32_t TEE_WRITE_TIMEOUT_MS = 120U;
+// mei_csc polls for replies instead of using an interrupt, and its interval can grow to 500 ms.
+constexpr uint32_t TEE_READ_TIMEOUT_MS = 500U;
+constexpr uint32_t TEE_WRITE_TIMEOUT_MS = 500U;
 constexpr int TEE_RETRY_COUNT = 3;
 
 } // namespace
