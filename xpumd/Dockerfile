@@ -72,16 +72,16 @@ RUN dpkg -i ./*.deb  &&  ls -l /usr/lib/x86_64-linux-gnu/libig*.so.*
 FROM builder-base AS builder-deb
 
 # driver stack DEB package versions
-ARG IGC_CORE_VERSION=2.42.6+23070
-ARG COMPUTE_RUNTIME_RELEASE=26.40.40196.8
+ARG IGC_CORE_VERSION=2.43.9+23453
+ARG COMPUTE_RUNTIME_RELEASE=26.44.40734.8
 ARG LIBIGDGMM12_VERSION=22.10.2
 ARG LEVEL_ZERO_VERSION=1.34.0
 
 # Git repo tags & commit hashes to match against them for IGSC source build
-ARG IGSC_VERSION=V1.3.1
-ARG IGSC_COMMIT=483f0b91d4636cbdc8f0503343f858ff2da45432
-ARG METEE_VERSION=6.2.4
-ARG METEE_COMMIT=2e9390294f47c3d88590cb4a6e0293e31fd4a9db
+ARG IGSC_VERSION=V1.3.2
+ARG IGSC_COMMIT=06273c4defa44275c5ab93332499506b5a078760
+ARG METEE_VERSION=6.2.6
+ARG METEE_COMMIT=15e93551dcaffb04b71b659475f72b1664305f87
 
 # SHA256 checksums for packages
 ARG CHECKSUMS_LOADER=checksums-loader.txt
@@ -268,7 +268,7 @@ ARG LIBIGDGMM12_COMMIT=733c91a19baa65c40f4b1cf95a3991cc8c84d866
 ARG LEVEL_ZERO_VERSION=1.34.0
 
 # The Graphics Compiler is NOT taken from the manifest to avoid compiling it from sources, too.
-ARG IGC_CORE_VERSION=2.40.13+22418
+ARG IGC_CORE_VERSION=2.43.9+23453
 
 # SHA256 checksums for the Graphics Compiler and the Level-Zero loader packages.
 ARG CHECKSUMS_IGC=checksums-igc.txt
