@@ -279,6 +279,7 @@ private:
 	uint8_t fwUpdComponent(uint8_t comp);
 	fwuTransferResult fwUpdWaitForReadyXfer();
 	uint8_t fwUpdUpdateComponentResp();
+	void fwUpdPlanSvnDelay(const std::vector<uint8_t> &comps);
 
 	// pldm FwUpdate Command Helper
 	uint8_t fwReqUpdate();
@@ -300,6 +301,8 @@ private:
 	// Capabilities and components of the last GetFirmwareParameters response, for the SVN state
 	amcFwParamTable mFwParamTable;
 	uint8_t readFwParamTable();
+	// ComponentIdentifiers whose UpdateComponent requests the Security Revision Number Delayed Update
+	std::vector<uint16_t> mSvnDelayComps;
 	struct fwuStageState;
 	fwuTransferResult readFromFD();
 	void fwUpdReportStageTimeout(const fwuStageState &st);

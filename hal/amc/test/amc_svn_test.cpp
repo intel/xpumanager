@@ -4,7 +4,7 @@
  *
  */
 
-// Security revision number (SVN) state of an AMC (DSP0267 section 12.19), against a scripted AMC
+// Security revision number (SVN) state and delayed update of an AMC (DSP0267), against a scripted AMC
 
 #include "amc_simulator.h"
 #include "pldm.h"
@@ -142,6 +142,11 @@ std::vector<uint8_t> fwParamsPayload(uint32_t fdCaps, const std::vector<PayloadC
 	return p;
 }
 
+amcSvnImage image(uint16_t identifier, bool supportsSvnUpdate = true)
+{
+	return {COMP_CLASS_FIRMWARE, identifier, supportsSvnUpdate};
+}
+
 } // namespace
 
 TEST_CASE("The component table is read whatever the version strings hold")
@@ -200,6 +205,65 @@ TEST_CASE("A component table cut off before its last component is not complete")
 	const amcFwParamTable none = amcParseFwParamTable(fwParamsPayload(kFdSvn, {}));
 	CHECK(none.complete);
 	CHECK(amcSvnStateOf(none) == amcSvnState::Unsupported);
+}
+
+TEST_CASE("The SVN update is delayed only where the FD, its component and the new image all support it")
+{
+	const amcFwParamTable table = amcParseFwParamTable(
+		fwParamsPayload(kFdSvn, {{4, kCompLatest}, {6, kCompPending}, {8, kCompNoSvn}, {0xA, kCompNoSvn}}));
+	REQUIRE(table.complete);
+	struct Case
+	{
+		const char *name;
+		amcFwParamTable table;
+		std::vector<amcSvnImage> images;
+		std::vector<uint16_t> delayed;
+	};
+	amcFwParamTable noFdBit = table;
+	noFdBit.fdCapabilities = kFdNoSvn;
+	const std::vector<Case> cases = {
+		{"every gate open", table, {image(4), image(6)}, {4, 6}},
+		{"FD bit 9 clear (as AMC 1.2.8 running the update)", noFdBit, {image(4), image(6)}, {}},
+		{"component bit 3 clear", table, {image(8), image(0xA)}, {}},
+		{"package image without ComponentOptions bit 3 (as the 1.2.13 package)", table, {image(4, false)}, {}},
+		{"component the FD does not report", table, {image(0x55)}, {}},
+		{"mixed", table, {image(4), image(8), image(6, false)}, {4}},
+	};
+	for (const Case &tc : cases) {
+		CAPTURE(tc.name);
+		const amcSvnDelayPlan plan = amcPlanSvnDelay(tc.table, tc.images);
+		CHECK(plan.delayed == tc.delayed);
+		CHECK_FALSE(plan.tableUnreadable);
+	}
+}
+
+TEST_CASE("An unreadable component table does not let the AMC raise its SVN: the delay is requested anyway")
+{
+	const std::vector<uint8_t> whole = fwParamsPayload(kFdSvn, {{4, kCompLatest}, {6, kCompPending}});
+	const std::vector<amcSvnImage> images = {image(4), image(6), image(8, false)};
+
+	// FD bit 9 set, table cut off: every component whose image supports it
+	const amcFwParamTable cut = amcParseFwParamTable(std::vector<uint8_t>(whole.begin(), whole.end() - 10));
+	amcSvnDelayPlan plan = amcPlanSvnDelay(cut, images);
+	CHECK(plan.tableUnreadable);
+	CHECK(plan.delayed == std::vector<uint16_t>{4, 6});
+
+	// Response not readable at all, so FD bit 9 is unknown: the same
+	std::vector<uint8_t> error = whole;
+	error[0] = PLDM_ERROR_INVALID_DATA;
+	plan = amcPlanSvnDelay(amcParseFwParamTable(error), images);
+	CHECK(plan.tableUnreadable);
+	CHECK(plan.delayed == std::vector<uint16_t>{4, 6});
+	plan = amcPlanSvnDelay(amcParseFwParamTable({}), images);
+	CHECK(plan.delayed == std::vector<uint16_t>{4, 6});
+}
+
+TEST_CASE("UpdateComponent carries the SVN delay in bit 2 of UpdateOptionFlags, next to Force Update in bit 0")
+{
+	CHECK(amcUpdateOptionFlags(false, false) == 0x0);
+	CHECK(amcUpdateOptionFlags(true, false) == 0x1);
+	CHECK(amcUpdateOptionFlags(false, true) == 0x4);
+	CHECK(amcUpdateOptionFlags(true, true) == 0x5); // --force keeps the delay
 }
 
 TEST_CASE("An incomplete component table is reported as an unreadable SVN state")

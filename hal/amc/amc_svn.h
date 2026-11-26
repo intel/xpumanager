@@ -14,14 +14,14 @@
 /**
  * @brief Security revision number (SVN) state of an AMC, from its GetFirmwareParameters response
  *
- * The SVN is the lowest security revision of firmware the AMC accepts (DSP0267 section 12.19). It is
- * pending when the AMC reports it as not yet at the level of the firmware it runs.
+ * The SVN is the lowest security revision of firmware the AMC accepts (DSP0267 section 12.19). An
+ * update that delays the SVN update, as updatefw does, leaves it pending until it is committed.
  */
 enum class amcSvnState
 {
 	Unsupported, // The AMC, or every component of it, does not support SVN update requests
 	Latest,		 // Every component that supports SVN update requests is at the latest level
-	Pending		 // At least one component's SVN is not at the latest level
+	Pending		 // At least one component's SVN is not at the latest level and can be committed
 };
 
 /**
@@ -51,8 +51,31 @@ struct amcFwParamTable
 	bool complete = false; // Every one of componentCount entries was read whole
 };
 
+/**
+ * @brief The package side of one component being updated, for amcPlanSvnDelay()
+ */
+struct amcSvnImage
+{
+	uint16_t classification = 0;
+	uint16_t identifier = 0;
+	bool supportsSvnUpdate = false; // ComponentOptions bit 3 of its image in the package (Table 6)
+};
+
+/**
+ * @brief Components whose UpdateComponent requests the Security Revision Number Delayed Update
+ */
+struct amcSvnDelayPlan
+{
+	std::vector<uint16_t> delayed; // ComponentIdentifiers
+	bool tableUnreadable = false;  // The FD's component table could not be read; see amcPlanSvnDelay()
+};
+
 [[nodiscard]] amcFwParamTable amcParseFwParamTable(std::span<const uint8_t> payload);
+[[nodiscard]] const amcFwParamComp *amcFindFwParamComp(const amcFwParamTable &table, uint16_t classification,
+													   uint16_t identifier);
 [[nodiscard]] std::vector<amcFwParamComp> amcPendingSvnComps(const amcFwParamTable &table);
 [[nodiscard]] amcSvnState amcSvnStateOf(const amcFwParamTable &table);
+[[nodiscard]] amcSvnDelayPlan amcPlanSvnDelay(const amcFwParamTable &table, const std::vector<amcSvnImage> &images);
+[[nodiscard]] uint32_t amcUpdateOptionFlags(bool forceUpdate, bool delaySvn);
 
 #endif // __AMC_SVN_H

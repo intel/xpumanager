@@ -49,7 +49,7 @@ amc_transport_test = executable(
 
 test('amc_transport_test', amc_transport_test, timeout: 120)
 
-# Security revision number (SVN) state (DSP0267 section 12.19), against the same scripted AMC
+# Security revision number (SVN) state and delayed update (DSP0267), against the same scripted AMC
 amc_svn_test = executable(
   'amc_svn_test',
   'amc_svn_test.cpp',

@@ -16,6 +16,8 @@
 #define FWU_MAXIMUM_OUTSTANDING_TRANSFER_REQ 1
 #define FWU_PACKAGE_DATALENGTH 0
 #define FWU_FORCEUPDATE 1
+// UpdateComponent UpdateOptionFlags bit 2 - Security Revision Number Delayed Update (DSP0267 Table 31)
+#define FWU_SVN_DELAYED_UPDATE (1u << 2)
 // GetFirmwareParameters FD CapabilitiesDuringUpdate bit 9 - security revision number update request
 // support (DSP0267 Table 18)
 #define FWU_FD_CAP_SVN_UPDATE_REQUEST (1u << 9)

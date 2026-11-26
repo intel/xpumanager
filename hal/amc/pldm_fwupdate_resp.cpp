@@ -311,6 +311,18 @@ uint8_t pldm::fwUpdUpdateComponentResp()
 		DBG("FWU : Force update was requested but the FD did not enable it (UpdateOptionFlagsEnabled 0x{:08x})\n",
 			flagsEnabled);
 	}
+	if (mUpdComp.updateoptionflags & FWU_SVN_DELAYED_UPDATE) {
+		if (flagsEnabled & FWU_SVN_DELAYED_UPDATE) {
+			DBG("FWU : SVN update of component 0x{:04x} delayed\n", mUpdComp.id);
+		} else {
+			// What the FD then does with the SVN is up to it; an AMC commits it only on UpdateSecurityRevision
+			DBG("FWU : AMC of GPU {} did not enable the Security Revision Number Delayed Update for component "
+				"0x{:04x} (UpdateOptionFlagsEnabled 0x{:08x})\n",
+				mGpuBdf, mUpdComp.id, flagsEnabled);
+		}
+		DBG("FWU : UpdateComponent response payload:\n");
+		hexdump(mFwuRxPayload.data(), static_cast<unsigned int>(mFwuRxPayload.size()));
+	}
 
 	mFwuEstTimeBeforeReqFwDataSec =
 		static_cast<uint16_t>(mFwuRxPayload[BYTE_7] | (static_cast<uint16_t>(mFwuRxPayload[BYTE_8]) << 8));

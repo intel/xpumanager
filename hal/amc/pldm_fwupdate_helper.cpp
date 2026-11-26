@@ -154,8 +154,10 @@ uint8_t pldm::fwUpdComp()
 	// ComponentOptions field of the package header. Force is only asserted when the user
 	// explicitly requested it via --force AND the input firmware package advertises the capability. The
 	// upfront check in fwUpdInitialize() guarantees the second condition when
-	// mForceUpdate is true, so a simple ternary is safe here.
-	mUpdComp.updateoptionflags = mForceUpdate ? FWU_FORCEUPDATE : 0;
+	// mForceUpdate is true, so a simple ternary is safe here. Bit 2 asks the FD to keep its security
+	// revision number for a component fwUpdPlanSvnDelay() chose (DSP0267 Table 31).
+	mUpdComp.updateoptionflags =
+		amcUpdateOptionFlags(mForceUpdate, std::ranges::find(mSvnDelayComps, mUpdComp.id) != mSvnDelayComps.end());
 	mUpdComp.verStrType = pkg->compImagesInfo.compImages[mCurComp].verStrType;
 	mUpdComp.verStrLen = pkg->compImagesInfo.compImages[mCurComp].verStrLen;
 	memcpy(mUpdComp.verStr, pkg->compImagesInfo.compImages[mCurComp].verStr, mUpdComp.verStrLen);
