@@ -16,6 +16,12 @@
 #define FWU_MAXIMUM_OUTSTANDING_TRANSFER_REQ 1
 #define FWU_PACKAGE_DATALENGTH 0
 #define FWU_FORCEUPDATE 1
+// GetFirmwareParameters FD CapabilitiesDuringUpdate bit 9 - security revision number update request
+// support (DSP0267 Table 18)
+#define FWU_FD_CAP_SVN_UPDATE_REQUEST (1u << 9)
+// ComponentParameterTable entry CapabilitiesDuringUpdate (DSP0267 Table 19)
+#define FWU_COMP_CAP_SVN_UPDATE_REQUEST (1u << 3) // the component supports SVN update requests
+#define FWU_COMP_CAP_SVN_NOT_LATEST (1u << 4)	  // the SVN is not at the latest level; valid only with bit 3
 
 #define COMPONENTCLASSIFICATIONINDEX 0x00
 

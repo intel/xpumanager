@@ -85,8 +85,10 @@ uint8_t pldm::fwUpdateResp(uint8_t cmd, uint8_t id)
 	case GET_FIRMWARE_PARAMETERS:
 		ret = pldmFwUpdateRespPayload(cmd, id);
 		if (ret == PLDM_SUCCESS) {
-			// The response is longer than respPayload; parseFwParamResponse() walks the full payload.
+			// The response is longer than respPayload; parseFwParamResponse() walks the full payload for the
+			// version, and the component table is kept for the SVN state (getSvnState())
 			mFwParamRawData = mFwuRxPayload;
+			mFwParamTable = amcParseFwParamTable(mFwParamRawData);
 		}
 		break;
 

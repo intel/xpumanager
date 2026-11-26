@@ -1,0 +1,240 @@
+/*
+ * Copyright (C) 2026 Intel Corporation
+ * SPDX-License-Identifier: MIT
+ *
+ */
+
+// Security revision number (SVN) state of an AMC (DSP0267 section 12.19), against a scripted AMC
+
+#include "amc_simulator.h"
+#include "pldm.h"
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+// debug.h (through pldm.h) defines INFO for logging, and doctest defines its own INFO(expr); the tests
+// use neither, so the logging one is dropped before doctest is included
+#undef INFO
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include <doctest/doctest.h>
+
+namespace {
+
+/**
+ * @brief A card on a simulated AMC; the simulator stays reachable after the card takes ownership of it
+ */
+struct Card
+{
+	Card() : Card(std::make_unique<AmcSimulator>()) {}
+
+	AmcSimulator *amc;
+	pldm card;
+
+private:
+	explicit Card(std::unique_ptr<AmcSimulator> sim) : amc(sim.get()), card(std::move(sim), "0000:03:00.0")
+	{
+		// amclib's card lease starts this when it locks the bus; requests are refused without it
+		card.mLeaseLimits.start();
+		amcCollisionBudget().reset();
+	}
+};
+
+} // namespace
+
+namespace {
+
+/**
+ * @brief Number of PLDM for Firmware Update (DSP0267) requests with this command; GetFirmwareParameters
+ *        shares its command code with GetTID of PLDM base, so the PLDM type is matched too
+ */
+size_t fwuCount(const AmcSimulator &amc, uint8_t cmd)
+{
+	size_t n = 0;
+	for (const auto &r : amc.requests()) {
+		n += (r.msgType == PLDM_OVER_MCTP && (r.pldmType & 0x3F) == PLDM_FIRMWARE_UPDATE && r.cmd == cmd) ? 1 : 0;
+	}
+	return n;
+}
+
+// CapabilitiesDuringUpdate of an AMC with SVN control (bit 9), and of components that support SVN update
+// requests (bit 3) with the SVN at the latest level or pending (bit 4)
+constexpr uint32_t kFdSvn = 0x21F;
+constexpr uint32_t kFdNoSvn = 0x1F;
+constexpr uint32_t kCompLatest = 0x9;
+constexpr uint32_t kCompPending = 0x19;
+constexpr uint32_t kCompNoSvn = 0x1;
+
+} // namespace
+
+TEST_CASE("The SVN state of an AMC is read from its GetFirmwareParameters response")
+{
+	struct Case
+	{
+		const char *name;
+		uint32_t fdCaps;
+		std::vector<AmcSimulator::FwComp> comps;
+		amcSvnState expected;
+	};
+	const std::vector<Case> cases = {
+		{"no SVN control (as AMC 1.2.8)", kFdNoSvn, {{4, kCompNoSvn}, {6, kCompNoSvn}}, amcSvnState::Unsupported},
+		{"SVN control, nothing pending (as AMC 1.2.10)",
+		 kFdSvn,
+		 {{4, kCompLatest}, {8, kCompNoSvn}},
+		 amcSvnState::Latest},
+		{"one component pending", kFdSvn, {{4, kCompLatest}, {6, kCompPending}}, amcSvnState::Pending},
+		{"FD bit set but no component supports it", kFdSvn, {{4, kCompNoSvn}}, amcSvnState::Unsupported},
+		{"bit 4 without bit 3 is not pending", kFdSvn, {{4, kCompLatest}, {6, 0x11}}, amcSvnState::Latest},
+	};
+	for (const Case &tc : cases) {
+		CAPTURE(tc.name);
+		Card c;
+		REQUIRE(c.card.initialize() == PLDM_SUCCESS);
+		c.amc->setFirmwareParameters(tc.fdCaps, tc.comps);
+		amcSvnState state = amcSvnState::Pending;
+		REQUIRE(c.card.getSvnState(state) == PLDM_SUCCESS);
+		CHECK(state == tc.expected);
+		CHECK(fwuCount(*c.amc, UPDATE_SECURITY_REVISION) == 0); // reading the state changes nothing
+		CHECK(c.amc->problems().empty());
+	}
+}
+
+namespace {
+
+/**
+ * @brief A GetFirmwareParameters payload, from the completion code on (DSP0267 Tables 18 and 19)
+ *
+ * Each component is written with an active version string of the given bytes and type, and no pending one.
+ */
+struct PayloadComp
+{
+	uint16_t identifier = 0;
+	uint32_t capabilities = 0;
+	std::vector<uint8_t> version = {'1', '.', '2'};
+	uint16_t classification = 0x000A;
+	uint8_t versionType = 1; // ASCII
+};
+
+std::vector<uint8_t> fwParamsPayload(uint32_t fdCaps, const std::vector<PayloadComp> &comps, uint16_t count = 0xFFFF)
+{
+	std::vector<uint8_t> p = {PLDM_SUCCESS};
+	for (int i = 0; i < 4; i++) {
+		p.push_back(static_cast<uint8_t>(fdCaps >> (8 * i)));
+	}
+	const uint16_t n = count == 0xFFFF ? static_cast<uint16_t>(comps.size()) : count;
+	p.push_back(static_cast<uint8_t>(n & 0xFF));
+	p.push_back(static_cast<uint8_t>(n >> 8));
+	p.insert(p.end(), {1, 3, 1, 0, 'S', 'E', 'T'}); // image set: active "SET", no pending
+	for (const PayloadComp &c : comps) {
+		std::vector<uint8_t> e(39, 0);
+		e[0] = static_cast<uint8_t>(c.classification & 0xFF);
+		e[1] = static_cast<uint8_t>(c.classification >> 8);
+		e[2] = static_cast<uint8_t>(c.identifier & 0xFF);
+		e[3] = static_cast<uint8_t>(c.identifier >> 8);
+		e[9] = c.versionType;
+		e[10] = static_cast<uint8_t>(c.version.size());
+		for (int i = 0; i < 4; i++) {
+			e[35 + i] = static_cast<uint8_t>(c.capabilities >> (8 * i));
+		}
+		p.insert(p.end(), e.begin(), e.end());
+		p.insert(p.end(), c.version.begin(), c.version.end());
+	}
+	return p;
+}
+
+} // namespace
+
+TEST_CASE("The component table is read whatever the version strings hold")
+{
+	struct Case
+	{
+		const char *name;
+		PayloadComp comp;
+	};
+	const std::vector<Case> cases = {
+		{"ASCII version", {4, kCompPending}},
+		{"empty version string", {4, kCompPending, {}}},
+		{"version that is not printable ASCII", {4, kCompPending, {0x01, 0xFF, 0x80}}},
+		{"UTF-16LE version", {4, kCompPending, {'1', 0, '.', 0, '2', 0}, 0x000A, 4}},
+		{"no firmware-class component", {4, kCompPending, {'1'}, 0x0006}},
+	};
+	for (const Case &tc : cases) {
+		CAPTURE(tc.name);
+		const amcFwParamTable t = amcParseFwParamTable(fwParamsPayload(kFdSvn, {tc.comp, {6, kCompLatest}}));
+		CHECK(t.headerValid);
+		CHECK(t.complete);
+		CHECK(t.fdCapabilities == kFdSvn);
+		REQUIRE(t.comps.size() == 2);
+		CHECK(t.comps[0].identifier == 4);
+		CHECK(t.comps[0].classification == tc.comp.classification);
+		CHECK(t.comps[0].capabilities == kCompPending);
+		CHECK(t.comps[1].identifier == 6);
+		CHECK(amcSvnStateOf(t) == amcSvnState::Pending);
+	}
+}
+
+TEST_CASE("A component table cut off before its last component is not complete")
+{
+	const std::vector<uint8_t> whole = fwParamsPayload(kFdSvn, {{4, kCompLatest}, {6, kCompPending}});
+	// Cut in the second entry's fixed part, then in its version string
+	for (const size_t cut : {whole.size() - 10, whole.size() - 1}) {
+		CAPTURE(cut);
+		const std::vector<uint8_t> part(whole.begin(), whole.begin() + static_cast<std::ptrdiff_t>(cut));
+		const amcFwParamTable t = amcParseFwParamTable(part);
+		CHECK(t.headerValid);
+		CHECK_FALSE(t.complete);
+		CHECK(t.componentCount == 2);
+		CHECK(t.comps.size() == 1); // the pending component is the one missing
+	}
+	// An FD that reports more components than it sends
+	CHECK_FALSE(amcParseFwParamTable(fwParamsPayload(kFdSvn, {{4, kCompLatest}}, 2)).complete);
+	// No components, cut off in the image set version string ("SET")
+	const std::vector<uint8_t> noComps = fwParamsPayload(kFdSvn, {});
+	CHECK_FALSE(amcParseFwParamTable(std::vector<uint8_t>(noComps.begin(), noComps.end() - 2)).complete);
+	// An error completion code or a short header has no table at all
+	std::vector<uint8_t> error = whole;
+	error[0] = PLDM_ERROR_INVALID_DATA;
+	CHECK_FALSE(amcParseFwParamTable(error).headerValid);
+	CHECK_FALSE(amcParseFwParamTable(std::vector<uint8_t>(whole.begin(), whole.begin() + 10)).headerValid);
+	// No components is a complete, empty table
+	const amcFwParamTable none = amcParseFwParamTable(fwParamsPayload(kFdSvn, {}));
+	CHECK(none.complete);
+	CHECK(amcSvnStateOf(none) == amcSvnState::Unsupported);
+}
+
+TEST_CASE("An incomplete component table is reported as an unreadable SVN state")
+{
+	Card c;
+	REQUIRE(c.card.initialize() == PLDM_SUCCESS);
+	c.amc->setFirmwareParameters(kFdSvn, {{4, kCompLatest}, {6, kCompPending}});
+	// Header (11 bytes) and the first entry (39 bytes and an 8-byte version) only
+	c.amc->cutFirmwareParameters(11 + 39 + 8);
+	amcSvnState state = amcSvnState::Pending;
+	CHECK(c.card.getSvnState(state) == PLDM_ERROR);
+}
+
+TEST_CASE("Discovery reads the AMC firmware version and SVN state with one GetFirmwareParameters")
+{
+	Card c;
+	REQUIRE(c.card.initialize() == PLDM_SUCCESS);
+	c.amc->setFirmwareParameters(kFdSvn, {{4, kCompPending}});
+	char version[64] = {};
+	size_t size = sizeof(version);
+	REQUIRE(c.card.getAmcVersion(version, &size) == PLDM_SUCCESS);
+	amcSvnState state = amcSvnState::Latest;
+	REQUIRE(c.card.getSvnState(state) == PLDM_SUCCESS);
+	CHECK(state == amcSvnState::Pending);
+	CHECK(fwuCount(*c.amc, GET_FIRMWARE_PARAMETERS) == 1);
+}
+
+TEST_CASE("The SVN state read on its own sends its own GetFirmwareParameters")
+{
+	// discovery --dump 54: no version read before it
+	Card c;
+	REQUIRE(c.card.initialize() == PLDM_SUCCESS);
+	c.amc->setFirmwareParameters(kFdSvn, {{4, kCompLatest}});
+	amcSvnState state = amcSvnState::Pending;
+	REQUIRE(c.card.getSvnState(state) == PLDM_SUCCESS);
+	CHECK(state == amcSvnState::Latest);
+	CHECK(fwuCount(*c.amc, GET_FIRMWARE_PARAMETERS) == 1);
+}

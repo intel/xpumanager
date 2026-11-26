@@ -290,6 +290,33 @@ int amcupd::amcGetTdp(const std::string &gpuBDF, char *tdp, size_t *bufferSize)
 }
 
 /**
+ * @brief Get the security revision number (SVN) state of the AMC card associated with a GPU BDF
+ *
+ * @param [in]  gpuBDF The BDF string of the GPU
+ * @param [out] state  Unsupported, Latest or Pending
+ * @return int AMC_SUCCESS on success, AMC_ERROR on failure
+ */
+int amcupd::amcGetSvnState(const std::string &gpuBDF, amcSvnState &state)
+{
+	ze_result_t initResult = init();
+	if (initResult != ZE_RESULT_SUCCESS) {
+		if (initResult != ZE_RESULT_ERROR_INSUFFICIENT_PERMISSIONS) {
+			ERR("Failed to initialize AMC devices before querying the SVN state\n");
+		}
+		return AMC_ERROR;
+	}
+
+	amclib *amc = getAmcObj();
+	int cardIndex = amc->amcGetIndex(gpuBDF);
+	if (cardIndex < 0) {
+		DBG("No AMC card found for BDF {}\n", gpuBDF.c_str());
+		return AMC_ERROR;
+	}
+
+	return amc->amcGetSvnState(static_cast<uint8_t>(cardIndex), state);
+}
+
+/**
  * @brief Prepares the AMC (Add-in Management Controller) for firmware update
  *
  * This function performs pre-update operations including opening the I2C

@@ -16,6 +16,7 @@
 #include "pldm_platform.h"
 #include "pldm_pdr_manager.h"
 #include "pldm_amc_gpu_reset.h"
+#include "amc_svn.h"
 #include <i2c_interface.h>
 #include <atomic>
 #include <chrono>
@@ -296,6 +297,9 @@ private:
 	std::vector<uint8_t> mFwParamRawData; // PLDM payload of the GetFirmwareParameters response
 	std::string mFwParamActiveVersion;	  // ActiveComponentImageSetVersionString
 	bool mFwParamsInitialized;
+	// Capabilities and components of the last GetFirmwareParameters response, for the SVN state
+	amcFwParamTable mFwParamTable;
+	uint8_t readFwParamTable();
 	struct fwuStageState;
 	fwuTransferResult readFromFD();
 	void fwUpdReportStageTimeout(const fwuStageState &st);
@@ -387,6 +391,7 @@ public:
 	uint8_t getFruPartNum(char *partNumber, size_t &bufferSize);
 	uint8_t getFruTdp(char *tdp, size_t &bufferSize);
 	uint8_t getAmcVersion(char *version, size_t *bufferSize);
+	uint8_t getSvnState(amcSvnState &state);
 	~pldm() { cleanup(); }
 
 	// pldm Base APIs

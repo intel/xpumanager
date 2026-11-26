@@ -15,6 +15,8 @@
 
 // One row of the PLDM ComponentIdentifier to firmware type mapping, defined in firmware.cpp.
 struct compositeComponentMap;
+// Security revision number state of an AMC, defined in hal/amc/amc_svn.h
+enum class amcSvnState;
 
 class LIBXPUM_API firmware : public sysman
 {
@@ -56,6 +58,7 @@ public:
 	ze_result_t getAmcPartNumber(const char *bdfStr, char *partNum, uint32_t size);
 	ze_result_t getAmcTdp(const char *bdfStr, char *tdp, size_t *bufferSize);
 	ze_result_t getAmcTdpWatts(const char *bdfStr, uint32_t *watts);
+	ze_result_t getAmcSvnState(const char *bdfStr, amcSvnState *state);
 	int getAmcIndex(std::string gpuBdfStr);
 	bool hasAmcFirmware();
 	void setZesDriver(zes_driver_handle_t zesD) { zesDriver = zesD; }

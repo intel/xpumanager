@@ -180,6 +180,7 @@ static const std::array<discoveryDumpStruct, TOTAL_DISC_DUMPS> DISC_DUMP_CMDS{{
 	{&cmdDiscovery::memoryVendor, "Memory Vendor"},									 // 51
 	{&cmdDiscovery::kernelDriverVersion, "KMD Version"},							 // 52
 	{&cmdDiscovery::tdp, "Thermal Design Power"},									 // 53
+	{&cmdDiscovery::amcSvnStatus, "AMC Firmware SVN State"},						 // 54
 }};
 /**
  * @brief Helper function to convert internal JSON keys to user-friendly display names
@@ -242,6 +243,7 @@ std::string getDisplayName(const std::string &key)
 		{"pcie_max_bandwidth", "PCIe Max Bandwidth"},
 		{"amc_firmware_name", "AMC Firmware Name"},
 		{"amc_firmware_version", "AMC Firmware Version"},
+		{"amc_firmware_svn_state", "AMC Firmware SVN State"},
 		{"gfx_pscbin_firmware_name", "GFX PSCBIN Firmware Name"},
 		{"gfx_pscbin_firmware_version", "GFX PSCBIN Firmware Version"},
 		{"oprom_code_firmware_name", "OPROM CODE Firmware Name"},
@@ -451,6 +453,7 @@ void DiscoveryTextPrinter::print(nlohmann::ordered_json *jsonObj)
 			} else { // xpu-smi discovery --device <id> or --device <bdf>
 				addField("amc_firmware_name", "AMC Firmware Name");
 				addField("amc_firmware_version", "AMC Firmware Version");
+				addField("amc_firmware_svn_state", "AMC Firmware SVN State");
 			}
 		}
 
@@ -774,6 +777,9 @@ ze_result_t cmdDiscovery::gatherDeviceProperties(devInfo *d, DeviceProperties &p
 
 		amcFirmwareVersion(d, &outputLine);
 		props["amc_firmware_version"] = outputLine;
+
+		amcSvnStatus(d, &outputLine);
+		props["amc_firmware_svn_state"] = outputLine;
 
 		partNumber(d, &outputLine);
 		props["part_number"] = outputLine;
@@ -2256,6 +2262,55 @@ ze_result_t cmdDiscovery::amcFirmwareVersion(devInfo *d, std::string *outputLine
 		return ZE_RESULT_SUCCESS;
 	}
 	*outputLine = version;
+	return ZE_RESULT_SUCCESS;
+}
+
+/**
+ * @brief Prints the security revision number (SVN) state of the AMC, when user runs discovery --dump 54.
+ *
+ * "Pending" means the AMC reports a component whose SVN is not yet at the level of the firmware it runs,
+ * so it still accepts older firmware for that component.
+ *
+ * @param[in] d Pointer to the device info structure
+ * @param[out] outputLine "Up to date", "Pending", "Not supported", "N/A (Requires Root)", "Unknown" when the
+ *             state cannot be read, or "" when the device has no AMC
+ *
+ * @retval ZE_RESULT_SUCCESS Always
+ */
+ze_result_t cmdDiscovery::amcSvnStatus(devInfo *d, std::string *outputLine)
+{
+	TRACING();
+	*outputLine = "";
+	if (d->dev == nullptr || !d->dev->hasAmc()) {
+		return ZE_RESULT_SUCCESS;
+	}
+	firmware *fw = d->dev->getFirmware();
+	if (fw == nullptr) {
+		return ZE_RESULT_SUCCESS;
+	}
+	amcSvnState state = amcSvnState::Unsupported;
+	const ze_result_t result = fw->getAmcSvnState(d->dev->getPCI()->getBDFStr().c_str(), &state);
+	if (result == ZE_RESULT_ERROR_INSUFFICIENT_PERMISSIONS) {
+		*outputLine = NA_REQUIRES_ROOT;
+		return ZE_RESULT_SUCCESS;
+	}
+	if (result != ZE_RESULT_SUCCESS) {
+		// Unreadable, or an incomplete component table that may hide a pending component
+		DBG("SVN state of the AMC of {} is not available (0x{:X})\n", d->dev->getPCI()->getBDFStr().c_str(), result);
+		*outputLine = "Unknown";
+		return ZE_RESULT_SUCCESS;
+	}
+	switch (state) {
+	case amcSvnState::Latest:
+		*outputLine = "Up to date";
+		break;
+	case amcSvnState::Pending:
+		*outputLine = "Pending";
+		break;
+	case amcSvnState::Unsupported:
+		*outputLine = "Not supported";
+		break;
+	}
 	return ZE_RESULT_SUCCESS;
 }
 

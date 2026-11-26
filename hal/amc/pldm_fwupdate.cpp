@@ -709,6 +709,162 @@ uint8_t pldm::fwUpdInitialize(const char *pkgFilePath)
 }
 
 /**
+ * @brief Read the capabilities and components of a GetFirmwareParameters response (DSP0267 11.2)
+ *
+ * Walks the response header (Table 18) and every ComponentParameterTable entry (Table 19), keeping each
+ * entry's classification, identifier, classification index and CapabilitiesDuringUpdate. Version strings
+ * are only skipped over, so an empty one, one of any string type, or a table without a firmware-class
+ * component does not hide the SVN capabilities. parseFwParamResponse() reads the version separately.
+ *
+ * @param payload PLDM payload of the response, from the completion code on
+ *
+ * @return amcFwParamTable The table; complete is set only when all ComponentCount entries were read whole
+ */
+amcFwParamTable amcParseFwParamTable(std::span<const uint8_t> payload)
+{
+	amcFwParamTable table;
+	// CompletionCode, CapabilitiesDuringUpdate (4), ComponentCount (2), image set version string type and
+	// length, active (bytes 7-8) then pending (bytes 9-10)
+	constexpr size_t kHeaderLen = 11;
+	// Fixed part of a ComponentParameterTable entry, before its two version strings
+	constexpr size_t kEntryFixedLen = 39;
+	const auto u16 = [&](size_t at) { return static_cast<uint16_t>(payload[at] | (payload[at + 1] << 8)); };
+	const auto u32 = [&](size_t at) {
+		return static_cast<uint32_t>(payload[at]) | (static_cast<uint32_t>(payload[at + 1]) << 8) |
+			   (static_cast<uint32_t>(payload[at + 2]) << 16) | (static_cast<uint32_t>(payload[at + 3]) << 24);
+	};
+
+	if (payload.size() < kHeaderLen || payload[0] != PLDM_SUCCESS) {
+		return table;
+	}
+	table.headerValid = true;
+	table.fdCapabilities = u32(1);
+	table.componentCount = u16(5);
+
+	size_t offset = kHeaderLen + payload[8] + payload[10];
+	if (offset > payload.size()) {
+		return table; // cut off in the image set version strings
+	}
+	for (uint16_t i = 0; i < table.componentCount; i++) {
+		if (offset + kEntryFixedLen > payload.size()) {
+			return table;
+		}
+		const size_t entrySize = kEntryFixedLen + payload[offset + 10] + payload[offset + 24];
+		if (offset + entrySize > payload.size()) {
+			return table;
+		}
+		table.comps.push_back({u16(offset), u16(offset + 2), payload[offset + 4], u32(offset + 35)});
+		offset += entrySize;
+	}
+	table.complete = true;
+	return table;
+}
+
+/**
+ * @brief Components of a GetFirmwareParameters table whose security revision is pending
+ *
+ * A component is pending when it supports SVN update requests (bit 3 of its CapabilitiesDuringUpdate,
+ * DSP0267 Table 19) and reports its SVN as not at the latest level (bit 4, valid only with bit 3).
+ *
+ * @param table Table read by amcParseFwParamTable()
+ *
+ * @return std::vector<amcFwParamComp> Copies of the pending entries, in table order
+ */
+std::vector<amcFwParamComp> amcPendingSvnComps(const amcFwParamTable &table)
+{
+	std::vector<amcFwParamComp> pending;
+	constexpr uint32_t kPending = FWU_COMP_CAP_SVN_UPDATE_REQUEST | FWU_COMP_CAP_SVN_NOT_LATEST;
+	for (const auto &c : table.comps) {
+		if ((c.capabilities & kPending) == kPending) {
+			pending.push_back(c);
+		}
+	}
+	return pending;
+}
+
+/**
+ * @brief SVN state of an FD from its GetFirmwareParameters table
+ *
+ * Meaningful only for a complete table: a component missing from a partial one may be the pending one.
+ *
+ * @param table Table read by amcParseFwParamTable()
+ *
+ * @return amcSvnState Unsupported when the FD (bit 9 of its CapabilitiesDuringUpdate, Table 18) or every
+ *         component (bit 3, Table 19) lacks SVN update request support, Pending when a component's SVN is
+ *         not at the latest level, Latest otherwise
+ */
+amcSvnState amcSvnStateOf(const amcFwParamTable &table)
+{
+	if (!(table.fdCapabilities & FWU_FD_CAP_SVN_UPDATE_REQUEST)) {
+		return amcSvnState::Unsupported;
+	}
+	const bool anySupported = std::ranges::any_of(
+		table.comps, [](const amcFwParamComp &c) { return (c.capabilities & FWU_COMP_CAP_SVN_UPDATE_REQUEST) != 0; });
+	if (!anySupported) {
+		return amcSvnState::Unsupported;
+	}
+	return amcPendingSvnComps(table).empty() ? amcSvnState::Latest : amcSvnState::Pending;
+}
+
+/**
+ * @brief Send GetFirmwareParameters and read its component table for an SVN decision
+ *
+ * Unlike getFirmwareParameters(), the version strings are not decoded, so a version the version
+ * display refuses does not stop an SVN decision.
+ *
+ * @return uint8_t PLDM_SUCCESS when the whole table was read, PLDM_ERROR otherwise
+ */
+uint8_t pldm::readFwParamTable()
+{
+	TRACING();
+	mFwParamRawData.clear();
+	mFwParamTable = {};
+	// fwUpdCmd() hands the response to fwUpdateResp(), which fills mFwParamTable from it
+	if (fwUpdCmd(GET_FIRMWARE_PARAMETERS) != PLDM_SUCCESS) {
+		ERR("FWU: GET_FIRMWARE_PARAMETERS command failed on GPU {}\n", mGpuBdf);
+		return PLDM_ERROR;
+	}
+	if (!mFwParamTable.complete) {
+		ERR("The AMC of GPU {} returned an incomplete component table ({} of {} component(s), {} bytes)\n", mGpuBdf,
+			mFwParamTable.comps.size(), mFwParamTable.componentCount, mFwParamRawData.size());
+		return PLDM_ERROR;
+	}
+	return PLDM_SUCCESS;
+}
+
+/**
+ * @brief Read the security revision number (SVN) state of the AMC
+ *
+ * Uses the GetFirmwareParameters response the AMC firmware version was read from, which discovery reads just
+ * before, and sends GetFirmwareParameters only when there is none, as for --dump 54 alone. The AMC is not
+ * changed.
+ *
+ * @param[out] state The SVN state, see amcSvnStateOf()
+ *
+ * @return uint8_t PLDM_SUCCESS, or PLDM_ERROR when the component table cannot be read in full
+ */
+uint8_t pldm::getSvnState(amcSvnState &state)
+{
+	TRACING();
+	// The response the version was read from carries the component table too, so it is not requested again
+	if (!mFwParamTable.headerValid) {
+		if (readFwParamTable() != PLDM_SUCCESS) {
+			return PLDM_ERROR;
+		}
+	} else if (!mFwParamTable.complete) {
+		ERR("The AMC of GPU {} returned an incomplete component table ({} of {} component(s), {} bytes)\n", mGpuBdf,
+			mFwParamTable.comps.size(), mFwParamTable.componentCount, mFwParamRawData.size());
+		return PLDM_ERROR;
+	} else {
+		DBG("FWU: SVN state of GPU {} from the GetFirmwareParameters response read for the version\n", mGpuBdf);
+	}
+	state = amcSvnStateOf(mFwParamTable);
+	DBG("FWU: SVN state of the AMC of GPU {}: {}\n", mGpuBdf,
+		state == amcSvnState::Pending ? "pending" : (state == amcSvnState::Latest ? "latest" : "unsupported"));
+	return PLDM_SUCCESS;
+}
+
+/**
  * @brief Send GET_FIRMWARE_PARAMETERS command and cache the parsed response.
  *
  * Sends PLDM firmware update command GET_FIRMWARE_PARAMETERS (0x02) to the AMC
@@ -730,6 +886,7 @@ uint8_t pldm::getFirmwareParameters()
 	TRACING();
 
 	mFwParamRawData.clear();
+	mFwParamTable = {};
 	mFwParamsInitialized = false;
 	mFwParamActiveVersion.clear();
 

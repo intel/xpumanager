@@ -49,6 +49,20 @@ amc_transport_test = executable(
 
 test('amc_transport_test', amc_transport_test, timeout: 120)
 
+# Security revision number (SVN) state (DSP0267 section 12.19), against the same scripted AMC
+amc_svn_test = executable(
+  'amc_svn_test',
+  'amc_svn_test.cpp',
+  include_directories: [global_inc, amc_inc, oal_inc_dirs, include_directories('../../core', '../../fwupd'), logger_inc],
+  link_with: amc_lib,
+  dependencies: [doctest_dep, levelzero_dep, oal_dep, igsc_dep, nlohmann_json_dep, compat_dep],
+  link_args: is_linux ? ['-pie'] : [],
+  build_by_default: true,
+  install: false,
+)
+
+test('amc_svn_test', amc_svn_test, timeout: 60)
+
 # SIGINT/SIGTERM handling around AMC firmware updates. Uses fork(), so Linux only.
 if is_linux
   amc_update_interrupt_test = executable(

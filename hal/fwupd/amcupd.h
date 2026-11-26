@@ -45,6 +45,7 @@ public:
 	int amcGetPartNumberByBdf(std::string gpuBDF, std::string &partNum);
 	[[nodiscard]] std::optional<std::string> amcGetSerialNumberByBdf(const std::string &gpuBDF);
 	int amcGetTdp(const std::string &gpuBDF, char *tdp, size_t *bufferSize);
+	int amcGetSvnState(const std::string &gpuBDF, amcSvnState &state);
 };
 
 #endif

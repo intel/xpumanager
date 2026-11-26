@@ -737,6 +737,27 @@ int amclib::amcGetTdp(uint8_t cardNum, char *tdp, size_t *bufferSize)
 	return AMC_SUCCESS;
 }
 
+/**
+ * @brief Get the security revision number (SVN) state of an AMC card
+ *
+ * @param [in]  cardNum Card number to query (0-based index, must be less than numCards)
+ * @param [out] state   Unsupported, Latest or Pending (see pldm::getSvnState())
+ *
+ * @return Status of the query
+ * @retval AMC_SUCCESS state holds the SVN state
+ * @retval AMC_ERROR   Invalid card number, or the firmware parameters could not be read
+ */
+int amclib::amcGetSvnState(uint8_t cardNum, amcSvnState &state)
+{
+	TRACING();
+
+	const CardLease card = acquireCard(cardNum);
+	if (!card) {
+		return AMC_ERROR;
+	}
+	return card->getSvnState(state) == PLDM_SUCCESS ? AMC_SUCCESS : AMC_ERROR;
+}
+
 // Time the card needs to complete an AMC-driven reset before the bus is worth rescanning.
 static constexpr uint32_t GPU_RESET_SETTLE_MS = 6000;
 

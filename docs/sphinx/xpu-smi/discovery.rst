@@ -157,6 +157,8 @@ Options
         - KMD Version
       * - 53
         - Thermal Design Power
+      * - 54
+        - AMC Firmware SVN State
 
 .. option:: --listamcversions
 
@@ -195,10 +197,25 @@ grouped and ordered as follows:
        Physical EU SIMD Width, Number of Media Engines,
        Number of Media Enhancement Engines
    * - AMC Firmware Information
-     - AMC Firmware Name, AMC Firmware Version
+     - AMC Firmware Name, AMC Firmware Version, AMC Firmware SVN State
 
 Properties that the platform does not report are shown as ``N/A``, ``unknown``, or
 are omitted.
+
+**AMC Firmware SVN State** (JSON key ``amc_firmware_svn_state``) tells whether
+the AMC's security revision number (SVN), the lowest security revision of
+firmware it accepts, is at the level of the firmware it runs:
+
+* ``Pending``: the AMC reports a component whose SVN is not yet at that level,
+  so the AMC still accepts older firmware for it.
+* ``Up to date``: nothing is pending.
+* ``Not supported``: the AMC does not support SVN update requests.
+* ``Unknown``: the AMC's firmware parameters could not be read in full, so a
+  pending SVN cannot be ruled out.
+
+It is read from the AMC each time, from the same GetFirmwareParameters response as
+the AMC firmware version, and only by ``--device`` and ``--dump``, not by the
+device list.
 
 .. note::
 

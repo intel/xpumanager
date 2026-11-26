@@ -27,8 +27,9 @@
  * source address, single-packet request flags and the DSP0237 PEC over the whole transaction. Any
  * mismatch is recorded in problems(). The request is then answered like a DSP0236/DSP0240 responder:
  * same message tag with TO cleared, same Instance ID with Rq cleared, completion code 0 and canned
- * data for the MCTP control, PLDM discovery, FRU, OEM and platform commands the tests use, including a
- * PDR repository and sensor readings (setPdrs(), setSensorReading()). Replies
+ * data for the MCTP control, PLDM discovery, FRU, OEM, platform and firmware update commands the tests use,
+ * including a PDR repository and sensor readings (setPdrs(), setSensorReading()) and the firmware parameters
+ * of the AMC (setFirmwareParameters()). Replies
  * longer than one baseline transmission unit are split into packets. Each read returns the next
  * packet, then zeros once nothing is staged, as the AMC's I2C target does.
  */
@@ -99,6 +100,27 @@ public:
 
 	// Raw uint8 reading GetSensorReading returns for a sensor
 	void setSensorReading(uint16_t sensorId, uint8_t raw) { mSensorReadings[sensorId] = raw; }
+
+	// One component of the GetFirmwareParameters ComponentParameterTable (DSP0267 Table 19)
+	struct FwComp
+	{
+		uint16_t identifier = 0;
+		uint32_t capabilities = 0; // CapabilitiesDuringUpdate
+		std::string version = "1.2.10.0";
+		uint16_t classification = 0x000A;
+		uint8_t classificationIndex = 0;
+	};
+
+	// FD CapabilitiesDuringUpdate (Table 18) and components GetFirmwareParameters reports
+	void setFirmwareParameters(uint32_t fdCapabilities, std::vector<FwComp> comps)
+	{
+		mFdCapabilities = fdCapabilities;
+		mFwComps = std::move(comps);
+	}
+
+	// Cut the GetFirmwareParameters response after this many payload bytes (from the completion code on), as
+	// an AMC that reports more components than it sends would; 0 sends it whole
+	void cutFirmwareParameters(size_t payloadBytes) { mFwParamCut = payloadBytes; }
 
 	[[nodiscard]] const std::vector<Request> &requests() const { return mRequests; }
 	[[nodiscard]] const std::vector<std::string> &problems() const { return mProblems; }
@@ -171,7 +193,54 @@ private:
 	std::vector<std::vector<uint8_t>> mPdrs;
 	uint32_t mPdrReportedCount = 0;
 	std::map<uint16_t, uint8_t> mSensorReadings;
+	uint32_t mFdCapabilities = 0;
+	std::vector<FwComp> mFwComps;
+	size_t mFwParamCut = 0;
 	bool mClosed = false;
+
+	static void put16(std::vector<uint8_t> &m, uint16_t v)
+	{
+		m.push_back(static_cast<uint8_t>(v & 0xFF));
+		m.push_back(static_cast<uint8_t>(v >> 8));
+	}
+	static void put32(std::vector<uint8_t> &m, uint32_t v)
+	{
+		for (int i = 0; i < 4; i++) {
+			m.push_back(static_cast<uint8_t>((v >> (8 * i)) & 0xFF));
+		}
+	}
+
+	// GetFirmwareParameters data (DSP0267 Tables 18 and 19), after the completion code
+	void firmwareUpdateReply(const Request &r, std::vector<uint8_t> &m) const
+	{
+		if (r.cmd == GET_FIRMWARE_PARAMETERS) {
+			put32(m, mFdCapabilities);
+			put16(m, static_cast<uint16_t>(mFwComps.size()));
+			m.insert(m.end(), {1, 0, 1, 0}); // image set version strings: ASCII, empty
+			for (const FwComp &c : mFwComps) {
+				put16(m, c.classification);
+				put16(m, c.identifier);
+				m.push_back(c.classificationIndex);
+				put32(m, 0); // ActiveComponentComparisonStamp
+				m.push_back(1);
+				m.push_back(static_cast<uint8_t>(c.version.size()));
+				m.insert(m.end(), 8, 0); // ActiveComponentReleaseDate
+				put32(m, 0);			 // PendingComponentComparisonStamp
+				m.insert(m.end(), {1, 0});
+				m.insert(m.end(), 8, 0); // PendingComponentReleaseDate
+				put16(m, 0);			 // ComponentActivationMethods
+				put32(m, c.capabilities);
+				for (const char ch : c.version) {
+					m.push_back(static_cast<uint8_t>(ch));
+				}
+			}
+			// The PLDM payload starts after message type, Instance ID, PLDM type and command
+			constexpr size_t kPayloadStart = 4;
+			if (mFwParamCut != 0 && kPayloadStart + mFwParamCut < m.size()) {
+				m.resize(kPayloadStart + mFwParamCut);
+			}
+		}
+	}
 
 	// Append the bytes of a packed response structure, from its first field after the completion code
 	template <typename T> static void appendAfterCode(std::vector<uint8_t> &m, const T &s, size_t len = sizeof(T))
@@ -374,6 +443,8 @@ private:
 			m.insert(m.end(), mFruTable.begin(), mFruTable.end());
 		} else if (type == PLDM_PLATFORM_MONITORING) {
 			platformReply(r, m);
+		} else if (type == PLDM_FIRMWARE_UPDATE) {
+			firmwareUpdateReply(r, m);
 		}
 		return m;
 	}

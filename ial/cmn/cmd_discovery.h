@@ -95,6 +95,7 @@ enum discDumpType
 	DUMP_MEMORYVENDOR,
 	DUMP_KERNELDRIVERVERSION,
 	DUMP_TDP,
+	DUMP_AMC_FIRMWARE_SVN_STATE,
 	TOTAL_DISC_DUMPS
 };
 
@@ -168,6 +169,7 @@ public:
 	ze_result_t pcieMaxBandwidth(devInfo *d, std::string *outputLine);
 	ze_result_t amcFirmwareName(devInfo *d, std::string *outputLine);
 	ze_result_t amcFirmwareVersion(devInfo *d, std::string *outputLine);
+	ze_result_t amcSvnStatus(devInfo *d, std::string *outputLine);
 	ze_result_t gfxPscBinFirmwareName(devInfo *d, std::string *outputLine);
 	ze_result_t gfxPscBinFirmwareVersion(devInfo *d, std::string *outputLine);
 	ze_result_t opromCodeFirmwareName(devInfo *d, std::string *outputLine);

@@ -640,6 +640,38 @@ ze_result_t firmware::getAmcTdpWatts(const char *bdfStr, uint32_t *watts)
 }
 
 /**
+ * @brief Read the security revision number (SVN) state of the AMC of the GPU identified by bdfStr
+ *
+ * Read from the AMC on every call, never cached: an update by another process changes it.
+ *
+ * @param[in]  bdfStr PCI BDF string of the GPU
+ * @param[out] state  Unsupported, Latest or Pending
+ * @return ZE_RESULT_SUCCESS on success, ZE_RESULT_ERROR_UNINITIALIZED when no AMC is available,
+ *         ZE_RESULT_ERROR_INSUFFICIENT_PERMISSIONS when the caller cannot access the AMC,
+ *         ZE_RESULT_ERROR_NOT_AVAILABLE when the AMC firmware parameters cannot be read
+ */
+ze_result_t firmware::getAmcSvnState(const char *bdfStr, amcSvnState *state)
+{
+	TRACING();
+
+	if (!bdfStr || !state) {
+		return ZE_RESULT_ERROR_INVALID_ARGUMENT;
+	}
+	if (!fwupdArray || !fwupdArray[FWUPD_PREFERENCE_AMC]) {
+		return ZE_RESULT_ERROR_UNINITIALIZED;
+	}
+
+	amcupd *a = static_cast<amcupd *>(fwupdArray[FWUPD_PREFERENCE_AMC]);
+	if (a->init() == ZE_RESULT_ERROR_INSUFFICIENT_PERMISSIONS) {
+		return ZE_RESULT_ERROR_INSUFFICIENT_PERMISSIONS;
+	}
+	if (a->amcGetSvnState(std::string(bdfStr), *state) != AMC_SUCCESS) {
+		return ZE_RESULT_ERROR_NOT_AVAILABLE;
+	}
+	return ZE_RESULT_SUCCESS;
+}
+
+/**
  * @brief Updates firmware with the provided firmware information
  *
  * This function performs a firmware update operation using the information
