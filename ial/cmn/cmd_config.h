@@ -118,6 +118,8 @@ public:
 	~cmdConfig() {}
 	void help(HELP helpType = FULL_HELP);
 	void displayDeviceConfig(devInfo *d);
+	static std::string buildDeviceConfigJson(devInfo *d, size_t indent = 0);
+	static void setConfigOption(configCmdType type, std::string val, bool enabled = true);
 	ze_result_t setHealthStatus(devInfo *d);
 	ze_result_t setFrequencyRange(devInfo *d);
 	ze_result_t setFrequencyLock(devInfo *d);

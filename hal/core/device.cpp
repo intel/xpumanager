@@ -1167,11 +1167,6 @@ ze_result_t device::smDevInit(zes_driver_handle_t zesDri, zes_device_handle_t ze
 		DBG("Failed to initialize CPU visible memory module with sysman device context.\n");
 	}
 
-	// Initialize Power experimental instance and check if it's supported
-	if (powerExpInstance.init(zesDriver, zesDevice) != ZE_RESULT_SUCCESS) {
-		ERR("Failed to initialize Power experimental instance.\n");
-	}
-
 	return ZE_RESULT_SUCCESS;
 }
 

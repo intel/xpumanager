@@ -24,7 +24,6 @@
 #include <frequency.h>
 #include <nlohmann/json.hpp>
 #include <power.h>
-#include <powerexp.h>
 #include <scheduler.h>
 #include <standby.h>
 #include <stdexcept>
@@ -434,13 +433,26 @@ static std::string getStandbyMode(devInfo *d, uint32_t tileId)
 }
 
 /**
+ * @brief Sets a configuration command option value and enabled state.
+ *
+ * @param[in] type Configuration option key.
+ * @param[in] val Option value string.
+ * @param[in] enabled Whether the option is enabled.
+ */
+void cmdConfig::setConfigOption(configCmdType type, std::string val, bool enabled)
+{
+	configCmds[type].val = std::move(val);
+	configCmds[type].enabled = enabled;
+}
+
+/**
  * @brief Builds JSON string for device configuration output.
  *
  * @param[in] d Device information.
  * @param[in] indent Base indentation size.
  * @return std::string JSON-formatted configuration.
  */
-static std::string buildDeviceConfigJson(devInfo *d, size_t indent)
+std::string cmdConfig::buildDeviceConfigJson(devInfo *d, size_t indent)
 {
 	std::string eccCurrent;
 	std::string eccPending;
@@ -454,8 +466,7 @@ static std::string buildDeviceConfigJson(devInfo *d, size_t indent)
 	int plCardPeak = 0;
 	std::string powerValidRange;
 	power *pwr = d->dev->getPower();
-	powerExp *pwrExp = d->dev->getPowerExp();
-	if (!pwrExp->isPowerExpEnabled() && pwr != nullptr) {
+	if (pwr != nullptr) {
 		std::map<zes_power_domain_t, std::map<zes_power_level_t, int32_t>> domainLimits;
 		pwr->getDomainLimits(domainLimits);
 
@@ -479,17 +490,6 @@ static std::string buildDeviceConfigJson(devInfo *d, size_t indent)
 		plPackagePeak = getLimitW(ZES_POWER_DOMAIN_PACKAGE, ZES_POWER_LEVEL_PEAK);
 
 		pwr->getMaxPowerLimit(powerValidRange);
-	} else if (pwrExp->isPowerExpEnabled()) {
-		std::vector<power_limits_exp_t> powerLimits;
-		if (pwrExp->getPowerLimits(powerLimits) == ZE_RESULT_SUCCESS) {
-			for (const auto &limits : powerLimits) {
-				if (limits.domain == ZES_POWER_DOMAIN_CARD) {
-					plCardSustain = mwToW(limits.limit);
-				} else if (limits.domain == ZES_POWER_DOMAIN_PACKAGE) {
-					plPackageSustain = mwToW(limits.limit);
-				}
-			}
-		}
 	}
 
 	uint32_t tileCount = 0;
@@ -1541,25 +1541,6 @@ ze_result_t cmdConfig::setPowerLimit(devInfo *d)
 	}
 
 	uint32_t limitMw = wToMw(powerLimit);
-	ze_result_t result = ZE_RESULT_ERROR_UNKNOWN;
-
-	powerExp *pwrExp = d->dev->getPowerExp();
-	if (pwrExp != nullptr && pwrExp->isPowerExpEnabled()) {
-		result = pwrExp->setPowerLimit(limitMw);
-		if (result == ZE_RESULT_SUCCESS) {
-			PRINT("Succeeded in setting the power limit to {} W on GPU {}\n", powerLimit, d->index);
-		}
-		return result;
-	}
-
-	// Query available power domains and levels
-	std::map<zes_power_domain_t, std::map<zes_power_level_t, int32_t>> domainLimits;
-	pwr->getDomainLimits(domainLimits);
-
-	if (domainLimits.empty()) {
-		ERR("Error: No power domains available on device.\n");
-		return ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
-	}
 
 	// Determine power type if specified
 	std::string powerType = configCmds[configCmdType::POWERTYPE].val;
@@ -1577,7 +1558,6 @@ ze_result_t cmdConfig::setPowerLimit(devInfo *d)
 	};
 
 	zes_power_level_t targetLevel = ZES_POWER_LEVEL_SUSTAINED;
-
 	if (!powerType.empty()) {
 		if (powerType == "sustain") {
 			targetLevel = ZES_POWER_LEVEL_SUSTAINED;
@@ -1589,7 +1569,18 @@ ze_result_t cmdConfig::setPowerLimit(devInfo *d)
 			ERR("Invalid power type. Valid options: sustain, burst, peak\n");
 			return ZE_RESULT_ERROR_INVALID_ARGUMENT;
 		}
-	} else {
+	}
+
+	// Query available power domains and levels
+	std::map<zes_power_domain_t, std::map<zes_power_level_t, int32_t>> domainLimits;
+	pwr->getDomainLimits(domainLimits);
+
+	if (domainLimits.empty()) {
+		ERR("Error: No power domains available on device.\n");
+		return ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
+	}
+
+	if (powerType.empty()) {
 		// Auto-select available level: prefer sustained, then burst, then peak
 		const std::array<zes_power_level_t, 3> preferredLevels = {
 			ZES_POWER_LEVEL_SUSTAINED,
@@ -1621,7 +1612,7 @@ ze_result_t cmdConfig::setPowerLimit(devInfo *d)
 	}
 
 	// Call setLimitsExt with tile ID -1 (device-level)
-	result = pwr->setLimitsExt(-1, targetLevel, limitMw);
+	ze_result_t result = pwr->setLimitsExt(-1, targetLevel, limitMw);
 
 	if (result == ZE_RESULT_SUCCESS) {
 		// Verify the value was actually set by reading it back immediately

@@ -12,14 +12,18 @@
 #endif
 
 #include "cmd_config.h"
+#include "device.h"
 #include "utility/logger/logger.h"
 #include "utility/logger/ostream_sink.h"
 #include "utility/scope_exit.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
+#include <cstdint>
 #include <iostream>
 #include <memory>
+#include <nlohmann/json.hpp>
 #include <sstream>
 #include <streambuf>
 #include <string>
@@ -27,6 +31,156 @@
 
 // Defined by the xpu-smi executable; cmds.h declares it extern.
 std::string progName = "test";
+
+namespace {
+
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables)
+std::array<int, 4> fakeHandleStorage{};
+zes_power_domain_t fakeStandardDomain = ZES_POWER_DOMAIN_CARD;
+int32_t fakeStandardMaxLimitMw = 660000;
+std::vector<zes_power_limit_ext_desc_t> fakeStandardLimits{};
+uint32_t setLimitsExtCalls = 0U;
+zes_power_level_t lastSetStandardLevel = ZES_POWER_LEVEL_UNKNOWN;
+int32_t lastSetStandardLimitMw = 0;
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
+
+template <typename Handle> [[nodiscard]] Handle fakeHandle(std::size_t index)
+{
+	return reinterpret_cast<Handle>(&fakeHandleStorage.at(index));
+}
+
+void resetFakePowerState()
+{
+	fakeStandardDomain = ZES_POWER_DOMAIN_CARD;
+	fakeStandardMaxLimitMw = 660000;
+	fakeStandardLimits.clear();
+	setLimitsExtCalls = 0U;
+	lastSetStandardLevel = ZES_POWER_LEVEL_UNKNOWN;
+	lastSetStandardLimitMw = 0;
+	cmdConfig::setConfigOption(configCmdType::POWERLIMIT, "", false);
+	cmdConfig::setConfigOption(configCmdType::POWERTYPE, "", false);
+}
+
+} // namespace
+
+extern "C" {
+
+ze_result_t zesDeviceEnumPowerDomains(zes_device_handle_t, uint32_t *pCount, zes_pwr_handle_t *phPower)
+{
+	if (phPower != nullptr && *pCount >= 1U) {
+		phPower[0] = fakeHandle<zes_pwr_handle_t>(2);
+	}
+	*pCount = 1U;
+	return ZE_RESULT_SUCCESS;
+}
+
+ze_result_t zesPowerGetProperties(zes_pwr_handle_t, zes_power_properties_t *pProperties)
+{
+	if (pProperties == nullptr) {
+		return ZE_RESULT_ERROR_INVALID_NULL_POINTER;
+	}
+	pProperties->onSubdevice = false;
+	pProperties->subdeviceId = 0U;
+	pProperties->canControl = true;
+	pProperties->isEnergyThresholdSupported = false;
+	pProperties->defaultLimit = fakeStandardMaxLimitMw;
+	pProperties->minLimit = 1000;
+	pProperties->maxLimit = fakeStandardMaxLimitMw;
+	if (pProperties->pNext != nullptr) {
+		auto *extProps = static_cast<zes_power_ext_properties_t *>(pProperties->pNext);
+		if (extProps->stype == ZES_STRUCTURE_TYPE_POWER_EXT_PROPERTIES) {
+			extProps->domain = fakeStandardDomain;
+			if (extProps->defaultLimit != nullptr) {
+				extProps->defaultLimit->limit = fakeStandardMaxLimitMw;
+			}
+		}
+	}
+	return ZE_RESULT_SUCCESS;
+}
+
+ze_result_t zesPowerGetLimits(zes_pwr_handle_t, zes_power_sustained_limit_t *pSustained,
+							  zes_power_burst_limit_t *pBurst, zes_power_peak_limit_t *pPeak)
+{
+	if (pSustained != nullptr) {
+		pSustained->enabled = true;
+		pSustained->power = fakeStandardMaxLimitMw;
+		pSustained->interval = 1000;
+	}
+	if (pBurst != nullptr) {
+		pBurst->enabled = false;
+		pBurst->power = -1;
+	}
+	if (pPeak != nullptr) {
+		pPeak->powerAC = -1;
+		pPeak->powerDC = -1;
+	}
+	return ZE_RESULT_SUCCESS;
+}
+
+ze_result_t zesPowerGetLimitsExt(zes_pwr_handle_t, uint32_t *pCount, zes_power_limit_ext_desc_t *pSustained)
+{
+	if (pCount == nullptr) {
+		return ZE_RESULT_ERROR_INVALID_NULL_POINTER;
+	}
+	if (fakeStandardLimits.empty()) {
+		*pCount = 0U;
+		return ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
+	}
+	if (pSustained != nullptr) {
+		const uint32_t copyCount = std::min(*pCount, static_cast<uint32_t>(fakeStandardLimits.size()));
+		for (uint32_t i = 0U; i < copyCount; ++i) {
+			pSustained[i] = fakeStandardLimits[i];
+		}
+	}
+	*pCount = static_cast<uint32_t>(fakeStandardLimits.size());
+	return ZE_RESULT_SUCCESS;
+}
+
+ze_result_t zesPowerSetLimitsExt(zes_pwr_handle_t, uint32_t *pCount, zes_power_limit_ext_desc_t *pSustained)
+{
+	++setLimitsExtCalls;
+	if (pCount != nullptr && pSustained != nullptr) {
+		for (uint32_t i = 0U; i < *pCount; ++i) {
+			for (auto &desc : fakeStandardLimits) {
+				if (desc.level == pSustained[i].level) {
+					if (desc.limit != pSustained[i].limit || *pCount == 1U) {
+						lastSetStandardLevel = pSustained[i].level;
+						lastSetStandardLimitMw = pSustained[i].limit;
+					}
+					desc.limit = pSustained[i].limit;
+				}
+			}
+		}
+	}
+	return ZE_RESULT_SUCCESS;
+}
+
+ze_result_t zesDeviceEccAvailable(zes_device_handle_t, ze_bool_t *pAvailable)
+{
+	if (pAvailable != nullptr) {
+		*pAvailable = true;
+	}
+	return ZE_RESULT_SUCCESS;
+}
+
+ze_result_t zesDeviceGetEccState(zes_device_handle_t, zes_device_ecc_properties_t *pState)
+{
+	if (pState != nullptr) {
+		pState->currentState = ZES_DEVICE_ECC_STATE_ENABLED;
+		pState->pendingState = ZES_DEVICE_ECC_STATE_ENABLED;
+	}
+	return ZE_RESULT_SUCCESS;
+}
+
+ze_result_t zesDeviceGetProperties(zes_device_handle_t, zes_device_properties_t *pProperties)
+{
+	if (pProperties != nullptr) {
+		pProperties->numSubdevices = 1U;
+	}
+	return ZE_RESULT_SUCCESS;
+}
+
+} // extern "C"
 
 namespace {
 
@@ -419,5 +573,140 @@ TEST_SUITE("reportHealthStatusFailure")
 			CHECK_MESSAGE(capture.text().find("Error: ") == std::string::npos, capture.text());
 			CHECK_MESSAGE(countOf(capture.text(), "\n") == 1U, capture.text());
 		}
+	}
+}
+
+TEST_SUITE("cmdConfig::power")
+{
+	TEST_CASE("setPowerLimit applies sustained limit via standard zesPowerSetLimitsExt")
+	{
+		resetFakePowerState();
+		zes_power_limit_ext_desc_t sustainedDesc{};
+		sustainedDesc.stype = ZES_STRUCTURE_TYPE_POWER_LIMIT_EXT_DESC;
+		sustainedDesc.level = ZES_POWER_LEVEL_SUSTAINED;
+		sustainedDesc.limit = 660000;
+		sustainedDesc.limitValueLocked = false;
+		fakeStandardLimits = {sustainedDesc};
+
+		device dev;
+		REQUIRE(dev.getPower()->init(fakeHandle<zes_device_handle_t>(1), &dev) == ZE_RESULT_SUCCESS);
+		devInfo info{0, &dev, nullptr, fakeHandle<zes_device_handle_t>(1)};
+
+		cmdConfig::setConfigOption(configCmdType::POWERLIMIT, "500", true);
+		cmdConfig cmd;
+		CHECK(cmd.setPowerLimit(&info) == ZE_RESULT_SUCCESS);
+		CHECK(setLimitsExtCalls == 1U);
+		CHECK(lastSetStandardLevel == ZES_POWER_LEVEL_SUSTAINED);
+		CHECK(lastSetStandardLimitMw == 500000);
+	}
+
+	TEST_CASE("setPowerLimit auto-selects burst or peak level and honors explicit --powertype")
+	{
+		resetFakePowerState();
+		zes_power_limit_ext_desc_t burstDesc{};
+		burstDesc.stype = ZES_STRUCTURE_TYPE_POWER_LIMIT_EXT_DESC;
+		burstDesc.level = ZES_POWER_LEVEL_BURST;
+		burstDesc.limit = 600000;
+		burstDesc.limitValueLocked = false;
+
+		zes_power_limit_ext_desc_t peakDesc{};
+		peakDesc.stype = ZES_STRUCTURE_TYPE_POWER_LIMIT_EXT_DESC;
+		peakDesc.level = ZES_POWER_LEVEL_PEAK;
+		peakDesc.limit = 700000;
+		peakDesc.limitValueLocked = false;
+
+		fakeStandardLimits = {burstDesc, peakDesc};
+
+		device dev;
+		REQUIRE(dev.getPower()->init(fakeHandle<zes_device_handle_t>(1), &dev) == ZE_RESULT_SUCCESS);
+		devInfo info{0, &dev, nullptr, fakeHandle<zes_device_handle_t>(1)};
+
+		cmdConfig::setConfigOption(configCmdType::POWERLIMIT, "480", true);
+		cmdConfig cmd;
+		CHECK(cmd.setPowerLimit(&info) == ZE_RESULT_SUCCESS);
+		CHECK(setLimitsExtCalls == 1U);
+		CHECK(lastSetStandardLevel == ZES_POWER_LEVEL_BURST);
+		CHECK(lastSetStandardLimitMw == 480000);
+
+		cmdConfig::setConfigOption(configCmdType::POWERTYPE, "peak", true);
+		cmdConfig::setConfigOption(configCmdType::POWERLIMIT, "520", true);
+		CHECK(cmd.setPowerLimit(&info) == ZE_RESULT_SUCCESS);
+		CHECK(setLimitsExtCalls == 2U);
+		CHECK(lastSetStandardLevel == ZES_POWER_LEVEL_PEAK);
+		CHECK(lastSetStandardLimitMw == 520000);
+	}
+
+	TEST_CASE("setPowerLimit rejects invalid --powertype without invoking setter")
+	{
+		resetFakePowerState();
+		zes_power_limit_ext_desc_t sustainedDesc{};
+		sustainedDesc.stype = ZES_STRUCTURE_TYPE_POWER_LIMIT_EXT_DESC;
+		sustainedDesc.level = ZES_POWER_LEVEL_SUSTAINED;
+		sustainedDesc.limit = 660000;
+		fakeStandardLimits = {sustainedDesc};
+
+		device dev;
+		REQUIRE(dev.getPower()->init(fakeHandle<zes_device_handle_t>(1), &dev) == ZE_RESULT_SUCCESS);
+		devInfo info{0, &dev, nullptr, fakeHandle<zes_device_handle_t>(1)};
+
+		cmdConfig::setConfigOption(configCmdType::POWERLIMIT, "500", true);
+		cmdConfig::setConfigOption(configCmdType::POWERTYPE, "invalid_type", true);
+		cmdConfig cmd;
+		CHECK(cmd.setPowerLimit(&info) == ZE_RESULT_ERROR_INVALID_ARGUMENT);
+		CHECK(setLimitsExtCalls == 0U);
+	}
+
+	TEST_CASE("setPowerLimit returns UNSUPPORTED_FEATURE when no power domains are available")
+	{
+		resetFakePowerState();
+		fakeStandardLimits.clear();
+
+		device dev;
+		REQUIRE(dev.getPower()->init(fakeHandle<zes_device_handle_t>(1), &dev) == ZE_RESULT_SUCCESS);
+		devInfo info{0, &dev, nullptr, fakeHandle<zes_device_handle_t>(1)};
+
+		cmdConfig::setConfigOption(configCmdType::POWERLIMIT, "450", true);
+		cmdConfig cmd;
+		CHECK(cmd.setPowerLimit(&info) == ZE_RESULT_ERROR_UNSUPPORTED_FEATURE);
+		CHECK(setLimitsExtCalls == 0U);
+	}
+
+	TEST_CASE("buildDeviceConfigJson reports standard domain limits and valid power range")
+	{
+		resetFakePowerState();
+		zes_power_limit_ext_desc_t sustainedDesc{};
+		sustainedDesc.stype = ZES_STRUCTURE_TYPE_POWER_LIMIT_EXT_DESC;
+		sustainedDesc.level = ZES_POWER_LEVEL_SUSTAINED;
+		sustainedDesc.limit = 610000;
+
+		zes_power_limit_ext_desc_t burstDesc{};
+		burstDesc.stype = ZES_STRUCTURE_TYPE_POWER_LIMIT_EXT_DESC;
+		burstDesc.level = ZES_POWER_LEVEL_BURST;
+		burstDesc.limit = 620000;
+
+		zes_power_limit_ext_desc_t peakDesc{};
+		peakDesc.stype = ZES_STRUCTURE_TYPE_POWER_LIMIT_EXT_DESC;
+		peakDesc.level = ZES_POWER_LEVEL_PEAK;
+		peakDesc.limit = 700000;
+
+		fakeStandardLimits = {sustainedDesc, burstDesc, peakDesc};
+		fakeStandardMaxLimitMw = 660000;
+
+		device dev;
+		REQUIRE(dev.getPower()->init(fakeHandle<zes_device_handle_t>(1), &dev) == ZE_RESULT_SUCCESS);
+		devInfo info{0, &dev, nullptr, fakeHandle<zes_device_handle_t>(1)};
+
+		const auto jsonStd = nlohmann::json::parse(cmdConfig::buildDeviceConfigJson(&info, 0));
+		CHECK(jsonStd.at("pl_card_sustain") == 610);
+		CHECK(jsonStd.at("pl_card_burst") == 620);
+		CHECK(jsonStd.at("pl_card_peak") == 700);
+		CHECK(jsonStd.at("power_valid_range") == "1 to 660");
+
+		fakeStandardLimits.clear();
+		const auto jsonEmpty = nlohmann::json::parse(cmdConfig::buildDeviceConfigJson(&info, 0));
+		CHECK(jsonEmpty.at("pl_card_sustain") == 0);
+		CHECK(jsonEmpty.at("pl_card_burst") == 0);
+		CHECK(jsonEmpty.at("pl_card_peak") == 0);
+		CHECK(jsonEmpty.at("power_valid_range") == "1 to 660");
 	}
 }

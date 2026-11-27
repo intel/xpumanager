@@ -46,7 +46,6 @@ if extensions_enabled
 else
   hal_core_sources += files('cpu_visible_memory.cpp')
   hal_core_sources += files('offline_page.cpp')
-  hal_core_sources += files('powerexp.cpp')
 endif
 hal_core_sources += files('cperlog.cpp')
 
