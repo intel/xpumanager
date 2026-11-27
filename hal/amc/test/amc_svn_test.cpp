@@ -4,7 +4,7 @@
  *
  */
 
-// Security revision number (SVN) state and delayed update of an AMC (DSP0267), against a scripted AMC
+// Security revision number (SVN) state, delayed update and commit of an AMC (DSP0267), against a scripted AMC
 
 #include "amc_simulator.h"
 #include "pldm.h"
@@ -266,7 +266,7 @@ TEST_CASE("UpdateComponent carries the SVN delay in bit 2 of UpdateOptionFlags, 
 	CHECK(amcUpdateOptionFlags(true, true) == 0x5); // --force keeps the delay
 }
 
-TEST_CASE("An incomplete component table is reported as an unreadable SVN state")
+TEST_CASE("An incomplete component table is reported as an unreadable SVN state, and nothing is committed")
 {
 	Card c;
 	REQUIRE(c.card.initialize() == PLDM_SUCCESS);
@@ -275,6 +275,157 @@ TEST_CASE("An incomplete component table is reported as an unreadable SVN state"
 	c.amc->cutFirmwareParameters(11 + 39 + 8);
 	amcSvnState state = amcSvnState::Pending;
 	CHECK(c.card.getSvnState(state) == PLDM_ERROR);
+
+	std::vector<uint16_t> committed;
+	CHECK(c.card.commitSvn(committed) == amcSvnCommit::Failed);
+	CHECK(committed.empty());
+	CHECK(fwuCount(*c.amc, UPDATE_SECURITY_REVISION) == 0);
+}
+
+TEST_CASE("An SVN commit sends UpdateSecurityRevision for each pending component, in DSP0267 Table 47 order")
+{
+	Card c;
+	REQUIRE(c.card.initialize() == PLDM_SUCCESS);
+	c.amc->setFirmwareParameters(kFdSvn, {{0x0004, kCompPending, "1.2.10.0", 0x000A, 1},
+										  {0x0006, kCompLatest},
+										  {0x0008, kCompPending, "1.2.10.0", 0x000B, 2},
+										  {0x000A, kCompNoSvn}});
+	std::vector<uint16_t> committed;
+	CHECK(c.card.commitSvn(committed) == amcSvnCommit::Committed);
+	CHECK(committed == std::vector<uint16_t>{0x0004, 0x0008});
+	CHECK(c.amc->problems().empty());
+
+	// The AMC must be idle first, then GetFirmwareParameters before the commits and again to confirm them
+	CHECK(fwuCount(*c.amc, GET_STATUS) == 1);
+	CHECK(fwuCount(*c.amc, GET_FIRMWARE_PARAMETERS) == 2);
+
+	// ComponentClassification, ComponentIdentifier, ComponentClassificationIndex, as the AMC reports them
+	std::vector<std::vector<uint8_t>> sent;
+	for (const auto &r : c.amc->requests()) {
+		if (r.msgType == PLDM_OVER_MCTP && (r.pldmType & 0x3F) == PLDM_FIRMWARE_UPDATE &&
+			r.cmd == UPDATE_SECURITY_REVISION) {
+			sent.push_back(r.data);
+		}
+	}
+	REQUIRE(sent.size() == 2);
+	CHECK(sent[0] == std::vector<uint8_t>{0x0A, 0x00, 0x04, 0x00, 0x01});
+	CHECK(sent[1] == std::vector<uint8_t>{0x0B, 0x00, 0x08, 0x00, 0x02});
+
+	// Afterwards the AMC reports nothing pending
+	amcSvnState state = amcSvnState::Pending;
+	REQUIRE(c.card.getSvnState(state) == PLDM_SUCCESS);
+	CHECK(state == amcSvnState::Latest);
+}
+
+TEST_CASE("An SVN commit with nothing pending sends no UpdateSecurityRevision")
+{
+	Card c;
+	REQUIRE(c.card.initialize() == PLDM_SUCCESS);
+	c.amc->setFirmwareParameters(kFdSvn, {{4, kCompLatest}, {6, kCompLatest}});
+	std::vector<uint16_t> committed;
+	CHECK(c.card.commitSvn(committed) == amcSvnCommit::AlreadyLatest);
+	CHECK(committed.empty());
+	CHECK(fwuCount(*c.amc, UPDATE_SECURITY_REVISION) == 0);
+}
+
+TEST_CASE("An SVN commit on an AMC without SVN control sends no UpdateSecurityRevision")
+{
+	Card c;
+	REQUIRE(c.card.initialize() == PLDM_SUCCESS);
+	c.amc->setFirmwareParameters(kFdNoSvn, {{4, kCompPending}}); // bit 4 means nothing without FD bit 9
+	std::vector<uint16_t> committed;
+	CHECK(c.card.commitSvn(committed) == amcSvnCommit::Unsupported);
+	CHECK(fwuCount(*c.amc, UPDATE_SECURITY_REVISION) == 0);
+}
+
+TEST_CASE("An SVN commit leaves an AMC that is not idle alone")
+{
+	Card c;
+	REQUIRE(c.card.initialize() == PLDM_SUCCESS);
+	c.amc->setFirmwareParameters(kFdSvn, {{4, kCompPending}});
+	c.amc->setFwuState(GETSTATUS_DOWNLOAD); // another process is updating the AMC
+	std::vector<uint16_t> committed;
+	CHECK(c.card.commitSvn(committed) == amcSvnCommit::Busy);
+	CHECK(fwuCount(*c.amc, GET_FIRMWARE_PARAMETERS) == 0);
+	CHECK(fwuCount(*c.amc, UPDATE_SECURITY_REVISION) == 0);
+}
+
+TEST_CASE("An SVN commit the AMC refuses is reported as failed and stops at the refused component")
+{
+	Card c;
+	REQUIRE(c.card.initialize() == PLDM_SUCCESS);
+	c.amc->setFirmwareParameters(kFdSvn, {{4, kCompPending}, {6, kCompPending}});
+	c.amc->setSvnCompletionCode(UPDATE_SECURITY_REVISION_NOT_PERMITTED);
+	std::vector<uint16_t> committed;
+	CHECK(c.card.commitSvn(committed) == amcSvnCommit::Failed);
+	CHECK(committed.empty());
+	CHECK(fwuCount(*c.amc, UPDATE_SECURITY_REVISION) == 1);
+}
+
+TEST_CASE("An SVN commit fails when the AMC accepts it but still reports the SVN as pending")
+{
+	Card c;
+	REQUIRE(c.card.initialize() == PLDM_SUCCESS);
+	c.amc->setFirmwareParameters(kFdSvn, {{4, kCompPending}});
+	c.amc->keepSvnPending(true);
+	std::vector<uint16_t> committed;
+	CHECK(c.card.commitSvn(committed) == amcSvnCommit::Failed);
+	CHECK(fwuCount(*c.amc, GET_FIRMWARE_PARAMETERS) == 2);
+}
+
+TEST_CASE("An SVN commit whose UpdateSecurityRevision gets no response is sent again, then reported as failed")
+{
+	// The AMC may have committed before its response was lost, so the component is reported for the warning
+	Card c;
+	REQUIRE(c.card.initialize() == PLDM_SUCCESS);
+	c.amc->setFirmwareParameters(kFdSvn, {{4, kCompPending}});
+	c.amc->dropNext(PLDM_OVER_MCTP, UPDATE_SECURITY_REVISION, PLDM_PN1_RETRIES + 1);
+	std::vector<uint16_t> committed;
+	CHECK(c.card.commitSvn(committed) == amcSvnCommit::Failed);
+	CHECK(committed == std::vector<uint16_t>{4});
+	CHECK(fwuCount(*c.amc, UPDATE_SECURITY_REVISION) == PLDM_PN1_RETRIES + 1);
+}
+
+TEST_CASE("An SVN commit does not depend on the version strings")
+{
+	Card c;
+	REQUIRE(c.card.initialize() == PLDM_SUCCESS);
+	// The version display refuses this version; the commit still reads the table
+	c.amc->setFirmwareParameters(kFdSvn, {{4, kCompPending, "\x01\x02"}, {6, kCompPending, "", 0x0006}});
+	std::vector<uint16_t> committed;
+	CHECK(c.card.commitSvn(committed) == amcSvnCommit::Committed);
+	CHECK(committed == std::vector<uint16_t>{4, 6});
+}
+
+TEST_CASE("The component table records an image waiting for activation")
+{
+	// A pending version string, then a pending comparison stamp only
+	std::vector<uint8_t> p = fwParamsPayload(kFdSvn, {{4, kCompLatest}});
+	amcFwParamTable t = amcParseFwParamTable(p);
+	REQUIRE(t.complete);
+	CHECK_FALSE(t.comps[0].pendingImage);
+	constexpr size_t kEntry = 11 + 3; // header, then the image set version string "SET"
+	p[kEntry + 19] = 0x01;			  // PendingComponentComparisonStamp
+	t = amcParseFwParamTable(p);
+	REQUIRE(t.complete);
+	CHECK(t.comps[0].pendingImage);
+}
+
+TEST_CASE("An SVN commit while new firmware waits for activation sends nothing")
+{
+	// After an update, before the system reset: UpdateSecurityRevision would act on the old running image
+	Card c;
+	REQUIRE(c.card.initialize() == PLDM_SUCCESS);
+	c.amc->setFirmwareParameters(kFdSvn, {{4, kCompPending, "1.2.13.0", 0x000A, 0, "1.2.14.0"}, {6, kCompLatest}});
+	std::vector<uint16_t> committed;
+	CHECK(c.card.commitSvn(committed) == amcSvnCommit::PendingActivation);
+	CHECK(committed.empty());
+	CHECK(fwuCount(*c.amc, UPDATE_SECURITY_REVISION) == 0);
+
+	// After the reset the new image runs and nothing is pending activation any more
+	c.amc->setFirmwareParameters(kFdSvn, {{4, kCompPending, "1.2.14.0"}, {6, kCompLatest}});
+	CHECK(c.card.commitSvn(committed) == amcSvnCommit::Committed);
+	CHECK(committed == std::vector<uint16_t>{4});
 }
 
 TEST_CASE("Discovery reads the AMC firmware version and SVN state with one GetFirmwareParameters")
@@ -301,4 +452,44 @@ TEST_CASE("The SVN state read on its own sends its own GetFirmwareParameters")
 	REQUIRE(c.card.getSvnState(state) == PLDM_SUCCESS);
 	CHECK(state == amcSvnState::Latest);
 	CHECK(fwuCount(*c.amc, GET_FIRMWARE_PARAMETERS) == 1);
+}
+
+TEST_CASE("An SVN commit that fails after the AMC accepted a component reports the accepted one")
+{
+	// The first component is committed, the second refused: the commit fails, but the first one is permanent
+	Card c;
+	REQUIRE(c.card.initialize() == PLDM_SUCCESS);
+	c.amc->setFirmwareParameters(kFdSvn, {{4, kCompPending}, {6, kCompPending}});
+	c.amc->refuseSvnFor(6);
+	std::vector<uint16_t> committed;
+	CHECK(c.card.commitSvn(committed) == amcSvnCommit::Failed);
+	CHECK(committed == std::vector<uint16_t>{4});
+	CHECK(fwuCount(*c.amc, UPDATE_SECURITY_REVISION) == 2);
+}
+
+TEST_CASE("An SVN commit is confirmed for each accepted component, which must still be reported with SVN support")
+{
+	struct Case
+	{
+		const char *name;
+		std::vector<AmcSimulator::FwComp> after; // what the AMC reports on the confirming read
+	};
+	const std::vector<Case> cases = {
+		{"the component is no longer reported", {{6, kCompLatest}}},
+		{"the component is reported without SVN update request support", {{4, kCompNoSvn}, {6, kCompLatest}}},
+		{"no components at all", {}},
+		// the same identifier, at the latest level, under another classification or index is not this component
+		{"only another classification is reported", {{4, kCompLatest, "1.2.10.0", 0x0001}, {6, kCompLatest}}},
+		{"only another classification index is reported", {{4, kCompLatest, "1.2.10.0", 0x000A, 1}, {6, kCompLatest}}},
+	};
+	for (const Case &tc : cases) {
+		CAPTURE(tc.name);
+		Card c;
+		REQUIRE(c.card.initialize() == PLDM_SUCCESS);
+		c.amc->setFirmwareParameters(kFdSvn, {{4, kCompPending}, {6, kCompLatest}});
+		c.amc->reportAfterSvnCommit(tc.after);
+		std::vector<uint16_t> committed;
+		CHECK(c.card.commitSvn(committed) == amcSvnCommit::Failed);
+		CHECK(committed == std::vector<uint16_t>{4}); // accepted, not confirmed
+	}
 }

@@ -764,6 +764,30 @@ int amclib::amcGetSvnState(uint8_t cardNum, amcSvnState &state)
 	return card->getSvnState(state) == PLDM_SUCCESS ? AMC_SUCCESS : AMC_ERROR;
 }
 
+/**
+ * @brief Commit the pending security revision numbers (SVN) of an AMC card
+ *
+ * Raises the SVN of the firmware the AMC runs now, which an update without --set-svn left pending.
+ * Firmware with a lower SVN can no longer be installed afterwards.
+ *
+ * @param [in]  cardNum   Zero-based index of the AMC card
+ * @param [out] committed ComponentIdentifiers the AMC accepted UpdateSecurityRevision for, or did not
+ *                        answer for; confirmed as committed only when the result is Committed
+ *
+ * @return amcSvnCommit Outcome, see pldm::commitSvn(); Failed when the card cannot be reached
+ */
+amcSvnCommit amclib::amcCommitSvn(uint32_t cardNum, std::vector<uint16_t> &committed)
+{
+	TRACING();
+	committed.clear();
+
+	const CardLease card = acquireCard(cardNum);
+	if (!card) {
+		return amcSvnCommit::Failed;
+	}
+	return card->commitSvn(committed);
+}
+
 // Time the card needs to complete an AMC-driven reset before the bus is worth rescanning.
 static constexpr uint32_t GPU_RESET_SETTLE_MS = 6000;
 

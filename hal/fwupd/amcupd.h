@@ -17,6 +17,7 @@
 class amcupd : public fwupd
 {
 private:
+	ze_result_t commitSvn(amclib *amc, uint32_t amcIndex, uint32_t deviceIndex);
 	// Static singleton members for shared amclib instance using smart pointer
 	static std::unique_ptr<amclib> amcobj;
 	static int globalNumOfCards;

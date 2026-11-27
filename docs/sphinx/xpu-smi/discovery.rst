@@ -206,7 +206,8 @@ the AMC's security revision number (SVN), the lowest security revision of
 firmware it accepts, is at the level of the firmware it runs:
 
 * ``Pending``: the AMC reports a component whose SVN is not yet at that level,
-  so the AMC still accepts older firmware for it.
+  so the AMC still accepts older firmware for it. Commit it with
+  ``xpu-smi updatefw -d <deviceId> -t AMC --set-svn``.
 * ``Up to date``: nothing is pending.
 * ``Not supported``: the AMC does not support SVN update requests.
 * ``Unknown``: the AMC's firmware parameters could not be read in full, so a

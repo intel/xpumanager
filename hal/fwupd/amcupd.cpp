@@ -14,7 +14,10 @@
 #include <mutex>
 #include <memory>
 #include <array>
+#include <cstdio>
 #include <cstring>
+#include <string>
+#include <vector>
 
 // Static member definitions for singleton pattern using smart pointer
 std::unique_ptr<amclib> amcupd::amcobj = nullptr;
@@ -334,6 +337,65 @@ ze_result_t amcupd::preUpdateAMC(UNUSED firmwareInfo *fwInfo)
 }
 
 /**
+ * @brief Commit the pending security revision numbers (SVN) of an AMC card and report the outcome
+ *
+ * @param amc         AMC library instance
+ * @param amcIndex    Zero-based index of the AMC card
+ * @param deviceIndex Index of the GPU the card was selected through, used to name it in messages
+ *
+ * A failure can follow components the AMC accepted the commit of, or did not answer for; those are named,
+ * as their SVN may be committed, which cannot be undone.
+ *
+ * @return ze_result_t ZE_RESULT_SUCCESS when the SVN was committed or nothing was pending,
+ *         ZE_RESULT_ERROR_UNSUPPORTED_FEATURE when the AMC has no SVN control, ZE_RESULT_ERROR_UNKNOWN otherwise
+ */
+ze_result_t amcupd::commitSvn(amclib *amc, uint32_t amcIndex, uint32_t deviceIndex)
+{
+	TRACING();
+	const std::string bdf = amc->amcGetGpuBdf(amcIndex);
+	std::vector<uint16_t> committed;
+	const amcSvnCommit outcome = amc->amcCommitSvn(amcIndex, committed);
+	std::string ids;
+	for (const uint16_t id : committed) {
+		char hex[8] = {};
+		std::snprintf(hex, sizeof(hex), "0x%04X", static_cast<unsigned>(id));
+		ids += (ids.empty() ? "" : ", ") + std::string(hex);
+	}
+	switch (outcome) {
+	case amcSvnCommit::Committed:
+		PRINT("Device {} ({}): security revision number committed for AMC component(s) {}\n", deviceIndex, bdf, ids);
+		return ZE_RESULT_SUCCESS;
+	case amcSvnCommit::AlreadyLatest:
+		PRINT("Device {} ({}): the AMC security revision number is already at the latest level; nothing to "
+			  "commit\n",
+			  deviceIndex, bdf);
+		return ZE_RESULT_SUCCESS;
+	case amcSvnCommit::Unsupported:
+		ERR("The AMC of device {} ({}) does not support security revision number updates\n", deviceIndex, bdf);
+		return ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
+	case amcSvnCommit::PendingActivation:
+		ERR("Device {} ({}): new AMC firmware is pending activation. Reset the system to activate it, then run "
+			"--set-svn again; nothing was committed\n",
+			deviceIndex, bdf);
+		return ZE_RESULT_ERROR_NOT_AVAILABLE;
+	case amcSvnCommit::Busy:
+	case amcSvnCommit::Failed:
+		break;
+	}
+	ERR("Failed to commit the AMC security revision number of device {} ({})\n", deviceIndex, bdf);
+	// The AMC may have accepted UpdateSecurityRevision for some components before the failure, or committed
+	// one whose response was lost. Whether it committed them was not confirmed, and a commit cannot be
+	// undone, so the user is told how to check.
+	if (!committed.empty()) {
+		ERR("Device {} ({}): the AMC accepted, or did not answer, the commit of component(s) {} before the failure, "
+			"so their SVN may already be committed and firmware with a lower SVN may no longer install. Check with "
+			"xpu-smi discovery -d {}\n",
+			deviceIndex, bdf, ids, deviceIndex);
+	}
+	return ZE_RESULT_ERROR_UNKNOWN;
+}
+
+/**
  * @brief Performs multi-threaded AMC firmware update with real-time progress monitoring
  *
  * This function executes a comprehensive firmware update process for the Add-in Management
@@ -390,6 +452,12 @@ ze_result_t amcupd::updateAMC(firmwareInfo *fwInfo)
 	if (!amc) {
 		ERR("Failed to get AMC library instance\n");
 		return ZE_RESULT_ERROR_UNKNOWN;
+	}
+
+	// updatefw -t AMC --set-svn: nothing is flashed, the pending SVN of the running firmware is committed. It is
+	// one short exchange, so there is no progress to report.
+	if (fwInfo->setSvn) {
+		return commitSvn(amc, amcIndex, fwInfo->deviceIndex);
 	}
 
 	// Names the component on the progress line, e.g. "VR_CONFIG 2/2", so that the AMC components of a composite

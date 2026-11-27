@@ -25,6 +25,19 @@ enum class amcSvnState
 };
 
 /**
+ * @brief Outcome of committing the pending security revision numbers of an AMC
+ */
+enum class amcSvnCommit
+{
+	Committed,		   // UpdateSecurityRevision was accepted for every pending component
+	AlreadyLatest,	   // No component had a pending SVN, so nothing was sent
+	Unsupported,	   // The AMC does not support SVN update requests
+	Busy,			   // The AMC is not in IDLE, e.g. a firmware update is in progress
+	PendingActivation, // New firmware waits for the system reset that activates it; nothing was sent
+	Failed			   // A command failed, the component table was unreadable, or the SVN stayed pending
+};
+
+/**
  * @brief One ComponentParameterTable entry of a GetFirmwareParameters response (DSP0267 Table 19)
  */
 struct amcFwParamComp
@@ -33,6 +46,9 @@ struct amcFwParamComp
 	uint16_t identifier = 0;
 	uint8_t classificationIndex = 0;
 	uint32_t capabilities = 0; // CapabilitiesDuringUpdate of the component
+	// A pending image waits for activation: the entry reports a PendingComponentVersionString or a
+	// PendingComponentComparisonStamp, which DSP0267 sets only between ActivateFirmware and the activation
+	bool pendingImage = false;
 };
 
 /**

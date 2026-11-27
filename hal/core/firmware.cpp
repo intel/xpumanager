@@ -642,7 +642,7 @@ ze_result_t firmware::getAmcTdpWatts(const char *bdfStr, uint32_t *watts)
 /**
  * @brief Read the security revision number (SVN) state of the AMC of the GPU identified by bdfStr
  *
- * Read from the AMC on every call, never cached: an update by another process changes it.
+ * Read from the AMC on every call, never cached: an update or an SVN commit by another process changes it.
  *
  * @param[in]  bdfStr PCI BDF string of the GPU
  * @param[out] state  Unsupported, Latest or Pending

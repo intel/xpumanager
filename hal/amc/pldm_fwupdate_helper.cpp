@@ -170,6 +170,24 @@ uint8_t pldm::fwUpdComp()
 }
 
 /**
+ * @brief Prepare the UPDATE_SECURITY_REVISION command payload (DSP0267 section 12.19, Table 47)
+ *
+ * Names the component in mSvnTarget, which commitSvn() takes from the FD's own ComponentParameterTable,
+ * as the FD checks the request against that table.
+ *
+ * Request data: uint16 ComponentClassification, uint16 ComponentIdentifier,
+ * uint8 ComponentClassificationIndex. The MCTP layer adds the SMBus PEC.
+ */
+void pldm::fwUpdSecRevision()
+{
+	TRACING();
+	mFwuTxPayload = {static_cast<uint8_t>(mSvnTarget.classification & 0xFF),
+					 static_cast<uint8_t>(mSvnTarget.classification >> 8),
+					 static_cast<uint8_t>(mSvnTarget.identifier & 0xFF),
+					 static_cast<uint8_t>(mSvnTarget.identifier >> 8), mSvnTarget.classificationIndex};
+}
+
+/**
  * @brief Name of the stage-ending request whose result byte is being reported
  */
 static const char *fdResultName(uint8_t cmd)

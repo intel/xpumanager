@@ -154,6 +154,33 @@ uint8_t pldm::fwUpdateResp(uint8_t cmd, uint8_t id)
 		}
 		break;
 
+	case UPDATE_SECURITY_REVISION:
+		// DSP0267 Table 47: CompletionCode only
+		ret = pldmFwUpdateRespPayload(cmd, id);
+		if (ret != PLDM_SUCCESS) {
+			break;
+		}
+		if (mFwuRxPayload[BYTE_0] != PLDM_SUCCESS) {
+			const uint8_t cc = mFwuRxPayload[BYTE_0];
+			if (cc == UPDATE_SECURITY_REVISION_NOT_PERMITTED) {
+				ERR("AMC of GPU {} does not permit a security revision update of component 0x{:04x} "
+					"(UPDATE_SECURITY_REVISION_NOT_PERMITTED)\n",
+					mGpuBdf, mSvnTarget.identifier);
+			} else if (cc == INVALID_STATE_FOR_COMMAND) {
+				ERR("AMC of GPU {} is not in IDLE and refused UpdateSecurityRevision for component 0x{:04x} "
+					"(INVALID_STATE_FOR_COMMAND)\n",
+					mGpuBdf, mSvnTarget.identifier);
+			} else if (cc == PLDM_ERROR_UNSUPPORTED_PLDM_CMD) {
+				ERR("AMC of GPU {} does not implement the UpdateSecurityRevision command\n", mGpuBdf);
+			} else {
+				ERR("AMC of GPU {}: UpdateSecurityRevision of component 0x{:04x} failed, completion code "
+					"0x{:02x}\n",
+					mGpuBdf, mSvnTarget.identifier, cc);
+			}
+			return PLDM_ERROR;
+		}
+		break;
+
 	case ACTIVATE_FIRMWARE:
 		ret = pldmFwUpdateRespPayload(cmd, id);
 		if (mI2cPldmRead->respPayload[BYTE_0] != PLDM_SUCCESS) {

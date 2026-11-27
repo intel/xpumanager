@@ -16,6 +16,7 @@
 #include <cstring>
 #include <deque>
 #include <map>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -29,7 +30,7 @@
  * same message tag with TO cleared, same Instance ID with Rq cleared, completion code 0 and canned
  * data for the MCTP control, PLDM discovery, FRU, OEM, platform and firmware update commands the tests use,
  * including a PDR repository and sensor readings (setPdrs(), setSensorReading()) and the firmware parameters
- * of the AMC (setFirmwareParameters()). Replies
+ * and SVN state of the AMC (setFirmwareParameters()). Replies
  * longer than one baseline transmission unit are split into packets. Each read returns the next
  * packet, then zeros once nothing is staged, as the AMC's I2C target does.
  */
@@ -109,6 +110,7 @@ public:
 		std::string version = "1.2.10.0";
 		uint16_t classification = 0x000A;
 		uint8_t classificationIndex = 0;
+		std::string pendingVersion{}; // set while new firmware waits for activation
 	};
 
 	// FD CapabilitiesDuringUpdate (Table 18) and components GetFirmwareParameters reports
@@ -123,9 +125,25 @@ public:
 	void cutFirmwareParameters(size_t payloadBytes) { mFwParamCut = payloadBytes; }
 
 	// Response payload, from the completion code on, of a PLDM for Firmware Update command (DSP0267). Without
-	// one, PassComponentTable is answered "may be updateable", UpdateComponent "will update" and CancelUpdate
-	// with no non-functioning component; other commands get the completion code alone.
+	// one, PassComponentTable is answered "may be updateable", UpdateComponent "will update", CancelUpdate
+	// with no non-functioning component, GetStatus with setFwuState() and UpdateSecurityRevision with
+	// setSvnCompletionCode(); other commands get the completion code alone.
 	void setFwuReply(uint8_t cmd, std::vector<uint8_t> payload) { mFwuReplies[cmd] = std::move(payload); }
+
+	// CurrentState GetStatus reports (DSP0267 Table 40), IDLE by default
+	void setFwuState(uint8_t state) { mFwuState = state; }
+
+	// Completion code of UpdateSecurityRevision. On success the component's SVN is no longer pending (bit 4
+	// of its CapabilitiesDuringUpdate is cleared), unless keepSvnPending(true), as a faulty AMC would.
+	void setSvnCompletionCode(uint8_t code) { mSvnCompletionCode = code; }
+	// Refuse UpdateSecurityRevision with UPDATE_SECURITY_REVISION_NOT_PERMITTED for this component only
+	void refuseSvnFor(uint16_t identifier) { mSvnRefusedComp = identifier; }
+	// Report these components from the first accepted UpdateSecurityRevision on, as a faulty AMC that drops a
+	// component or changes its capabilities would
+	void reportAfterSvnCommit(std::vector<FwComp> comps) { mFwCompsAfterSvn = std::move(comps); }
+	void keepSvnPending(bool keep) { mKeepSvnPending = keep; }
+
+	[[nodiscard]] const std::vector<FwComp> &firmwareComponents() const { return mFwComps; }
 
 	[[nodiscard]] const std::vector<Request> &requests() const { return mRequests; }
 	[[nodiscard]] const std::vector<std::string> &problems() const { return mProblems; }
@@ -200,8 +218,13 @@ private:
 	std::map<uint16_t, uint8_t> mSensorReadings;
 	uint32_t mFdCapabilities = 0;
 	std::vector<FwComp> mFwComps;
+	uint8_t mFwuState = 0; // IDLE
 	size_t mFwParamCut = 0;
 	std::map<uint8_t, std::vector<uint8_t>> mFwuReplies;
+	uint8_t mSvnCompletionCode = PLDM_SUCCESS;
+	uint16_t mSvnRefusedComp = 0; // 0: none
+	std::optional<std::vector<FwComp>> mFwCompsAfterSvn;
+	bool mKeepSvnPending = false;
 	bool mClosed = false;
 
 	static void put16(std::vector<uint8_t> &m, uint16_t v)
@@ -217,7 +240,8 @@ private:
 	}
 
 	// PLDM for Firmware Update response data after the completion code: what setFwuReply() gave, the
-	// GetFirmwareParameters tables (DSP0267 Tables 18 and 19), or the default answer of an update session command
+	// GetStatus and GetFirmwareParameters data (DSP0267 Tables 40, 18 and 19), the UpdateSecurityRevision
+	// completion code, or the default answer of an update session command
 	void firmwareUpdateReply(const Request &r, std::vector<uint8_t> &m) const
 	{
 		if (const auto it = mFwuReplies.find(r.cmd); it != mFwuReplies.end()) {
@@ -227,7 +251,12 @@ private:
 			}
 			return;
 		}
-		if (r.cmd == PASS_COMPONENT_TABLE) {
+		if (r.cmd == GET_STATUS) {
+			// CurrentState, PreviousState, AuxState, AuxStateStatus, ProgressPercent, ReasonCode,
+			// UpdateOptionFlagsEnabled
+			m.insert(m.end(), {mFwuState, mFwuState, 0, 0, FWU_PROGRESS_NOT_SUPPORTED, 0});
+			put32(m, 0);
+		} else if (r.cmd == PASS_COMPONENT_TABLE) {
 			m.insert(m.end(), {0, 0}); // ComponentResponse: may be updateable, ComponentResponseCode
 		} else if (r.cmd == UPDATE_COMPONENT) {
 			// ComponentCompatibilityResponse 0 (will update), its code, UpdateOptionFlagsEnabled, estimated time 0
@@ -248,11 +277,15 @@ private:
 				m.push_back(static_cast<uint8_t>(c.version.size()));
 				m.insert(m.end(), 8, 0); // ActiveComponentReleaseDate
 				put32(m, 0);			 // PendingComponentComparisonStamp
-				m.insert(m.end(), {1, 0});
+				m.push_back(1);
+				m.push_back(static_cast<uint8_t>(c.pendingVersion.size()));
 				m.insert(m.end(), 8, 0); // PendingComponentReleaseDate
 				put16(m, 0);			 // ComponentActivationMethods
 				put32(m, c.capabilities);
 				for (const char ch : c.version) {
+					m.push_back(static_cast<uint8_t>(ch));
+				}
+				for (const char ch : c.pendingVersion) {
 					m.push_back(static_cast<uint8_t>(ch));
 				}
 			}
@@ -261,6 +294,36 @@ private:
 			if (mFwParamCut != 0 && kPayloadStart + mFwParamCut < m.size()) {
 				m.resize(kPayloadStart + mFwParamCut);
 			}
+		} else if (r.cmd == UPDATE_SECURITY_REVISION) {
+			m.back() = svnCompletionCodeFor(r);
+		}
+	}
+
+	// Completion code of an UpdateSecurityRevision request (Table 47 request data: classification, identifier,
+	// classification index)
+	uint8_t svnCompletionCodeFor(const Request &r) const
+	{
+		const bool refused = r.data.size() >= 4 && mSvnRefusedComp != 0 &&
+							 static_cast<uint16_t>(r.data[2] | (r.data[3] << 8)) == mSvnRefusedComp;
+		return refused ? static_cast<uint8_t>(UPDATE_SECURITY_REVISION_NOT_PERMITTED) : mSvnCompletionCode;
+	}
+
+	// An accepted UpdateSecurityRevision commits the named component's SVN (Table 47 request data)
+	void applyUpdateSecurityRevision(const Request &r)
+	{
+		if (svnCompletionCodeFor(r) != PLDM_SUCCESS || mKeepSvnPending || r.data.size() < 5) {
+			return;
+		}
+		const uint16_t classification = static_cast<uint16_t>(r.data[0] | (r.data[1] << 8));
+		const uint16_t identifier = static_cast<uint16_t>(r.data[2] | (r.data[3] << 8));
+		for (FwComp &c : mFwComps) {
+			if (c.classification == classification && c.identifier == identifier &&
+				c.classificationIndex == r.data[4]) {
+				c.capabilities &= ~FWU_COMP_CAP_SVN_NOT_LATEST;
+			}
+		}
+		if (mFwCompsAfterSvn) {
+			mFwComps = *mFwCompsAfterSvn;
 		}
 	}
 
@@ -415,6 +478,10 @@ private:
 			m.resize(r.msgType == MCTP_CONTROL ? 3 : 4); // message type and header only
 			stage(m, r.tag);
 			return;
+		}
+		if (r.msgType == PLDM_OVER_MCTP && (r.pldmType & 0x3F) == PLDM_FIRMWARE_UPDATE &&
+			r.cmd == UPDATE_SECURITY_REVISION) {
+			applyUpdateSecurityRevision(r);
 		}
 		stage(reply(r), r.tag);
 	}

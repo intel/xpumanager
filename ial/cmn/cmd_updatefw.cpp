@@ -18,9 +18,12 @@
 #include <atomic>
 #include <cerrno>
 #include <cstring>
+#include <cstdio>
 #include <fstream>
+#include <iostream>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <sys/stat.h>
 #include "utility/watchdog/watchdog.h"
@@ -239,6 +242,28 @@ static void printUpdateSummary(const std::vector<deviceUpdateResult> &results)
 	}
 }
 
+/**
+ * @brief Ask the user to confirm an operation that cannot be undone
+ *
+ * The hang watchdog is suspended while the user answers, as waiting for the user is not a hang. The
+ * warning and the question go to stderr, so that what the command prints on stdout stays JSON with -j.
+ * The answers are those amc --gpureset takes: yes, y, YES or Y; anything else declines.
+ *
+ * @param warning What the operation does, as whole lines each ending with a line break
+ *
+ * @return true when the user confirmed
+ */
+[[nodiscard]] static bool confirmIrreversible(std::string_view warning)
+{
+	const auto prompt = xpum::watchdog::suspend("confirmation prompt");
+	std::fprintf(stderr, "%.*s", static_cast<int>(warning.size()), warning.data());
+	std::fputs("Do you want to continue? (yes/no): ", stderr);
+	std::fflush(stderr);
+	std::string response;
+	std::getline(std::cin, response);
+	return response == "yes" || response == "y" || response == "YES" || response == "Y";
+}
+
 static const char *validFwTypes[] = {"GFX", "GFX_DATA", "FDO", "AMC", "OP_CODE", "OP_DATA", "COMPOSITE"};
 
 /**
@@ -367,6 +392,7 @@ void cmdUpdateFW::help(HELP helpType)
 	helpList.push_back(helpCmd(HEADING, "%s updatefw -d [pciBdfAddress] -t GFX -f [imageFilePath]", progName.c_str()));
 	helpList.push_back(helpCmd(HEADING, "%s updatefw -d [deviceId] -t FDO -f [imageFilePath]", progName.c_str()));
 	helpList.push_back(helpCmd(HEADING, "%s updatefw -t AMC -f [imageFilePath]", progName.c_str()));
+	helpList.push_back(helpCmd(HEADING, "%s updatefw -d [deviceId] -t AMC --set-svn", progName.c_str()));
 	helpList.push_back(
 		helpCmd(HEADING, "%s updatefw -d [deviceId] -t COMPOSITE -f [packageFilePath]", progName.c_str()));
 	helpList.push_back(helpCmd(BLANK));
@@ -393,6 +419,11 @@ void cmdUpdateFW::help(HELP helpType)
 				 "firmware, allows downgrade when the .img advertises the ForceUpdate capability"));
 	helpList.push_back(helpCmd(HEADING, "--fdo                       Only with -t COMPOSITE. Flash the IFWI recovery "
 										"component of the package to the flash override device, and nothing else"));
+	helpList.push_back(helpCmd(HEADING, "--set-svn                   Only with -t AMC and without --file. Commit the "
+										"security revision number (SVN) of the AMC firmware that runs now, after the "
+										"system reset that activated it. Once committed, firmware with a lower SVN "
+										"can no longer be installed. Not allowed with --force; -y skips the "
+										"confirmation"));
 
 	printHelp(helpList, helpType);
 	helpList.clear();
@@ -428,12 +459,14 @@ int cmdUpdateFW::run(arg_struct *args)
 				   "devices are updated");
 	std::string typeDesc = "Firmware name. Valid options: " + validFwTypesStr();
 	sub.add_option("-t,--type", fwInfo.firmwareType, typeDesc);
-	sub.add_option("-f,--file", fwInfo.filePath, "Firmware image file path");
+	CLI::Option *fileOpt = sub.add_option("-f,--file", fwInfo.filePath, "Firmware image file path");
 	sub.add_flag("-y,--assumeyes", fwInfo.assumeYes, "Assume yes to all questions");
 	sub.add_flag("--force", fwInfo.forceUpdate,
 				 "Force firmware update (GFX: force flash; AMC: allow downgrade when supported by the image)");
 	sub.add_flag("--fdo", fwInfo.fdoOnly,
 				 "COMPOSITE only: flash the IFWI recovery component to the flash override device and nothing else");
+	sub.add_flag("--set-svn", fwInfo.setSvn,
+				 "AMC only, without --file: commit the security revision number (SVN) of the running AMC firmware");
 
 	try {
 		sub.parse(args->argc - 1, args->argv + 1);
@@ -472,15 +505,36 @@ int cmdUpdateFW::run(arg_struct *args)
 		return ZE_RESULT_ERROR_INVALID_ARGUMENT;
 	}
 
-	// Validate file path
-	if (fwInfo.filePath.empty()) {
-		ERR("Error: Missing required argument --file.\n");
-		return ZE_RESULT_ERROR_INVALID_ARGUMENT;
-	}
+	// --set-svn flashes nothing: it commits the SVN of the firmware the AMC runs, which is the new firmware
+	// only once the system reset that activates it has happened
+	if (fwInfo.setSvn) {
+		if (STRCASECMP(fwInfo.firmwareType.c_str(), "amc") != 0) {
+			ERR("Error: --set-svn is only valid with --type AMC.\n");
+			return ZE_RESULT_ERROR_INVALID_ARGUMENT;
+		}
+		// Checked by count, not by the path, so that -f "" (an unset variable in a script) is rejected too
+		if (fileOpt->count() > 0) {
+			ERR("Error: --set-svn cannot be combined with --file: it commits the security revision number (SVN) of "
+				"the firmware the AMC runs. Update the firmware, reset the system to activate it, then run "
+				"updatefw -t AMC --set-svn.\n");
+			return ZE_RESULT_ERROR_INVALID_ARGUMENT;
+		}
+		if (fwInfo.forceUpdate) {
+			ERR("Error: --force is not allowed with --set-svn. --force only downgrades the firmware within the "
+				"current security revision number (SVN) level.\n");
+			return ZE_RESULT_ERROR_INVALID_ARGUMENT;
+		}
+	} else {
+		// Validate file path
+		if (fwInfo.filePath.empty()) {
+			ERR("Error: Missing required argument --file.\n");
+			return ZE_RESULT_ERROR_INVALID_ARGUMENT;
+		}
 
-	result = validateFirmwareImageFile(fwInfo.filePath);
-	if (result != ZE_RESULT_SUCCESS) {
-		return result;
+		result = validateFirmwareImageFile(fwInfo.filePath);
+		if (result != ZE_RESULT_SUCCESS) {
+			return result;
+		}
 	}
 
 	// Devices in survivability mode are selectable too, as a firmware update is how they are recovered.
@@ -543,6 +597,24 @@ int cmdUpdateFW::run(arg_struct *args)
 		}
 	}
 
+	// Committing the SVN cannot be undone, so it is confirmed unless -y was given. The AMC cards are named, as
+	// without --device every one of them is committed.
+	if (fwInfo.setSvn && !fwInfo.assumeYes) {
+		std::string warning =
+			"WARNING: --set-svn commits the security revision number (SVN) of the firmware the AMC runs now,\n"
+			"         on the AMC of:\n";
+		for (const devInfo *target : targets) {
+			warning += "           Device " + std::to_string(target->index) + " (" +
+					   target->dev->getPCI()->getBDFStr() + ")\n";
+		}
+		warning += "         This cannot be undone: firmware with a lower SVN can no longer be installed, even with\n"
+				   "         --force.\n";
+		if (!confirmIrreversible(warning)) {
+			std::fputs("Aborted.\n", stderr);
+			return ZE_RESULT_ERROR_UNKNOWN;
+		}
+	}
+
 	// Acquire each device's firmware update lock (cross-process) only once the request
 	// is known to be valid, so --help or bad input never touches the locks. They are
 	// held until run() returns, i.e. across every flash below. Updates of other devices,
@@ -594,7 +666,8 @@ int cmdUpdateFW::run(arg_struct *args)
 
 	// Count the total number of threads as this will come in handy later, and lay out the result of every
 	// update before any worker starts, so the vector is never resized while the workers write to it.
-	const std::string passName = isComposite ? "GPU components" : fwInfo.firmwareType;
+	const std::string passName =
+		isComposite ? "GPU components" : (fwInfo.setSvn ? "AMC SVN commit" : fwInfo.firmwareType);
 	for (devInfo *target : targets) {
 		totalThreads++;
 		results.push_back({target->index, target->dev->getPCI()->getBDFStr(), passName.c_str(), false, {}});
@@ -606,7 +679,9 @@ int cmdUpdateFW::run(arg_struct *args)
 	const auto flashing = xpum::watchdog::suspend("firmware update");
 	// Log output goes above the progress bars from here until run() returns
 	ProgressConsoleGuard progressConsole;
-	progressBegin(static_cast<int>(totalThreads));
+	// An SVN commit is one short exchange with each AMC and reports no progress
+	const uint32_t progressLines = fwInfo.setSvn ? 0 : totalThreads;
+	progressBegin(static_cast<int>(progressLines));
 
 	// Parallelize per-device firmware updates
 	workers.reserve(totalThreads);
@@ -710,7 +785,7 @@ int cmdUpdateFW::run(arg_struct *args)
 	}
 
 	progressEnd();
-	if (totalThreads > 0 || amcLines > 0) {
+	if (progressLines > 0 || amcLines > 0) {
 		PRINT("\n"); // Move the cursor to the next line after the last progress bar
 	}
 

@@ -115,6 +115,7 @@ struct firmwareInfo
 	bool jsonOutput;
 	bool assumeYes;
 	bool forceUpdate;
+	bool setSvn; // --set-svn: commit the pending SVN of the AMC firmware that runs now; nothing is flashed
 	std::string deviceId;
 	uint32_t amcIndex;
 	uint32_t deviceIndex;

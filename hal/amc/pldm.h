@@ -288,6 +288,7 @@ private:
 	uint8_t fwReqUpdate();
 	uint8_t fwupdPassCompTable();
 	uint8_t fwUpdComp();
+	void fwUpdSecRevision();
 
 	// pldm FwUpdate Response
 	uint8_t fwUpdateResp(uint8_t cmd, uint8_t id);
@@ -306,6 +307,8 @@ private:
 	uint8_t readFwParamTable();
 	// ComponentIdentifiers whose UpdateComponent requests the Security Revision Number Delayed Update
 	std::vector<uint16_t> mSvnDelayComps;
+	// Component the next UpdateSecurityRevision is sent for (fwUpdSecRevision())
+	amcFwParamComp mSvnTarget = {};
 	struct fwuStageState;
 	fwuTransferResult readFromFD();
 	void fwUpdReportStageTimeout(const fwuStageState &st);
@@ -399,6 +402,7 @@ public:
 	uint8_t getFruTdp(char *tdp, size_t &bufferSize);
 	uint8_t getAmcVersion(char *version, size_t *bufferSize);
 	uint8_t getSvnState(amcSvnState &state);
+	amcSvnCommit commitSvn(std::vector<uint16_t> &committed);
 	~pldm() { cleanup(); }
 
 	// pldm Base APIs

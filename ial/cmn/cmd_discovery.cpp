@@ -2279,7 +2279,7 @@ ze_result_t cmdDiscovery::amcFirmwareVersion(devInfo *d, std::string *outputLine
  * @brief Prints the security revision number (SVN) state of the AMC, when user runs discovery --dump 51.
  *
  * "Pending" means the AMC reports a component whose SVN is not yet at the level of the firmware it runs,
- * so it still accepts older firmware for that component.
+ * so it still accepts older firmware for that component, until updatefw -t AMC --set-svn commits it.
  *
  * @param[in] d Pointer to the device info structure
  * @param[out] outputLine "Up to date", "Pending", "Not supported", "N/A (Requires Root)", "Unknown" when the

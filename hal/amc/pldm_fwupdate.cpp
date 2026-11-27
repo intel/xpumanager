@@ -152,6 +152,10 @@ uint8_t pldm::pldmFwUpdFillPayload(uint8_t cmd)
 		}
 		break;
 
+	case UPDATE_SECURITY_REVISION:
+		fwUpdSecRevision();
+		break;
+
 	default:
 		ERR("FWU : Invalid Firmware Update Command\n");
 		ret = PLDM_ERROR;
@@ -772,7 +776,9 @@ amcFwParamTable amcParseFwParamTable(std::span<const uint8_t> payload)
 		if (offset + entrySize > payload.size()) {
 			return table;
 		}
-		table.comps.push_back({u16(offset), u16(offset + 2), payload[offset + 4], u32(offset + 35)});
+		// Bytes 19-22 PendingComponentComparisonStamp, byte 24 PendingComponentVersionStringLength
+		const bool pendingImage = payload[offset + 24] != 0 || u32(offset + 19) != 0;
+		table.comps.push_back({u16(offset), u16(offset + 2), payload[offset + 4], u32(offset + 35), pendingImage});
 		offset += entrySize;
 	}
 	table.complete = true;
@@ -1008,6 +1014,116 @@ uint8_t pldm::getSvnState(amcSvnState &state)
 	DBG("FWU: SVN state of the AMC of GPU {}: {}\n", mGpuBdf,
 		state == amcSvnState::Pending ? "pending" : (state == amcSvnState::Latest ? "latest" : "unsupported"));
 	return PLDM_SUCCESS;
+}
+
+/**
+ * @brief Commit the pending security revision numbers (SVN) of the running firmware
+ *
+ * After an update that delayed the SVN update, the AMC keeps accepting the older firmware until the SVN
+ * is committed. This sends UpdateSecurityRevision (DSP0267 section 12.19) for every component whose SVN is
+ * pending, with the ComponentClassification, ComponentIdentifier and ComponentClassificationIndex the AMC
+ * itself reports, then reads the firmware parameters again to confirm that none is pending any more.
+ * The command is accepted only in IDLE, so an AMC in the middle of a firmware update is left alone,
+ * nothing is decided on an incomplete component table, and nothing is sent while new firmware waits for
+ * the system reset that activates it.
+ *
+ * @param[out] committed ComponentIdentifiers the AMC accepted UpdateSecurityRevision for, and the one it did
+ *                       not answer for, as it may have committed it; confirmed as committed only when the
+ *                       result is Committed
+ *
+ * @return amcSvnCommit Committed, AlreadyLatest when nothing was pending, Unsupported when the AMC has no
+ *         SVN control, Busy when the AMC is not in IDLE, PendingActivation when new firmware is not active
+ *         yet, Failed otherwise (the reason is logged)
+ */
+amcSvnCommit pldm::commitSvn(std::vector<uint16_t> &committed)
+{
+	TRACING();
+	committed.clear();
+	if (!isI2cOpen()) {
+		ERR("Failed to initialize I2C interface\n");
+		return amcSvnCommit::Failed;
+	}
+
+	if (fwUpdCmd(GET_STATUS) != PLDM_SUCCESS) {
+		ERR("No GetStatus response from the AMC of GPU {}\n", mGpuBdf);
+		return amcSvnCommit::Failed;
+	}
+	if (mFwuCurrentState != GETSTATUS_IDLE) {
+		ERR("AMC of GPU {} is not idle (GetStatus CurrentState {}); a firmware update may be in progress\n", mGpuBdf,
+			mFwuCurrentState);
+		return amcSvnCommit::Busy;
+	}
+
+	if (readFwParamTable() != PLDM_SUCCESS) {
+		ERR("Failed to read the firmware parameters of the AMC of GPU {}\n", mGpuBdf);
+		return amcSvnCommit::Failed;
+	}
+	const amcSvnState state = amcSvnStateOf(mFwParamTable);
+	if (state == amcSvnState::Unsupported) {
+		DBG("FWU: AMC of GPU {} does not support SVN update requests (FD CapabilitiesDuringUpdate 0x{:08x})\n", mGpuBdf,
+			mFwParamTable.fdCapabilities);
+		return amcSvnCommit::Unsupported;
+	}
+	// UpdateSecurityRevision acts on the running image only (section 12.19). Right after an update the new
+	// image waits for the system reset that activates it, and committing now would commit the old one.
+	const bool newImagePending =
+		std::ranges::any_of(mFwParamTable.comps, [](const amcFwParamComp &c) { return c.pendingImage; });
+	if (newImagePending) {
+		return amcSvnCommit::PendingActivation;
+	}
+	if (state == amcSvnState::Latest) {
+		return amcSvnCommit::AlreadyLatest;
+	}
+
+	std::vector<amcFwParamComp> accepted;
+	for (const amcFwParamComp &comp : amcPendingSvnComps(mFwParamTable)) {
+		mSvnTarget = comp;
+		DBG(">>> Send UpdateSecurityRevision: class=0x{:04x} id=0x{:04x} idx=0x{:02x}\n", comp.classification,
+			comp.identifier, comp.classificationIndex);
+		if (fwUpdCmd(UPDATE_SECURITY_REVISION) != PLDM_SUCCESS) {
+			if (mLastFwuCompletionCode == PLDM_ERROR) {
+				// The AMC may have committed before its response was lost, so report the component with the
+				// accepted ones: the caller warns that their SVN may already be committed
+				ERR("No UpdateSecurityRevision response from the AMC of GPU {} for component 0x{:04x}\n", mGpuBdf,
+					comp.identifier);
+				committed.push_back(comp.identifier);
+			}
+			return amcSvnCommit::Failed;
+		}
+		DBG("<<< UpdateSecurityRevision Success...\n");
+		accepted.push_back(comp);
+		committed.push_back(comp.identifier);
+	}
+
+	// The AMC accepted every request. Each of those components must now be reported again, still with SVN
+	// update request support, and with its SVN at the latest level; anything else is not a confirmed commit.
+	if (readFwParamTable() != PLDM_SUCCESS) {
+		ERR("Failed to read the firmware parameters of the AMC of GPU {} to confirm the SVN commit\n", mGpuBdf);
+		return amcSvnCommit::Failed;
+	}
+	for (const amcFwParamComp &comp : accepted) {
+		// Exact match: the lookup by identifier alone that the update planner allows would let another
+		// classification or index with the same identifier confirm this commit
+		const auto it = std::ranges::find_if(mFwParamTable.comps, [&comp](const amcFwParamComp &c) {
+			return c.classification == comp.classification && c.identifier == comp.identifier &&
+				   c.classificationIndex == comp.classificationIndex;
+		});
+		const amcFwParamComp *now = it == mFwParamTable.comps.end() ? nullptr : &*it;
+		const char *problem = nullptr;
+		if (now == nullptr) {
+			problem = "no longer reports the component";
+		} else if (!(now->capabilities & FWU_COMP_CAP_SVN_UPDATE_REQUEST)) {
+			problem = "now reports no SVN update request support for it";
+		} else if (now->capabilities & FWU_COMP_CAP_SVN_NOT_LATEST) {
+			problem = "still reports its security revision as pending";
+		}
+		if (problem != nullptr) {
+			ERR("AMC of GPU {} accepted UpdateSecurityRevision for component 0x{:04x}, but {}\n", mGpuBdf,
+				comp.identifier, problem);
+			return amcSvnCommit::Failed;
+		}
+	}
+	return amcSvnCommit::Committed;
 }
 
 /**
