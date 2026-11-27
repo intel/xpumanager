@@ -4,20 +4,22 @@
   "metadata": {
     "name": "xpumd-v2-1",
     "namespace": "default",
-    "uid": "1245c847-b566-4278-8851-d110bcf8d97d",
-    "resourceVersion": "1788979174044013",
-    "generation": 1,
-    "creationTimestamp": "2026-09-09T18:39:34Z",
+    "uid": "64ed6300-a10c-46a7-a5fc-6a03ad7a07f5",
+    "resourceVersion": "1795783922952000",
+    "generation": 2,
+    "creationTimestamp": "2026-09-09T19:23:44Z",
     "labels": {
-      "grafana.app/deprecatedInternalID": "3582989331517440"
+      "grafana.app/deprecatedInternalID": "3594107607134208"
     },
     "annotations": {
       "grafana.app/createdBy": "access-policy:service",
       "grafana.app/managedBy": "classic-file-provisioning",
       "grafana.app/managerId": "sidecarProvider",
-      "grafana.app/sourceChecksum": "51bc5e5ecf6656cf9ebde71d79948e5f",
+      "grafana.app/sourceChecksum": "f650d0b636a80a453ff05a2df0d6aece",
       "grafana.app/sourcePath": "/tmp/dashboards/dashboard.json",
-      "grafana.app/sourceTimestamp": "1788979164000",
+      "grafana.app/sourceTimestamp": "1795783910000",
+      "grafana.app/updatedBy": "access-policy:service",
+      "grafana.app/updatedTimestamp": "2026-11-27T12:52:02Z",
       "grafana.app/folder": ""
     }
   },
@@ -1117,15 +1119,15 @@
                         "com_intel_subdevice_count": 4,
                         "hw_firmware_version": 14,
                         "hw_gpu_ecc_support": 7,
-                        "hw_gpu_type": 1,
+                        "hw_gpu_type": 2,
                         "hw_id": 5,
                         "hw_memory_demand_paging": 6,
-                        "hw_model": 3,
+                        "hw_model": 1,
                         "hw_name": 8,
                         "hw_serial_number": 13,
                         "hw_vendor": 9,
                         "pci_bdf": 0,
-                        "pci_device_id": 2,
+                        "pci_device_id": 3,
                         "pci_lanes": 10,
                         "pci_link_gen": 11,
                         "pci_vendor_id": 12
@@ -1209,7 +1211,7 @@
                 "sortBy": [
                   {
                     "desc": false,
-                    "displayName": "Model"
+                    "displayName": "PCI BDF"
                   }
                 ]
               }
@@ -1547,7 +1549,7 @@
           "description": "",
           "id": 39,
           "links": [],
-          "title": "Last states within range",
+          "title": "Last states within time range",
           "vizConfig": {
             "group": "table",
             "kind": "VizConfig",
@@ -1585,7 +1587,13 @@
               },
               "options": {
                 "cellHeight": "sm",
-                "showHeader": true
+                "showHeader": true,
+                "sortBy": [
+                  {
+                    "desc": false,
+                    "displayName": "PCI BDF"
+                  }
+                ]
               }
             },
             "version": "13.0.2"
@@ -1707,7 +1715,13 @@
               },
               "options": {
                 "cellHeight": "sm",
-                "showHeader": true
+                "showHeader": true,
+                "sortBy": [
+                  {
+                    "desc": false,
+                    "displayName": "PCI BDF"
+                  }
+                ]
               }
             },
             "version": "13.0.2"
@@ -2851,7 +2865,13 @@
               },
               "options": {
                 "cellHeight": "sm",
-                "showHeader": true
+                "showHeader": true,
+                "sortBy": [
+                  {
+                    "desc": false,
+                    "displayName": "PCI BDF"
+                  }
+                ]
               }
             },
             "version": "13.0.2"
@@ -3023,7 +3043,13 @@
               },
               "options": {
                 "cellHeight": "sm",
-                "showHeader": true
+                "showHeader": true,
+                "sortBy": [
+                  {
+                    "desc": false,
+                    "displayName": "PCI BDF"
+                  }
+                ]
               }
             },
             "version": "13.0.2"
@@ -3165,6 +3191,125 @@
                   "displayMode": "table",
                   "enableFacetedFilter": false,
                   "overflow": "ellipsis",
+                  "placement": "bottom",
+                  "showLegend": true
+                },
+                "tooltip": {
+                  "hideZeros": false,
+                  "mode": "single",
+                  "sort": "none"
+                }
+              }
+            },
+            "version": "13.0.2"
+          }
+        }
+      },
+      "panel-50": {
+        "kind": "Panel",
+        "spec": {
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "hidden": false,
+                    "query": {
+                      "datasource": {
+                        "name": "${Metrics}"
+                      },
+                      "group": "prometheus",
+                      "kind": "DataQuery",
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "hw_fan_speed_per_min{node=\"$Node\"}",
+                        "legendFormat": "{{pci_bdf}}/{{com_intel_subdevice_id}}: {{hw_sensor_location}}-{{hw_name}}",
+                        "range": true
+                      },
+                      "version": "v0"
+                    },
+                    "refId": "A"
+                  }
+                }
+              ],
+              "queryOptions": {},
+              "transformations": []
+            }
+          },
+          "description": "",
+          "id": 50,
+          "links": [],
+          "title": "",
+          "vizConfig": {
+            "group": "timeseries",
+            "kind": "VizConfig",
+            "spec": {
+              "fieldConfig": {
+                "defaults": {
+                  "color": {
+                    "mode": "palette-classic"
+                  },
+                  "custom": {
+                    "axisBorderShow": false,
+                    "axisCenteredZero": false,
+                    "axisColorMode": "text",
+                    "axisLabel": "",
+                    "axisPlacement": "auto",
+                    "barAlignment": 0,
+                    "barWidthFactor": 0.6,
+                    "drawStyle": "line",
+                    "fillOpacity": 0,
+                    "gradientMode": "none",
+                    "hideFrom": {
+                      "legend": false,
+                      "tooltip": false,
+                      "viz": false
+                    },
+                    "insertNulls": false,
+                    "lineInterpolation": "linear",
+                    "lineWidth": 1,
+                    "pointSize": 5,
+                    "scaleDistribution": {
+                      "type": "linear"
+                    },
+                    "showPoints": "auto",
+                    "showValues": false,
+                    "spanNulls": false,
+                    "stacking": {
+                      "group": "A",
+                      "mode": "none"
+                    },
+                    "thresholdsStyle": {
+                      "mode": "off"
+                    }
+                  },
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "color": "green",
+                        "value": 0
+                      },
+                      {
+                        "color": "red",
+                        "value": 80
+                      }
+                    ]
+                  },
+                  "unit": "rotrpm"
+                },
+                "overrides": []
+              },
+              "options": {
+                "annotations": {
+                  "clustering": -1,
+                  "multiLane": false
+                },
+                "legend": {
+                  "calcs": [],
+                  "displayMode": "list",
                   "placement": "bottom",
                   "showLegend": true
                 },
@@ -3785,6 +3930,32 @@
           {
             "kind": "RowsLayoutRow",
             "spec": {
+              "collapse": true,
+              "layout": {
+                "kind": "AutoGridLayout",
+                "spec": {
+                  "columnWidthMode": "standard",
+                  "items": [
+                    {
+                      "kind": "AutoGridLayoutItem",
+                      "spec": {
+                        "element": {
+                          "kind": "ElementReference",
+                          "name": "panel-50"
+                        }
+                      }
+                    }
+                  ],
+                  "maxColumnCount": 3,
+                  "rowHeightMode": "standard"
+                }
+              },
+              "title": "Fan speeds"
+            }
+          },
+          {
+            "kind": "RowsLayoutRow",
+            "spec": {
               "collapse": false,
               "layout": {
                 "kind": "AutoGridLayout",
@@ -3952,7 +4123,7 @@
       "timezone": "browser",
       "to": "now"
     },
-    "title": "Intel XPU Manager Daemon 2.1.0 GPU Metrics",
+    "title": "Intel XPU Manager Daemon 2.4.0 GPU Metrics",
     "variables": [
       {
         "kind": "DatasourceVariable",
