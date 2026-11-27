@@ -70,7 +70,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": true,
-                        "expr": "max by (pci_bdf,com_intel_subdevice_id) (hw_gpu_utilization_ratio{node=\"$Node\"})",
+                        "expr": "max by (pci_bdf,com_intel_subdevice_id) (hw_gpu_utilization_ratio{node=\"$Node\",pci_bdf=~\"$gpu\"})",
                         "interval": "",
                         "legendFormat": "{{pci_bdf}}/{{com_intel_subdevice_id}}",
                         "range": true
@@ -200,7 +200,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "exemplar": true,
-                        "expr": "hw_energy_joules_total{node=\"$Node\"}",
+                        "expr": "hw_energy_joules_total{node=\"$Node\",pci_bdf=~\"$gpu\"}",
                         "interval": "",
                         "legendFormat": "{{pci_bdf}}/{{com_intel_subdevice_id}}: {{hw_sensor_location}}"
                       },
@@ -323,7 +323,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "exemplar": true,
-                        "expr": "hw_memory_usage_bytes{node=\"$Node\"}",
+                        "expr": "hw_memory_usage_bytes{node=\"$Node\",pci_bdf=~\"$gpu\"}",
                         "instant": false,
                         "interval": "",
                         "legendFormat": "{{pci_bdf}}/{{com_intel_subdevice_id}}"
@@ -452,7 +452,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "exemplar": true,
-                        "expr": "hw_memory_usage_bytes{node=\"$Node\"}/hw_memory_size_bytes{node=\"$Node\"}",
+                        "expr": "hw_memory_usage_bytes{node=\"$Node\",pci_bdf=~\"$gpu\"}/hw_memory_size_bytes{node=\"$Node\",pci_bdf=~\"$gpu\"}",
                         "interval": "",
                         "legendFormat": "{{pci_bdf}}/{{com_intel_subdevice_id}}"
                       },
@@ -581,7 +581,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "exemplar": true,
-                        "expr": "hw_memory_bandwidth_utilization_ratio{node=\"$Node\"}",
+                        "expr": "hw_memory_bandwidth_utilization_ratio{node=\"$Node\",pci_bdf=~\"$gpu\"}",
                         "interval": "",
                         "legendFormat": "{{pci_bdf}}/{{com_intel_subdevice_id}}"
                       },
@@ -711,7 +711,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": true,
-                        "expr": "max by (pci_bdf,com_intel_subdevice_id) (hw_gpu_utilization_ratio{node=\"$Node\"})",
+                        "expr": "max by (pci_bdf,com_intel_subdevice_id) (hw_gpu_utilization_ratio{node=\"$Node\",pci_bdf=~\"$gpu\"})",
                         "instant": false,
                         "interval": "",
                         "legendFormat": "{{pci_bdf}}/{{com_intel_subdevice_id}}"
@@ -812,7 +812,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "exemplar": true,
-                        "expr": "rate(hw_gpu_io_bytes_total{network_io_direction=\"receive\",node=\"$Node\"}[10s])",
+                        "expr": "rate(hw_gpu_io_bytes_total{node=\"$Node\",pci_bdf=~\"$gpu\",network_io_direction=\"receive\"}[10s])",
                         "interval": "",
                         "legendFormat": "{{pci_bdf}}/{{com_intel_subdevice_id}}"
                       },
@@ -941,7 +941,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": true,
-                        "expr": "hw_frequency_hertz{aggregation=\"avg\", node=\"$Node\"}",
+                        "expr": "hw_frequency_hertz{aggregation=\"avg\",node=\"$Node\",pci_bdf=~\"$gpu\"}",
                         "interval": "",
                         "legendFormat": "{{pci_bdf}}/{{com_intel_subdevice_id}}: {{hw_frequency_domain}}",
                         "range": true
@@ -1071,7 +1071,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": false,
-                        "expr": "hw_gpu_info{node=\"$Node\"}",
+                        "expr": "hw_gpu_info{node=\"$Node\",pci_bdf=~\"$gpu\"}",
                         "format": "table",
                         "instant": true,
                         "legendFormat": "__auto",
@@ -1239,7 +1239,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "exemplar": true,
-                        "expr": "hw_gpu_utilization_ratio{node=\"$Node\"}",
+                        "expr": "hw_gpu_utilization_ratio{node=\"$Node\",pci_bdf=~\"$gpu\"}",
                         "interval": "",
                         "legendFormat": "{{pci_bdf}}/{{com_intel_subdevice_id}}: {{hw_name}}"
                       },
@@ -1364,7 +1364,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": true,
-                        "expr": "avg by (com_intel_subdevice_id,pci_bdf,hw_gpu_task) (hw_gpu_utilization_ratio{node=\"$Node\"})",
+                        "expr": "avg by (com_intel_subdevice_id,pci_bdf,hw_gpu_task) (hw_gpu_utilization_ratio{node=\"$Node\",pci_bdf=~\"$gpu\"})",
                         "interval": "",
                         "legendFormat": "{{pci_bdf}}/{{com_intel_subdevice_id}}: {{hw_gpu_task}}",
                         "range": true
@@ -1490,7 +1490,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": false,
-                        "expr": "sum by (pci_bdf,com_intel_subdevice_id,hw_state,hw_type,hw_sensor_location)(last_over_time(hw_status{node=\"$Node\"}[$__range])>0)",
+                        "expr": "sum by (pci_bdf,com_intel_subdevice_id,hw_state,hw_type,hw_sensor_location)(last_over_time(hw_status{node=\"$Node\",pci_bdf=~\"$gpu\"}[$__range])>0)",
                         "format": "table",
                         "instant": true,
                         "legendFormat": "__auto",
@@ -1620,7 +1620,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": false,
-                        "expr": "hw_frequency_limit_hertz{node=\"$Node\"}",
+                        "expr": "hw_frequency_limit_hertz{node=\"$Node\",pci_bdf=~\"$gpu\"}",
                         "format": "table",
                         "instant": true,
                         "interval": "",
@@ -1747,7 +1747,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "max by (pci_bdf,com_intel_subdevice_id,hw_state,hw_type,hw_sensor_location)(hw_status{node=\"$Node\",hw_state!=\"ok\"}>0)",
+                        "expr": "max by (pci_bdf,com_intel_subdevice_id,hw_state,hw_type,hw_sensor_location)(hw_status{node=\"$Node\",pci_bdf=~\"$gpu\",hw_state!=\"ok\"}>0)",
                         "legendFormat": "{{pci_bdf}}/{{com_intel_subdevice_id}}:{{hw_sensor_location}}:{{hw_type}}: {{hw_state}}",
                         "range": true
                       },
@@ -1871,7 +1871,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": true,
-                        "expr": "hw_frequency_request_hertz{node=\"$Node\"}",
+                        "expr": "hw_frequency_request_hertz{node=\"$Node\",pci_bdf=~\"$gpu\"}",
                         "interval": "",
                         "legendFormat": "{{pci_bdf}}/{{com_intel_subdevice_id}}: {{hw_frequency_domain}}",
                         "range": true
@@ -2001,7 +2001,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": true,
-                        "expr": "rate(hw_memory_io_bytes_total{network_io_direction=\"receive\",node=\"$Node\"}[10s])",
+                        "expr": "rate(hw_memory_io_bytes_total{node=\"$Node\",pci_bdf=~\"$gpu\",network_io_direction=\"receive\"}[10s])",
                         "interval": "",
                         "legendFormat": "{{pci_bdf}}/{{com_intel_subdevice_id}}",
                         "range": true
@@ -2131,7 +2131,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": true,
-                        "expr": "max by (pci_bdf,com_intel_subdevice_id)(hw_power_watts{node=\"$Node\"})",
+                        "expr": "max by (pci_bdf,com_intel_subdevice_id)(hw_power_watts{node=\"$Node\",pci_bdf=~\"$gpu\"})",
                         "interval": "",
                         "legendFormat": "{{pci_bdf}}/{{com_intel_subdevice_id}}",
                         "range": true
@@ -2261,7 +2261,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": true,
-                        "expr": "rate(hw_memory_io_bytes_total{network_io_direction=\"transmit\",node=\"$Node\"}[10s])",
+                        "expr": "rate(hw_memory_io_bytes_total{node=\"$Node\",pci_bdf=~\"$gpu\",network_io_direction=\"transmit\"}[10s])",
                         "interval": "",
                         "legendFormat": "{{pci_bdf}}/{{com_intel_subdevice_id}}",
                         "range": true
@@ -2391,7 +2391,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": true,
-                        "expr": "rate(hw_gpu_io_bytes_total{network_io_direction=\"transmit\",node=\"$Node\"}[10s])",
+                        "expr": "rate(hw_gpu_io_bytes_total{node=\"$Node\",pci_bdf=~\"$gpu\",network_io_direction=\"transmit\"}[10s])",
                         "interval": "",
                         "legendFormat": "{{pci_bdf}}/{{com_intel_subdevice_id}}",
                         "range": true
@@ -2520,7 +2520,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "hw_errors_total{error_type=\"uncorrectable\",node=\"$Node\"}",
+                        "expr": "hw_errors_total{node=\"$Node\",pci_bdf=~\"$gpu\",error_type=\"uncorrectable\"}",
                         "legendFormat": "{{pci_bdf}}/{{com_intel_subdevice_id}}: {{error_category}}",
                         "range": true
                       },
@@ -2641,7 +2641,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "hw_errors_total{error_type=\"correctable\",node=\"$Node\"}",
+                        "expr": "hw_errors_total{node=\"$Node\",pci_bdf=~\"$gpu\",error_type=\"correctable\"}",
                         "legendFormat": "{{pci_bdf}}/{{com_intel_subdevice_id}}: {{error_category}}",
                         "range": true
                       },
@@ -2763,7 +2763,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": false,
-                        "expr": "hw_gpu_info{node=\"$Node\"}",
+                        "expr": "hw_gpu_info{node=\"$Node\",pci_bdf=~\"$gpu\"}",
                         "format": "table",
                         "instant": true,
                         "legendFormat": "__auto",
@@ -2898,7 +2898,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": false,
-                        "expr": "label_join(hw_memory_size_bytes{node=\"$Node\",hw_memory_location=\"device\"},\"bdf_subdevice\",\"/\",\"pci_bdf\",\"com_intel_subdevice_id\")\n",
+                        "expr": "label_join(hw_memory_size_bytes{node=\"$Node\",pci_bdf=~\"$gpu\",hw_memory_location=\"device\"},\"bdf_subdevice\",\"/\",\"pci_bdf\",\"com_intel_subdevice_id\")\n",
                         "format": "table",
                         "instant": true,
                         "legendFormat": "__auto",
@@ -2922,7 +2922,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": false,
-                        "expr": "label_join(hw_memory_bandwidth_limit_bytes_per_second{node=\"$Node\"},\"bdf_subdevice\",\"/\",\"pci_bdf\",\"com_intel_subdevice_id\")",
+                        "expr": "label_join(hw_memory_bandwidth_limit_bytes_per_second{node=\"$Node\",pci_bdf=~\"$gpu\"},\"bdf_subdevice\",\"/\",\"pci_bdf\",\"com_intel_subdevice_id\")",
                         "format": "table",
                         "instant": true,
                         "legendFormat": "__auto",
@@ -3075,7 +3075,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "exemplar": true,
-                        "expr": "hw_temperature_celsius{statistic=\"min\",node=\"$Node\", hw_sensor_location=\"gpu\"}",
+                        "expr": "hw_temperature_celsius{node=\"$Node\",pci_bdf=~\"$gpu\",hw_sensor_location=\"gpu\",statistic=\"min\"}",
                         "interval": "",
                         "legendFormat": "min: {{pci_bdf}}/{{com_intel_subdevice_id}}"
                       },
@@ -3096,7 +3096,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "exemplar": true,
-                        "expr": "hw_temperature_celsius{statistic=\"max\",node=\"$Node\", hw_sensor_location=\"gpu\"}",
+                        "expr": "hw_temperature_celsius{node=\"$Node\",pci_bdf=~\"$gpu\",hw_sensor_location=\"gpu\",statistic=\"max\"}",
                         "interval": "",
                         "legendFormat": "max: {{pci_bdf}}/{{com_intel_subdevice_id}}"
                       },
@@ -3224,7 +3224,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "editorMode": "code",
-                        "expr": "hw_fan_speed_per_min{node=\"$Node\"}",
+                        "expr": "hw_fan_speed_per_min{node=\"$Node\",pci_bdf=~\"$gpu\"}",
                         "legendFormat": "{{pci_bdf}}/{{com_intel_subdevice_id}}: {{hw_sensor_location}}-{{hw_name}}",
                         "range": true
                       },
@@ -3343,7 +3343,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "exemplar": true,
-                        "expr": "hw_temperature_celsius{statistic=\"min\",node=\"$Node\", hw_sensor_location=\"memory\"}",
+                        "expr": "hw_temperature_celsius{node=\"$Node\",pci_bdf=~\"$gpu\",hw_sensor_location=\"memory\",statistic=\"min\"}",
                         "interval": "",
                         "legendFormat": "min: {{pci_bdf}}/{{com_intel_subdevice_id}}"
                       },
@@ -3364,7 +3364,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "exemplar": true,
-                        "expr": "hw_temperature_celsius{statistic=\"max\",node=\"$Node\", hw_sensor_location=\"memory\"}",
+                        "expr": "hw_temperature_celsius{node=\"$Node\",pci_bdf=~\"$gpu\",hw_sensor_location=\"memory\",statistic=\"max\"}",
                         "interval": "",
                         "legendFormat": "max: {{pci_bdf}}/{{com_intel_subdevice_id}}"
                       },
@@ -3492,7 +3492,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "exemplar": true,
-                        "expr": "hw_power_watts{node=\"$Node\"}",
+                        "expr": "hw_power_watts{node=\"$Node\",pci_bdf=~\"$gpu\"}",
                         "interval": "",
                         "legendFormat": "{{pci_bdf}}/{{com_intel_subdevice_id}}: {{hw_sensor_location}}"
                       },
@@ -4173,6 +4173,46 @@
             "version": "v0"
           },
           "refresh": "onTimeRangeChanged",
+          "regex": "",
+          "regexApplyTo": "value",
+          "skipUrlSync": false,
+          "sort": "disabled"
+        }
+      },
+      {
+        "kind": "QueryVariable",
+        "spec": {
+          "allValue": ".*",
+          "allowCustomValue": true,
+          "current": {
+            "text": [
+              "All"
+            ],
+            "value": [
+              "$__all"
+            ]
+          },
+          "definition": "label_values(hw_gpu_info{node=\"$Node\"},pci_bdf)",
+          "hide": "dontHide",
+          "includeAll": true,
+          "label": "GPUs",
+          "multi": true,
+          "name": "gpu",
+          "options": [],
+          "query": {
+            "datasource": {
+              "name": "${Metrics}"
+            },
+            "group": "prometheus",
+            "kind": "DataQuery",
+            "spec": {
+              "qryType": 1,
+              "query": "label_values(hw_gpu_info{node=\"$Node\"},pci_bdf)",
+              "refId": "PrometheusVariableQueryEditor-VariableQuery"
+            },
+            "version": "v0"
+          },
+          "refresh": "onDashboardLoad",
           "regex": "",
           "regexApplyTo": "value",
           "skipUrlSync": false,
