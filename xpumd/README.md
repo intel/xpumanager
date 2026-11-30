@@ -165,31 +165,30 @@ That set is further constrained by the host kernel, depending on the
 privileges given to the (XPUM daemon) container / process querying the
 metrics:
 
-* Writable GPU device files:
+* Writable GPU device files (with default container capabilities dropped):
   - Docker base options: `--device /dev/dri --cap-drop ALL`
   - Needed for all metrics
-* User/group can write to GPU device files:
+* User or group that can write to GPU device files:
   - Docker options: `--user 65534:$(awk -F: '/render/{print $3}' /etc/group)`
-  - Metrics: power, frequency, memory usage
-* User 0:
+  - Adds metrics: power, frequency, memory usage
+* User `0`:
   - Docker options: `--user 0`
   - Adds metrics: temperature, memory + PCIe bandwidth
-* PERFMON (or SYS_ADMIN) capability:
+    - Some setups may require user `0` also for power metrics
+* `PERFMON` (or `SYS_ADMIN`) capability:
   - Docker options: `--cap-add PERFMON`
   - Adds PMU metrics: GPU engine utilization
-* NET_ADMIN capability:
+* `NET_ADMIN` capability:
   - Docker options: `--cap-add NET_ADMIN`
-  - Adds GPU events: RAS errors which the driver gets over DRM netlink
-  - Without it, event listening fails and all events are lost
+  - Adds DRM netlink access: RAS metrics / events
 * Writable host tracefs, without AppArmor / SELinux confinement:
   - Docker options: `--user 0 --volume /sys/kernel/tracing:/sys/kernel/tracing
     --security-opt apparmor=unconfined --security-opt label=disable`
   - Adds GPU info logs (CPER records), when enabled in the
     [`intel_xpu` receiver config](receiver/intelxpu/README.md#gpu-info-logs)
   - The default AppArmor profile and SELinux label deny the tracefs writes
-  - Requires also NET_ADMIN, for listening to the info log events
 * Access to MEI devices:
-  - Docker options: `$(for dev in /dev/mei[0-9]*; do [ -e "$dev" ] && echo "--device $dev"; done)`
+  - Docker options: `--user 0 $(for dev in /dev/mei[0-9]*; do [ -e "$dev" ] && echo "--device $dev"; done)`
   - Required for information on subset of the firmware types
 
 > [!NOTE]
