@@ -97,8 +97,8 @@ PCI part of the report, and memory utilization appears under both ``MEMORY`` and
    * - ``UTILIZATION``
      - GPU, memory, compute, render, media and copy engine utilization
    * - ``TEMPERATURE``
-     - GPU core and memory temperatures and their configured shutdown and slowdown
-       temperatures
+     - GPU core and memory temperatures, the configured GPU shutdown and slowdown
+       temperatures, and the configured memory slowdown temperature
    * - ``POWER``
      - Power draw and the current power limit
    * - ``CLOCK``
@@ -232,7 +232,6 @@ From an Intel Arc B580 run by a non-root user.
            GPU Shutdown Temp                 : 130 C
            GPU Slowdown Temp                 : 105 C
            Memory Current Temp               : 48.00 C
-           Memory Shutdown Temp              : 100 C
            Memory Slowdown Temp              : 85 C
        GPU Power Readings
            Average Power Draw                : 59.34 W
@@ -1238,15 +1237,6 @@ The shutdown and slowdown rows are configured thresholds, the ones the ``health`
        Source: ``temperature.memory``
      - Memory temperature. ``N/A`` on a device that exposes no memory sensor, or when the driver
        cannot read the sensor, which on some devices needs root.
-   * - Temperature > Memory Shutdown Temp
-
-       ``temperature.memory_shutdown_temp``
-     - Section: ``TEMPERATURE``
-
-       Unit: C
-
-       Source: ``temperature.memory.threshold.shutdown``
-     - Memory temperature at which the device shuts down: the configured threshold, otherwise xpu-smi's default (100 C) lowered to the driver's maximum, if lower.
    * - Temperature > Memory Slowdown Temp
 
        ``temperature.memory_slowdown_temp``
@@ -1530,8 +1520,9 @@ Reading the Report
   are read from the AMC, one after the other.
 - The slowdown and shutdown temperatures are the configured thresholds the
   :doc:`health` command compares against, not sensor readings. Without a threshold configured
-  for the device, the default shutdown temperature is lowered to the driver's maximum for that
-  sensor, as on CRI (125 C). The max operating temperatures are what the driver reports for each
+  for the device, the default GPU shutdown temperature is lowered to the driver's maximum, as on
+  CRI (125 C). Memory has a slowdown temperature only: LPDDR5 defines no shutdown temperature.
+  The max operating temperatures are what the driver reports for each
   sensor, on devices that report one.
 - On Windows the kernel-mode driver version reads ``N/A``.
 - Rows only some devices or drivers supply, such as the RAS categories under ECC Errors, are

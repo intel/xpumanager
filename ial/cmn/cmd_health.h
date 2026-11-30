@@ -62,9 +62,12 @@ public:
 	cmdHealth() { name = "health"; };
 	~cmdHealth(){};
 	void help(HELP helpType = FULL_HELP);
+	// Reads the thresholds of one temperature component. shutdownThreshold is null for a
+	// component that has no shutdown threshold.
+	using TemperatureThresholdReader = ze_result_t (*)(temperature &t, zes_device_handle_t device,
+													   uint32_t *throttleThreshold, uint32_t *shutdownThreshold);
 	ze_result_t getTemperatureHealth(devInfo *d, nlohmann::ordered_json *jsonObj, const std::string &jsonKey,
-									 ze_result_t (temperature::*getThresholdFunc)(zes_device_handle_t, uint32_t *,
-																				  uint32_t *),
+									 TemperatureThresholdReader readThresholds, bool hasShutdownThreshold,
 									 ze_result_t (temperature::*getTempFunc)(double *),
 									 const std::string &thresholdErrorMsg, const std::string &tempErrorMsg);
 	ze_result_t coreTemperature(devInfo *d, nlohmann::ordered_json *jsonObj = nullptr);

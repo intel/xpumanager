@@ -62,14 +62,33 @@ constexpr auto composite = // NOLINT(readability-identifier-naming)
 				.groups = MetricGroup::TEMPERATURE,
 				.getter = tempGetter<&::temperature::getCompositeTemp>};
 
+/** @brief Reads the GPU core throttle threshold, for thresholdGetter(). */
+ze_result_t readGpuThrottle(::temperature &t, zes_device_handle_t device, uint32_t *degrees)
+{
+	uint32_t shutdown = 0;
+	return t.getCoreThreshold(device, degrees, &shutdown);
+}
+
+/** @brief Reads the GPU core shutdown threshold, for thresholdGetter(). */
+ze_result_t readGpuShutdown(::temperature &t, zes_device_handle_t device, uint32_t *degrees)
+{
+	uint32_t throttle = 0;
+	return t.getCoreThreshold(device, &throttle, degrees);
+}
+
+/** @brief Reads the memory throttle threshold, for thresholdGetter(). Memory has no shutdown threshold. */
+ze_result_t readMemoryThrottle(::temperature &t, zes_device_handle_t, uint32_t *degrees)
+{
+	return t.getMemoryThreshold(degrees);
+}
+
 /**
  * @brief Reads one of the temperature thresholds configured for the device.
  *
  * These come from the device's configured thresholds, the ones the health check compares
  * against, not from a sensor. A threshold that was not filled in reads as zero and is unsupported.
  *
- * @tparam READ     The HAL getter that fills in the throttle and shutdown thresholds of one sensor.
- * @tparam SHUTDOWN True for the shutdown threshold, false for the throttle threshold.
+ * @tparam READ Reads the threshold, in degrees Celsius, from the temperature HAL.
  *
  * @param[in]  d   Device to query.
  * @param[out] out Set to the threshold in degrees Celsius. Unchanged on failure.
@@ -78,19 +97,17 @@ constexpr auto composite = // NOLINT(readability-identifier-naming)
  * @retval ZE_RESULT_ERROR_UNSUPPORTED_FEATURE No temperature HAL, or the threshold was not filled in.
  * @retval Other                               Any error from the temperature HAL.
  */
-template <ze_result_t (::temperature::*READ)(zes_device_handle_t, uint32_t *, uint32_t *), bool SHUTDOWN>
+template <ze_result_t (*READ)(::temperature &, zes_device_handle_t, uint32_t *)>
 ze_result_t thresholdGetter(devInfo &d, MetricValue &out, const MetricCache &)
 {
 	auto *t = d.dev->getTemperature();
 	if (t == nullptr) {
 		return ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
 	}
-	uint32_t throttle = 0;
-	uint32_t shutdown = 0;
-	if (const auto r = (t->*READ)(d.zesDeviceHdl, &throttle, &shutdown); r != ZE_RESULT_SUCCESS) {
+	uint32_t degrees = 0;
+	if (const auto r = READ(*t, d.zesDeviceHdl, &degrees); r != ZE_RESULT_SUCCESS) {
 		return r;
 	}
-	const uint32_t degrees = SHUTDOWN ? shutdown : throttle;
 	if (degrees == 0U) {
 		return ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
 	}
@@ -104,7 +121,7 @@ constexpr auto gpuThrottle = // NOLINT(readability-identifier-naming)
 				.description = "Configured GPU core temperature at which the clock is throttled",
 				.source = MetricSource::Static,
 				.groups = MetricGroup::TEMPERATURE,
-				.getter = thresholdGetter<&::temperature::getCoreThreshold, false>};
+				.getter = thresholdGetter<readGpuThrottle>};
 
 constexpr auto gpuShutdown = // NOLINT(readability-identifier-naming)
 	QueryMetric{.name = "temperature.gpu.threshold.shutdown",
@@ -112,7 +129,7 @@ constexpr auto gpuShutdown = // NOLINT(readability-identifier-naming)
 				.description = "Configured GPU core temperature at which the device shuts down",
 				.source = MetricSource::Static,
 				.groups = MetricGroup::TEMPERATURE,
-				.getter = thresholdGetter<&::temperature::getCoreThreshold, true>};
+				.getter = thresholdGetter<readGpuShutdown>};
 
 constexpr auto memThrottle = // NOLINT(readability-identifier-naming)
 	QueryMetric{.name = "temperature.memory.threshold.throttle",
@@ -120,15 +137,7 @@ constexpr auto memThrottle = // NOLINT(readability-identifier-naming)
 				.description = "Configured GPU memory temperature at which the clock is throttled",
 				.source = MetricSource::Static,
 				.groups = MetricGroup::TEMPERATURE,
-				.getter = thresholdGetter<&::temperature::getMemoryThreshold, false>};
-
-constexpr auto memShutdown = // NOLINT(readability-identifier-naming)
-	QueryMetric{.name = "temperature.memory.threshold.shutdown",
-				.unit = "C",
-				.description = "Configured GPU memory temperature at which the device shuts down",
-				.source = MetricSource::Static,
-				.groups = MetricGroup::TEMPERATURE,
-				.getter = thresholdGetter<&::temperature::getMemoryThreshold, true>};
+				.getter = thresholdGetter<readMemoryThrottle>};
 
 /**
  * @brief Reads the maximum operating temperature of one sensor type.
@@ -215,8 +224,8 @@ constexpr auto gpuTLimit = // NOLINT(readability-identifier-naming)
 				.groups = MetricGroup::TEMPERATURE,
 				.getter = tLimitGetter};
 
-constexpr auto ALL = std::to_array<QueryMetric>(
-	{gpu, mem, composite, gpuThrottle, gpuShutdown, memThrottle, memShutdown, gpuMax, memMax, gpuTLimit});
+constexpr auto ALL =
+	std::to_array<QueryMetric>({gpu, mem, composite, gpuThrottle, gpuShutdown, memThrottle, gpuMax, memMax, gpuTLimit});
 
 } // namespace
 

@@ -399,9 +399,6 @@ Multi-char combos expand character-by-character (e.g. ``pu`` = POWER + TEMPERATU
    * - ``temperature.memory.threshold.throttle``
      - C
      - Configured memory temperature at which the clock is throttled
-   * - ``temperature.memory.threshold.shutdown``
-     - C
-     - Configured memory temperature at which the device shuts down
    * - ``power.draw``
      - W
      - Card-domain power draw, averaged over the sampling interval

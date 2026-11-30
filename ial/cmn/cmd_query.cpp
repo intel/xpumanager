@@ -362,7 +362,6 @@ constexpr auto LAYOUT_TAIL = std::to_array<Spec>({
 		optionalFieldOf(1, "GPU Max Operating Temp", "gpu_max_operating_temp", "temperature.gpu.max"),
 		fieldOf(1, "GPU T.Limit Temp", "gpu_t_limit_temp", "temperature.gpu.tlimit"),
 		fieldOf(1, "Memory Current Temp", "memory_current_temp", "temperature.memory"),
-		fieldOf(1, "Memory Shutdown Temp", "memory_shutdown_temp", "temperature.memory.threshold.shutdown"),
 		fieldOf(1, "Memory Slowdown Temp", "memory_slowdown_temp", "temperature.memory.threshold.throttle"),
 		optionalFieldOf(1, "Memory Max Operating Temp", "memory_max_operating_temp", "temperature.memory.max"),
 	sectionOf(0, "GPU Power Readings", "gpu_power_readings"),

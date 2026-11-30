@@ -9,11 +9,6 @@
       "0x56C0": 125,
       "0x56C1": 125,
       "0x56C2": 125
-    },
-    "shutdown_memory": {
-      "0x56C0": 105,
-      "0x56C1": 105,
-      "0x56C2": 105
     }
   },
   "power_thresholds": {
@@ -45,7 +40,6 @@
   "default_thresholds": {
     "core_throttle": 105,
     "core_shutdown": 130,
-    "memory_shutdown": 100,
     "power_tdp": 300
   }
 }

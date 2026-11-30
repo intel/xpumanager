@@ -2188,9 +2188,8 @@ TEST_CASE_FIXTURE(ZeroDeviceFixture, "persistence.mode: a device with no standby
 
 TEST_CASE("temperature thresholds are registered Static TEMPERATURE fields in degrees Celsius")
 {
-	for (const std::string_view name :
-		 {"temperature.gpu.threshold.throttle", "temperature.gpu.threshold.shutdown",
-		  "temperature.memory.threshold.throttle", "temperature.memory.threshold.shutdown"}) {
+	for (const std::string_view name : {"temperature.gpu.threshold.throttle", "temperature.gpu.threshold.shutdown",
+										"temperature.memory.threshold.throttle"}) {
 		const auto field = findMetric(name);
 		REQUIRE_MESSAGE(field.has_value(), name);
 		CHECK_MESSAGE(field->unit == "C", name);

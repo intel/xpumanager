@@ -14,6 +14,7 @@
 
 #include "cmd_health.h"
 #include "hal/core/test/fake_temperature_sysman.h"
+#include "temperature.h"
 #include "utility/logger/logger.h"
 #include "utility/logger/ostream_sink.h"
 #include "utility/scope_exit.h"
@@ -112,4 +113,25 @@ TEST_CASE("health: a GPU temperature below the throttle threshold is healthy")
 	CHECK(core.at("status") == "OK");
 	CHECK(core.at("description") == "Values for all the temperature sensors are healthy.");
 	CHECK(log.find("[Error]") == std::string::npos);
+}
+
+TEST_CASE("health: memory temperature reports a throttle threshold but no shutdown threshold")
+{
+	std::string log;
+	const auto memory = temperatureHealth(&cmdHealth::memoryTemperature, "memory_temperature",
+										  {{ZES_TEMP_SENSORS_MEMORY, ZE_RESULT_SUCCESS, 45.0}}, log);
+	CHECK(memory.at("status") == "OK");
+	CHECK(memory.at("throttle_threshold") == MEMORY_THROTTLE_THRESHOLD_DEFAULT);
+	CHECK_FALSE(memory.contains("shutdown_threshold"));
+
+	// Nor on a device without a memory sensor.
+	const auto missing = temperatureHealth(&cmdHealth::memoryTemperature, "memory_temperature",
+										   {{ZES_TEMP_SENSORS_GPU, ZE_RESULT_SUCCESS, 45.0}}, log);
+	CHECK(missing.at("status") == "Unknown");
+	CHECK_FALSE(missing.contains("shutdown_threshold"));
+
+	// The GPU core keeps its shutdown threshold.
+	const auto core = temperatureHealth(&cmdHealth::coreTemperature, "core_temperature",
+										{{ZES_TEMP_SENSORS_GPU, ZE_RESULT_SUCCESS, 45.0}}, log);
+	CHECK(core.contains("shutdown_threshold"));
 }

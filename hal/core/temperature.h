@@ -19,7 +19,6 @@
 #define CORE_THROTTLE_THRESHOLD_DEFAULT 105
 #define CORE_SHUTDOWN_THRESHOLD_DEFAULT 130
 #define MEMORY_THROTTLE_THRESHOLD_DEFAULT 85
-#define MEMORY_SHUTDOWN_THRESHOLD_DEFAULT 100
 
 // Maximum reasonable temperature threshold for filtering out erroneous sensor readings
 // Sensors returning values >= this are likely reporting errors or invalid data, set
@@ -32,7 +31,6 @@ class TemperatureThresholds
 private:
 	std::map<uint32_t, uint64_t> pHealthDeviceToThrottleCoreTemperatures;
 	std::map<uint32_t, uint64_t> pHealthDeviceToShutdownCoreTemperatures;
-	std::map<uint32_t, uint64_t> pHealthDeviceToShutdownMemoryTemperatures;
 
 public:
 	TemperatureThresholds() = default;
@@ -41,12 +39,10 @@ public:
 	// Getters - return default if not found
 	uint64_t getThrottleCoreTemperature(uint32_t deviceId, uint64_t defaultValue) const;
 	uint64_t getShutdownCoreTemperature(uint32_t deviceId, uint64_t defaultValue) const;
-	uint64_t getShutdownMemoryTemperature(uint32_t deviceId, uint64_t defaultValue) const;
 
 	// Setters for loading configuration
 	void setThrottleCoreTemperature(uint32_t deviceId, uint64_t value);
 	void setShutdownCoreTemperature(uint32_t deviceId, uint64_t value);
-	void setShutdownMemoryTemperature(uint32_t deviceId, uint64_t value);
 };
 
 // LPDDR5 MR4 code is a 3-bit value (OP[2:0]); valid raw readings are 0..7.
@@ -62,7 +58,6 @@ private:
 	// Default threshold values
 	uint64_t defaultCoreThrottleThreshold;
 	uint64_t defaultCoreShutdownThreshold;
-	uint64_t defaultMemoryShutdownThreshold;
 
 	// LPDDR5 devices report memory temperature as an MR4 thermal refresh code
 	// (0-7) instead of a value in Celsius. Detected at init and used by the
@@ -87,14 +82,13 @@ public:
 	ze_result_t getMemoryTemp(double *memTemp);
 	ze_result_t getCompositeTemp(double *compositeTemp);
 	ze_result_t getCoreThreshold(zes_device_handle_t device, uint32_t *throttleThreshold, uint32_t *shutdownThreshold);
-	ze_result_t getMemoryThreshold(zes_device_handle_t device, uint32_t *throttleThreshold,
-								   uint32_t *shutdownThreshold);
+	// Memory has a throttle threshold only: LPDDR5 defines no shutdown temperature.
+	ze_result_t getMemoryThreshold(uint32_t *throttleThreshold);
 
 	ze_result_t init(zes_device_handle_t device) override;
 	ze_result_t zesRun(zes_device_handle_t device) override;
 	uint64_t getThrottleCoreTemperature(uint32_t pciDeviceId);
 	uint64_t getShutdownCoreTemperature(uint32_t pciDeviceId);
-	uint64_t getShutdownMemoryTemperature(uint32_t pciDeviceId);
 	[[nodiscard]] uint64_t cappedByDriverMax(uint64_t defaultValue, zes_temp_sensors_t type);
 
 	// Helper functions for JSON threshold loading

@@ -73,9 +73,6 @@ void temperature::loadTemperatureThresholds()
 				if (defaults.contains("core_shutdown")) {
 					defaultCoreShutdownThreshold = defaults["core_shutdown"].get<uint64_t>();
 				}
-				if (defaults.contains("memory_shutdown")) {
-					defaultMemoryShutdownThreshold = defaults["memory_shutdown"].get<uint64_t>();
-				}
 			}
 
 			if (configJson.contains("temperature_thresholds")) {
@@ -89,11 +86,6 @@ void temperature::loadTemperatureThresholds()
 				// Load shutdown core temperatures
 				loadThresholdSection(thresholdsJson, "shutdown_core", [this](uint32_t deviceId, uint64_t value) {
 					thresholds->setShutdownCoreTemperature(deviceId, value);
-				});
-
-				// Load shutdown memory temperatures
-				loadThresholdSection(thresholdsJson, "shutdown_memory", [this](uint32_t deviceId, uint64_t value) {
-					thresholds->setShutdownMemoryTemperature(deviceId, value);
 				});
 			}
 		} else {
@@ -114,8 +106,7 @@ void temperature::loadTemperatureThresholds()
 temperature::temperature()
 	: temperatureCount(0), temperatureHandles(nullptr), thresholds(new TemperatureThresholds()),
 	  defaultCoreThrottleThreshold(CORE_THROTTLE_THRESHOLD_DEFAULT),
-	  defaultCoreShutdownThreshold(CORE_SHUTDOWN_THRESHOLD_DEFAULT),
-	  defaultMemoryShutdownThreshold(MEMORY_SHUTDOWN_THRESHOLD_DEFAULT), hasLpddr5Memory(false)
+	  defaultCoreShutdownThreshold(CORE_SHUTDOWN_THRESHOLD_DEFAULT), hasLpddr5Memory(false)
 {
 	loadTemperatureThresholds();
 }
@@ -152,12 +143,6 @@ uint64_t TemperatureThresholds::getShutdownCoreTemperature(uint32_t deviceId, ui
 	return (it != pHealthDeviceToShutdownCoreTemperatures.end()) ? it->second : defaultValue;
 }
 
-uint64_t TemperatureThresholds::getShutdownMemoryTemperature(uint32_t deviceId, uint64_t defaultValue) const
-{
-	auto it = pHealthDeviceToShutdownMemoryTemperatures.find(deviceId);
-	return (it != pHealthDeviceToShutdownMemoryTemperatures.end()) ? it->second : defaultValue;
-}
-
 /**
  * @brief TemperatureThresholds setter methods
  */
@@ -169,11 +154,6 @@ void TemperatureThresholds::setThrottleCoreTemperature(uint32_t deviceId, uint64
 void TemperatureThresholds::setShutdownCoreTemperature(uint32_t deviceId, uint64_t value)
 {
 	pHealthDeviceToShutdownCoreTemperatures[deviceId] = value;
-}
-
-void TemperatureThresholds::setShutdownMemoryTemperature(uint32_t deviceId, uint64_t value)
-{
-	pHealthDeviceToShutdownMemoryTemperatures[deviceId] = value;
 }
 
 /**
@@ -226,22 +206,6 @@ uint64_t temperature::cappedByDriverMax(uint64_t defaultValue, zes_temp_sensors_
 		return defaultValue;
 	}
 	return std::min(defaultValue, static_cast<uint64_t>(driverMax));
-}
-
-/**
- * @brief Gets the shutdown temperature threshold for memory
- *
- * This function retrieves the critical temperature threshold at which the memory
- * subsystem will be shut down for thermal protection. Returns a device-specific
- * threshold if configured, otherwise returns the default shutdown temperature of 100°C.
- *
- * @param pciDeviceId PCI device ID to lookup device-specific threshold
- * @return uint64_t Memory shutdown temperature threshold in Celsius
- */
-uint64_t temperature::getShutdownMemoryTemperature(uint32_t pciDeviceId)
-{
-	return thresholds->getShutdownMemoryTemperature(
-		pciDeviceId, cappedByDriverMax(defaultMemoryShutdownThreshold, ZES_TEMP_SENSORS_MEMORY));
 }
 
 /**
@@ -595,34 +559,20 @@ ze_result_t temperature::getCoreThreshold(zes_device_handle_t device, uint32_t *
 }
 
 /**
- * @brief Gets memory temperature threshold values
+ * @brief Gets the memory temperature throttle threshold
  *
- * This function retrieves the thermal threshold values for memory components,
- * including throttle and shutdown temperature limits used for memory thermal
- * protection and system stability management.
+ * The threshold at which the memory clock is throttled, the one the health check compares the
+ * memory temperature against. Memory has no shutdown threshold: LPDDR5 defines no shutdown
+ * temperature, and the driver's maximum is the GPU emergency temperature on every sensor.
  *
- * @param device Handle to the device
- * @param throttleThreshold Pointer to store the memory throttle temperature threshold
- * @param shutdownThreshold Pointer to store the memory shutdown temperature threshold
- * @return ze_result_t ZE_RESULT_SUCCESS on successful threshold retrieval, error code otherwise
+ * @param [out] throttleThreshold Receives the memory throttle temperature threshold in Celsius.
+ * @return ze_result_t ZE_RESULT_SUCCESS
  */
-ze_result_t temperature::getMemoryThreshold(zes_device_handle_t device, uint32_t *throttleThreshold,
-											uint32_t *shutdownThreshold)
+ze_result_t temperature::getMemoryThreshold(uint32_t *throttleThreshold)
 {
 	TRACING();
-
-	ze_result_t result = ZE_RESULT_SUCCESS;
-	zes_device_properties_t props = {};
-	props.stype = ZES_STRUCTURE_TYPE_DEVICE_PROPERTIES;
-	props.pNext = nullptr;
-	if (!(zesDeviceGetProperties(device, &props) == ZE_RESULT_SUCCESS)) {
-		ERR("Failed to get device ID\n");
-		return result;
-	}
 	*throttleThreshold = MEMORY_THROTTLE_THRESHOLD_DEFAULT;
-	*shutdownThreshold = (uint32_t)getShutdownMemoryTemperature(props.core.deviceId);
-
-	return result;
+	return ZE_RESULT_SUCCESS;
 }
 
 /**

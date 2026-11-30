@@ -18,6 +18,7 @@
 #include <sstream>
 #include <iomanip>
 #include <thread>
+#include <utility>
 #include <inttypes.h>
 #include "utility/watchdog/watchdog.h"
 
@@ -45,13 +46,18 @@ void setHealthFailureJson(nlohmann::ordered_json *jsonObj, const std::string &js
  *
  * @param [in,out] jsonObj Pointer to the JSON object where the failure will be stored
  * @param [in] jsonKey The key name to use in the JSON object for this temperature sensor
+ * @param [in] hasShutdownThreshold Whether the sensor has a shutdown threshold to report
  * @param [in] description Human-readable description of the temperature failure
  */
-void setTemperatureFailureJson(nlohmann::ordered_json *jsonObj, const std::string &jsonKey,
+void setTemperatureFailureJson(nlohmann::ordered_json *jsonObj, const std::string &jsonKey, bool hasShutdownThreshold,
 							   const std::string &description)
 {
-	(*jsonObj)[jsonKey] = {
-		{"status", "Unknown"}, {"throttle_threshold", -1}, {"shutdown_threshold", -1}, {"description", description}};
+	nlohmann::ordered_json entry = {{"status", "Unknown"}, {"throttle_threshold", -1}};
+	if (hasShutdownThreshold) {
+		entry["shutdown_threshold"] = -1;
+	}
+	entry["description"] = description;
+	(*jsonObj)[jsonKey] = std::move(entry);
 }
 
 // A bare `health` prints help without touching a device;
@@ -397,7 +403,9 @@ ze_result_t cmdHealth::component(devInfo *d, nlohmann::ordered_json *jsonObj)
  * @param d Pointer to device information structure containing device handles
  * @param jsonObj Pointer to a JSON object where results will be stored
  * @param jsonKey The key name to use in the JSON object (e.g., "core_temperature", "memory_temperature")
- * @param getThresholdFunc Function pointer to retrieve temperature thresholds
+ * @param readThresholds Function to retrieve the temperature thresholds
+ * @param hasShutdownThreshold Whether the component has a shutdown threshold; without one,
+ *        "shutdown_threshold" is left out of the JSON object
  * @param getTempFunc Function pointer to retrieve temperature value
  * @param thresholdErrorMsg Error message for threshold retrieval failure
  * @param tempErrorMsg Error message for temperature retrieval failure
@@ -407,8 +415,7 @@ ze_result_t cmdHealth::component(devInfo *d, nlohmann::ordered_json *jsonObj)
  *       exists but cannot be read leaves the status unknown and is logged only at debug level.
  */
 ze_result_t cmdHealth::getTemperatureHealth(devInfo *d, nlohmann::ordered_json *jsonObj, const std::string &jsonKey,
-											ze_result_t (temperature::*getThresholdFunc)(zes_device_handle_t,
-																						 uint32_t *, uint32_t *),
+											TemperatureThresholdReader readThresholds, bool hasShutdownThreshold,
 											ze_result_t (temperature::*getTempFunc)(double *),
 											const std::string &thresholdErrorMsg, const std::string &tempErrorMsg)
 {
@@ -421,14 +428,16 @@ ze_result_t cmdHealth::getTemperatureHealth(devInfo *d, nlohmann::ordered_json *
 	temperature *t = (temperature *)d->dev->getTemperature();
 	if (t == nullptr) {
 		ERR("Failed to get temperature handle\n");
-		setTemperatureFailureJson(jsonObj, jsonKey, "Failed to get temperature handle.");
+		setTemperatureFailureJson(jsonObj, jsonKey, hasShutdownThreshold, "Failed to get temperature handle.");
 		return ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
 	}
 
-	result = (t->*getThresholdFunc)(d->zesDeviceHdl, &throttleThreshold, &shutdownThreshold);
+	result =
+		readThresholds(*t, d->zesDeviceHdl, &throttleThreshold, hasShutdownThreshold ? &shutdownThreshold : nullptr);
 	if (result != ZE_RESULT_SUCCESS) {
 		ERR("{}: 0x{:X} ({})\n", thresholdErrorMsg.c_str(), result, l0_error_to_string(result));
-		setTemperatureFailureJson(jsonObj, jsonKey, thresholdErrorMsg + ": " + l0_error_to_string(result));
+		setTemperatureFailureJson(jsonObj, jsonKey, hasShutdownThreshold,
+								  thresholdErrorMsg + ": " + l0_error_to_string(result));
 		return result;
 	}
 
@@ -453,10 +462,13 @@ ze_result_t cmdHealth::getTemperatureHealth(devInfo *d, nlohmann::ordered_json *
 		description = "Unhealthy temperature sensor value, " + tempBuffer.str() +
 					  " >= " + std::to_string(throttleThreshold) + " (threshold)";
 	}
-	(*jsonObj)[jsonKey] = {{"status", getHealthStatusString(status)},
-						   {"throttle_threshold", throttleThreshold},
-						   {"shutdown_threshold", shutdownThreshold},
-						   {"description", description}};
+	nlohmann::ordered_json entry = {{"status", getHealthStatusString(status)},
+									{"throttle_threshold", throttleThreshold}};
+	if (hasShutdownThreshold) {
+		entry["shutdown_threshold"] = shutdownThreshold;
+	}
+	entry["description"] = description;
+	(*jsonObj)[jsonKey] = std::move(entry);
 
 	return ZE_RESULT_SUCCESS;
 }
@@ -475,19 +487,21 @@ ze_result_t cmdHealth::getTemperatureHealth(devInfo *d, nlohmann::ordered_json *
  */
 ze_result_t cmdHealth::coreTemperature(devInfo *d, nlohmann::ordered_json *jsonObj)
 {
-	return getTemperatureHealth(d, jsonObj, "core_temperature", &temperature::getCoreThreshold,
-								&temperature::getCoreTemp, "Failed to get core temperature thresholds",
-								"Failed to get core temperature");
+	return getTemperatureHealth(
+		d, jsonObj, "core_temperature",
+		[](temperature &t, zes_device_handle_t device, uint32_t *throttle, uint32_t *shutdown) {
+			return t.getCoreThreshold(device, throttle, shutdown);
+		},
+		true, &temperature::getCoreTemp, "Failed to get core temperature thresholds", "Failed to get core temperature");
 }
 
 /**
  * @brief Retrieves GPU memory temperature thresholds
  *
  * This function queries the device's memory temperature monitoring system to
- * obtain throttle and shutdown threshold values. Memory temperature monitoring
- * is essential for maintaining optimal performance and preventing thermal damage
- * to high-bandwidth memory components. Results are stored in the provided JSON object
- * under the "memory_temperature" key.
+ * obtain the throttle threshold value. Memory has no shutdown threshold, as LPDDR5
+ * defines no shutdown temperature, so none is reported. Results are stored in the
+ * provided JSON object under the "memory_temperature" key.
  *
  * @param d Pointer to device information structure containing device handles
  * @param jsonObj Pointer to a JSON object where results will be stored
@@ -495,9 +509,13 @@ ze_result_t cmdHealth::coreTemperature(devInfo *d, nlohmann::ordered_json *jsonO
  */
 ze_result_t cmdHealth::memoryTemperature(devInfo *d, nlohmann::ordered_json *jsonObj)
 {
-	return getTemperatureHealth(d, jsonObj, "memory_temperature", &temperature::getMemoryThreshold,
-								&temperature::getMemoryTemp, "Failed to get memory temperature thresholds",
-								"Failed to get memory temperature");
+	return getTemperatureHealth(
+		d, jsonObj, "memory_temperature",
+		[](temperature &t, zes_device_handle_t, uint32_t *throttle, uint32_t *) {
+			return t.getMemoryThreshold(throttle);
+		},
+		false, &temperature::getMemoryTemp, "Failed to get memory temperature thresholds",
+		"Failed to get memory temperature");
 }
 
 /**
