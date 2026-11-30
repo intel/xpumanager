@@ -1262,69 +1262,104 @@ ze_result_t power::setLimitsExt(int32_t tileId, zes_power_level_t level, uint32_
 		isSubdeviceTarget = true;
 	}
 
+	// A device can expose several matching domains (e.g. card and package), each reporting only
+	// some levels: on Windows the first root-device domain may report sustained only, while burst
+	// and peak are on another one. Use the first matching domain that reports the level.
+	bool domainMatched = false;
+	bool levelLocked = false;
+	// First failure reading a matching domain's limits; reported if no domain could serve the
+	// request, so a read error is not misreported as "level not found".
+	ze_result_t readFailure = ZE_RESULT_SUCCESS;
 	for (uint32_t i = 0; i < powerCount; ++i) {
 		zes_power_properties_t props = {};
+		zes_power_ext_properties_t extProps = {};
+		extProps.stype = ZES_STRUCTURE_TYPE_POWER_EXT_PROPERTIES;
 		props.stype = ZES_STRUCTURE_TYPE_POWER_PROPERTIES;
+		props.pNext = &extProps;
 		ze_result_t res = zesPowerGetProperties(powerHandles[i], &props);
 		if (res != ZE_RESULT_SUCCESS) {
-			ERR("Failed to get power properties. 0x{:X} ({})\n", res, l0_error_to_string(res));
+			// Another handle may still serve the request; only the final outcome is an error.
+			DBG("Failed to get power properties for handle {}. 0x{:X} ({})\n", i, res, l0_error_to_string(res));
 			continue;
 		}
 
 		// Match based on tileId mapping or device level
-		bool isMatch = false;
-		if (isSubdeviceTarget) {
-			// Match specific subdevice
-			isMatch = (props.onSubdevice && props.subdeviceId == targetSubdeviceId);
-		} else {
-			// Match device-level (root device)
-			isMatch = !props.onSubdevice;
+		const bool isMatch =
+			isSubdeviceTarget ? (props.onSubdevice && props.subdeviceId == targetSubdeviceId) : !props.onSubdevice;
+		if (!isMatch) {
+			continue;
+		}
+		domainMatched = true;
+
+		// A domain without extended limits (e.g. a Windows card domain enumerated before the
+		// package domain that holds them) is skipped, not reported as an error.
+		uint32_t limitCount = 0;
+		res = zesPowerGetLimitsExt(powerHandles[i], &limitCount, nullptr);
+		if (res != ZE_RESULT_SUCCESS || limitCount == 0) {
+			DBG("{} domain (handle {}) has no extended limits (count {}). 0x{:X} ({})\n", domainName(extProps.domain),
+				i, limitCount, res, l0_error_to_string(res));
+			if (res != ZE_RESULT_SUCCESS && res != ZE_RESULT_ERROR_UNSUPPORTED_FEATURE &&
+				readFailure == ZE_RESULT_SUCCESS) {
+				readFailure = res;
+			}
+			continue;
 		}
 
-		if (isMatch) {
-			uint32_t limitCount = 0;
-			res = zesPowerGetLimitsExt(powerHandles[i], &limitCount, nullptr);
-			if (res != ZE_RESULT_SUCCESS) {
-				ERR("Failed to get extended power limits count. 0x{:X} ({})\n", res, l0_error_to_string(res));
-				continue;
+		std::vector<zes_power_limit_ext_desc_t> powerExtDescs(limitCount);
+		res = zesPowerGetLimitsExt(powerHandles[i], &limitCount, powerExtDescs.data());
+		if (res != ZE_RESULT_SUCCESS) {
+			DBG("Failed to read extended limits for handle {}. 0x{:X} ({})\n", i, res, l0_error_to_string(res));
+			if (readFailure == ZE_RESULT_SUCCESS) {
+				readFailure = res;
 			}
-
-			std::vector<zes_power_limit_ext_desc_t> powerExtDescs(limitCount);
-			res = zesPowerGetLimitsExt(powerHandles[i], &limitCount, powerExtDescs.data());
-			if (res != ZE_RESULT_SUCCESS) {
-				ERR("Failed to get extended power limits. 0x{:X} ({})\n", res, l0_error_to_string(res));
-				continue;
-			}
-
-			bool found = false;
-			for (uint32_t j = 0; j < limitCount; j++) {
-				if (powerExtDescs[j].level == level) {
-					if (powerExtDescs[j].limitValueLocked) {
-						// Limit is locked, cannot set, return error
-						ERR("Power limit for level {} is locked.\n", level);
-						return ZE_RESULT_ERROR_NOT_AVAILABLE;
-					}
-					powerExtDescs[j].limit = limitMw;
-					found = true;
-					break;
-				}
-			}
-
-			if (!found) {
-				ERR("Power level {} not found.\n", level);
-				return ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
-			}
-
-			res = zesPowerSetLimitsExt(powerHandles[i], &limitCount, powerExtDescs.data());
-			if (res != ZE_RESULT_SUCCESS) {
-				ERR("Failed to set extended power limits. 0x{:X} ({})\n", res, l0_error_to_string(res));
-			}
-			return res;
+			continue;
 		}
+		powerExtDescs.resize(limitCount);
+
+		// A level can appear once per source (e.g. peak on AC and on DC); set every one of them.
+		bool found = false;
+		bool locked = false;
+		for (auto &desc : powerExtDescs) {
+			DBG("{} domain (handle {}): level {} source {} limit {} mW locked {}\n", domainName(extProps.domain), i,
+				desc.level, desc.source, desc.limit, desc.limitValueLocked);
+			if (desc.level != level) {
+				continue;
+			}
+			found = true;
+			locked = locked || desc.limitValueLocked;
+			desc.limit = limitMw;
+		}
+		if (!found) {
+			continue;
+		}
+		if (locked) {
+			DBG("Power limit for level {} is locked in {} domain (handle {}).\n", level, domainName(extProps.domain),
+				i);
+			levelLocked = true;
+			continue;
+		}
+
+		res = zesPowerSetLimitsExt(powerHandles[i], &limitCount, powerExtDescs.data());
+		if (res != ZE_RESULT_SUCCESS) {
+			ERR("Failed to set extended power limits. 0x{:X} ({})\n", res, l0_error_to_string(res));
+		}
+		return res;
 	}
 
-	ERR("No matching power domain found for tileId {}.\n", tileId);
-	return ZE_RESULT_ERROR_UNKNOWN;
+	if (!domainMatched) {
+		ERR("No matching power domain found for tileId {}.\n", tileId);
+		return ZE_RESULT_ERROR_UNKNOWN;
+	}
+	if (levelLocked) {
+		ERR("Power limit for level {} is locked.\n", level);
+		return ZE_RESULT_ERROR_NOT_AVAILABLE;
+	}
+	if (readFailure != ZE_RESULT_SUCCESS) {
+		ERR("Failed to read extended power limits. 0x{:X} ({})\n", readFailure, l0_error_to_string(readFailure));
+		return readFailure;
+	}
+	ERR("Power level {} not found.\n", level);
+	return ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
 }
 
 /**
