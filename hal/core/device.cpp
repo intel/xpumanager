@@ -1144,7 +1144,9 @@ ze_result_t device::smDevInit(zes_driver_handle_t zesDri, zes_device_handle_t ze
 
 	// Initialize page offline module with sysman device context
 	result = pageOfflineInstance.init(zesDri, zesDev);
-	if (result != ZE_RESULT_SUCCESS) {
+	if (result == ZE_RESULT_ERROR_UNSUPPORTED_FEATURE) {
+		DBG("Page offline is not supported by the driver.\n");
+	} else if (result != ZE_RESULT_SUCCESS) {
 		ERR("Failed to initialize page offline module with sysman device context.\n");
 	}
 
