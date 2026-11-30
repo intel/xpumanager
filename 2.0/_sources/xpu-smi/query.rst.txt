@@ -89,7 +89,7 @@ PCI part of the report, and memory utilization appears under both ``MEMORY`` and
      - Report content
    * - ``IDENTITY``
      - Product name and brand, stepping, index, DRM minor number, serial number, UUID, GFX
-       firmware version, board part number, device state, whether the device is a physical or
+       firmware version, board part number, device state, persistence mode, whether the device is a physical or
        an SR-IOV virtual function, the recovery action it needs, and the PCI address
    * - ``MEMORY``
      - Memory total, used and free, memory type, number of channels and bus width, and memory
@@ -153,7 +153,9 @@ From an Intel Arc B580 run by a non-root user.
        GFX Firmware Version                  : N/A (requires read-write access to /dev/mei1)
        Platform Info
            Slot Number                       : N/A
+           Peer Type                         : Direct Connected
        Device State                          : normal
+       Persistence Mode                      : Disabled
        GPU Virtualization Mode
            Virtualization Mode               : physical
            Enabled VFs                       : 0
@@ -382,13 +384,38 @@ Identity
 
        Source: discovery PCI Slot
      - Physical slot the platform firmware names for the device, e.g. ``GPU Board Slot2``. ``N/A`` when the firmware names none, as on most desktop boards.
+   * - Platform Info > Peer Type
+
+       ``platform_info.peer_type``
+     - Section: ``PCI``
+
+       Source: fixed
+     - What the GPU's fabric links end at. Always ``Direct Connected``: the supported GPUs have no fabric interconnect, so there is no fabric switch between peers.
    * - Device State
 
        ``device_state``
      - Section: ``IDENTITY``
 
        Source: device
-     - ``normal``, or ``survivability`` for a device whose firmware needs recovery.
+     - The state the driver reports: ``normal``, ``survivability mode``, ``survivability mode (FDO)``,
+       ``wedged``, ``power off pending``, ``GPU lost``, ``driver not loaded``, or ``unknown`` when the
+       driver cannot tell. See :ref:`device states <query-device-states>`.
+   * - Persistence Mode
+
+       ``persistence_mode``
+     - Section: ``IDENTITY``
+
+       Source: ``persistence.mode``
+     - Whether the device is kept powered with no clients, from its Level Zero standby mode.
+       ``Enabled`` when the standby mode is ``never``: the device stays in D0. ``Disabled`` when it
+       is ``default``: the device may drop to a lower power state when idle. Set it with
+       ``config --standby``. The setting lasts until changed, but not across a reboot or a reload
+       of the kernel driver, which puts back the driver's default.
+
+       An ``xpu-smi`` command that samples telemetry (for example ``--query-gpu utilization.gpu``
+       or ``dump``) sets the standby mode to ``never`` while it runs, then restores the earlier
+       mode on exit. While such a command runs, another ``xpu-smi`` process reports ``Enabled``,
+       and a standby mode changed in the meantime is overwritten when the command exits.
    * - GPU Virtualization Mode > Virtualization Mode
 
        ``gpu_virtualization_mode.virtualization_mode``
@@ -409,7 +436,7 @@ Identity
      - Section: ``IDENTITY``
 
        Source: ``recovery_action``
-     - What the driver says the device needs to keep working: ``None``, ``Reset`` (for example a wedged device) or ``Reset to repair``. A device in survivability mode shows ``Firmware update and GPU reset``.
+     - What the driver says the device needs to keep working: ``None``, ``Reset`` (for example a wedged device) or ``Reset to repair``. A device whose state is not normal shows the action that state needs instead, see :ref:`device states <query-device-states>`.
    * - Row
      - Details
      - Meaning
@@ -763,7 +790,34 @@ Memory and compute
        Unit: MiB
 
        Source: ``pci.bar.memory.size``
-     - Size of the device's largest memory BAR, the window through which the host reaches its local memory. Nothing reports how much of it is in use.
+     - Size of the device's largest memory BAR, the window through which the host reaches its local memory.
+   * - BAR Memory > CPU Visible
+
+       ``bar_memory.cpu_visible``
+     - Section: ``PCI``
+
+       Unit: MiB
+
+       Source: ``pci.bar.memory.cpu_visible``
+     - CPU visible (BAR1) size of the device local memory: the part the host can reach through the BAR, summed over the device's local memory modules. It is at most the device memory, so on a full BAR system, where the BAR is larger than the device memory, it is smaller than ``Total``. ``Used`` and ``Free`` add up to it. Read through the same extension as ``Used``, with the same requirements. Printed where the driver supplies it; ``--verbose`` prints ``Not Supported`` where it does not.
+   * - BAR Memory > Used
+
+       ``bar_memory.used``
+     - Section: ``PCI``
+
+       Unit: MiB
+
+       Source: ``pci.bar.memory.used``
+     - Device local memory in use through the CPU visible (BAR1) window, summed over the device's local memory modules. Read through the experimental Level Zero sysman extension ``ZES_intel_experimental_memory_cpu_visible_state``, so it needs an extensions build and a runtime that advertises it. Printed where the driver supplies it; ``--verbose`` prints ``Not Supported`` where it does not. The runtime reports it only for devices on the Xe kernel driver.
+   * - BAR Memory > Free
+
+       ``bar_memory.free``
+     - Section: ``PCI``
+
+       Unit: MiB
+
+       Source: ``pci.bar.memory.free``
+     - Free CPU visible (BAR1) memory: ``CPU Visible`` minus ``Used``. Printed where the driver supplies it; ``--verbose`` prints ``Not Supported`` where it does not.
    * - BAR Memory > Resizable BAR
 
        ``bar_memory.resizable_bar``
@@ -964,6 +1018,18 @@ The shutdown and slowdown rows are configured thresholds, the ones the ``health`
 
        Source: ``temperature.gpu.max``
      - Highest temperature the driver says the GPU sensor can operate at; 125 C on CRI. Left out where the driver reports none.
+   * - Temperature > GPU T.Limit Temp
+
+       ``temperature.gpu_t_limit_temp``
+     - Section: ``TEMPERATURE``
+
+       Unit: C
+
+       Source: ``temperature.gpu.tlimit``
+     - Thermal headroom: how many degrees the GPU core is below the temperature at which its clock
+       is throttled (T.Limit), that is GPU Slowdown Temp minus GPU Current Temp. Negative once the
+       GPU is above the limit. ``N/A`` where the sensor cannot be read,
+       which on some devices needs root.
    * - Temperature > Memory Current Temp
 
        ``temperature.memory_current_temp``
@@ -1258,7 +1324,8 @@ Reading the Report
   card node, and reads ``N/A`` on Windows. Slot Number is the physical PCI slot the platform
   firmware names, and reads ``N/A`` on systems whose firmware names none.
 - GPU Recovery Action says what the driver reports the device needs: ``None``, ``Reset`` (for
-  example a wedged device), or ``Reset to repair``.
+  example a wedged device), or ``Reset to repair``. A device whose state is not normal, for example
+  one in survivability mode, shows the action that state needs.
 - As root, the GFX firmware version is read from the GSC firmware interface, which takes about
   200 ms per device on some platforms. Devices are read in parallel, and the read overlaps
   the measurement window. On a device with an AMC the serial number and the board part number
@@ -1275,8 +1342,38 @@ Reading the Report
   for a value the driver or OS says the device does not support; a value missing for another or
   an unknown reason stays ``N/A``.
 
-A device in survivability mode is listed with only its state and the recovery action
-(``Firmware update and GPU reset``).
+.. _query-device-states:
+
+A device that the compute runtime does not report, for example one in survivability mode, is
+listed after the other devices with only its state and the recovery action that state needs. The
+state comes from the driver (``zesDeviceGetState()``); for each state the driver reports, the
+action is:
+
+.. list-table::
+   :widths: 30 70
+   :header-rows: 1
+
+   * - Device State
+     - GPU Recovery Action
+   * - ``survivability mode (FDO)``
+     - ``FDO firmware update and GPU reset``
+   * - ``survivability mode``
+     - ``Firmware update and GPU reset``
+   * - ``GPU lost``
+     - ``Reboot``
+   * - ``driver not loaded``
+     - ``Load the kernel driver``
+   * - ``power off pending``
+     - ``Check the power-off reason``
+   * - ``wedged``
+     - ``Reset``
+   * - ``normal``
+     - What the reset reasons call for: ``None``, ``Reset`` or ``Reset to repair``
+   * - ``unknown`` (the driver cannot read the state)
+     - The same as ``normal`` when the reset reasons can be read, otherwise ``N/A``
+
+When the driver reports several states, the first one in this table is shown. A driver that
+reports no device state at all, as on Windows, shows the devices it reports as ``normal``.
 
 JSON Output
 -----------

@@ -346,6 +346,9 @@ Multi-char combos expand character-by-character (e.g. ``pu`` = POWER + TEMPERATU
    * - ``temperature.gpu.max``
      - C
      - Highest temperature the driver says the GPU sensor can operate at
+   * - ``temperature.gpu.tlimit``
+     - C
+     - Degrees the GPU core is below the temperature at which its clock is throttled (``temperature.gpu.threshold.throttle`` minus ``temperature.gpu``); negative above it
    * - ``temperature.memory.max``
      - C
      - Highest temperature the driver says the memory sensor can operate at
@@ -369,7 +372,9 @@ Multi-char combos expand character-by-character (e.g. ``pu`` = POWER + TEMPERATU
        that support it, and root on CRI
    * - ``power.limit``
      - W
-     - Current power limit
+     - Current power limit of the card domain: the sustained limit where the domain reports
+       one, otherwise the burst limit. N/A when the driver cannot read it or the device has no
+       card domain
    * - ``power.limit.default``
      - W
      - Default power limit from device properties
@@ -495,6 +500,15 @@ Multi-char combos expand character-by-character (e.g. ``pu`` = POWER + TEMPERATU
    * - ``pci.bar.memory.size``
      - MiB
      - Size of the device's largest memory BAR, the window through which the host reaches its local memory
+   * - ``pci.bar.memory.cpu_visible``
+     - MiB
+     - CPU visible (BAR1) size of device local memory, at most the device memory; needs an extensions build and a runtime with the experimental CPU visible memory extension
+   * - ``pci.bar.memory.used``
+     - MiB
+     - Device local memory in use through the CPU visible (BAR1) window; needs an extensions build and a runtime with the experimental CPU visible memory extension
+   * - ``pci.bar.memory.free``
+     - MiB
+     - ``pci.bar.memory.cpu_visible`` minus ``pci.bar.memory.used``; same requirements
    * - ``pci.bar.resizable``
      - —
      - Resizable BAR on that BAR: ``Enabled`` or ``Disabled``; reading it needs ``CAP_SYS_ADMIN``

@@ -578,200 +578,218 @@ omitted when neither is available, as on Windows</p></td>
 <td><p>C</p></td>
 <td><p>Highest temperature the driver says the GPU sensor can operate at</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">temperature.memory.max</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">temperature.gpu.tlimit</span></code></p></td>
+<td><p>C</p></td>
+<td><p>Degrees the GPU core is below the temperature at which its clock is throttled (<code class="docutils literal notranslate"><span class="pre">temperature.gpu.threshold.throttle</span></code> minus <code class="docutils literal notranslate"><span class="pre">temperature.gpu</span></code>); negative above it</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">temperature.memory.max</span></code></p></td>
 <td><p>C</p></td>
 <td><p>Highest temperature the driver says the memory sensor can operate at</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">temperature.memory.threshold.throttle</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">temperature.memory.threshold.throttle</span></code></p></td>
 <td><p>C</p></td>
 <td><p>Configured memory temperature at which the clock is throttled</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">temperature.memory.threshold.shutdown</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">temperature.memory.threshold.shutdown</span></code></p></td>
 <td><p>C</p></td>
 <td><p>Configured memory temperature at which the device shuts down</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">power.draw</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">power.draw</span></code></p></td>
 <td><p>W</p></td>
 <td><p>Card-domain power draw, averaged over the sampling interval</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">power.draw.gpu</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">power.draw.gpu</span></code></p></td>
 <td><p>W</p></td>
 <td><p>GPU-domain power draw, averaged over the sampling interval: compute engines only,
 excluding memory and other card subsystems. <code class="docutils literal notranslate"><span class="pre">N/A</span></code> on devices that expose no GPU
 power domain</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">power.draw.instant</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">power.draw.instant</span></code></p></td>
 <td><p>W</p></td>
 <td><p>Card-domain power draw at this moment, as the driver reports it; needs a runtime and loader
 that support it, and root on CRI</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">power.limit</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">power.limit</span></code></p></td>
 <td><p>W</p></td>
-<td><p>Current power limit</p></td>
+<td><p>Current power limit of the card domain: the sustained limit where the domain reports
+one, otherwise the burst limit. N/A when the driver cannot read it or the device has no
+card domain</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">power.limit.default</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">power.limit.default</span></code></p></td>
 <td><p>W</p></td>
 <td><p>Default power limit from device properties</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">power.limit.min</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">power.limit.min</span></code></p></td>
 <td><p>W</p></td>
 <td><p>Lowest power limit that can be set, from device properties</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">power.draw.memory.instant</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">power.draw.memory.instant</span></code></p></td>
 <td><p>W</p></td>
 <td><p>Memory-domain power draw at this moment, on devices with a memory power domain</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">power.limit.burst</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">power.limit.burst</span></code></p></td>
 <td><p>W</p></td>
 <td><p>Burst power limit (PL2), on devices that report one</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">power.limit.peak</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">power.limit.peak</span></code></p></td>
 <td><p>W</p></td>
 <td><p>Peak power limit (PL4), on devices that report one</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">power.max_limit</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">power.max_limit</span></code></p></td>
 <td><p>W</p></td>
 <td><p>Maximum power limit</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">energy.consumed</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">energy.consumed</span></code></p></td>
 <td><p>J</p></td>
 <td><p>Cumulative card-domain energy counter; the energy counterpart of <code class="docutils literal notranslate"><span class="pre">power.draw</span></code></p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">energy.consumed.gpu</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">energy.consumed.gpu</span></code></p></td>
 <td><p>J</p></td>
 <td><p>Cumulative GPU-domain energy counter; the energy counterpart of <code class="docutils literal notranslate"><span class="pre">power.draw.gpu</span></code>.
 <code class="docutils literal notranslate"><span class="pre">N/A</span></code> on devices that expose no GPU power domain</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">utilization.gpu</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">utilization.gpu</span></code></p></td>
 <td><p>%</p></td>
 <td><p>Overall GPU utilization: the busiest engine on the device</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">utilization.compute</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">utilization.compute</span></code></p></td>
 <td><p>%</p></td>
 <td><p>Compute engine utilization</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">utilization.render</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">utilization.render</span></code></p></td>
 <td><p>%</p></td>
 <td><p>Render engine utilization</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">utilization.media</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">utilization.media</span></code></p></td>
 <td><p>%</p></td>
 <td><p>Media engine utilization</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">utilization.video</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">utilization.video</span></code></p></td>
 <td><p>%</p></td>
 <td><p>Busiest video decode/encode engine; one engine class does both on Linux, so they are not
 reported apart</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">utilization.video_enhancement</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">utilization.video_enhancement</span></code></p></td>
 <td><p>%</p></td>
 <td><p>Busiest video enhancement engine (scaling, color conversion)</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">utilization.copy</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">utilization.copy</span></code></p></td>
 <td><p>%</p></td>
 <td><p>Copy engine utilization</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">utilization.memory</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">utilization.memory</span></code></p></td>
 <td><p>%</p></td>
 <td><p>Memory bandwidth utilization</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">memory.total</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">memory.total</span></code></p></td>
 <td><p>MiB</p></td>
 <td><p>Total memory</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">memory.reserved</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">memory.reserved</span></code></p></td>
 <td><p>MiB</p></td>
 <td><p>Memory the driver keeps back: installed size minus <code class="docutils literal notranslate"><span class="pre">memory.total</span></code>; included in
 <code class="docutils literal notranslate"><span class="pre">memory.used</span></code></p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">memory.used</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">memory.used</span></code></p></td>
 <td><p>MiB</p></td>
 <td><p>Used memory</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">memory.free</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">memory.free</span></code></p></td>
 <td><p>MiB</p></td>
 <td><p>Free memory</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">memory.read.bandwidth</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">memory.read.bandwidth</span></code></p></td>
 <td><p>kB/s</p></td>
 <td><p>Memory read bandwidth</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">memory.write.bandwidth</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">memory.write.bandwidth</span></code></p></td>
 <td><p>kB/s</p></td>
 <td><p>Memory write bandwidth</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">memory.bandwidth.utilization</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">memory.bandwidth.utilization</span></code></p></td>
 <td><p>%</p></td>
 <td><p>Memory bandwidth utilization</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">clocks.throttle_time</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">clocks.throttle_time</span></code></p></td>
 <td><p>us</p></td>
 <td><p>Time the GPU clock has been held back by any throttle reason; the Linux runtime does not count it</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">performance.factor.compute</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">performance.factor.compute</span></code></p></td>
 <td><p>—</p></td>
 <td><p>Performance factor (0-100) of the compute engines; 50 is balanced</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">performance.factor.media</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">performance.factor.media</span></code></p></td>
 <td><p>—</p></td>
 <td><p>Performance factor (0-100) of the media engines; 50 is balanced</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">clocks.current.graphics</span></code> (alias: <code class="docutils literal notranslate"><span class="pre">clocks.current.sm</span></code>)</p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">clocks.current.graphics</span></code> (alias: <code class="docutils literal notranslate"><span class="pre">clocks.current.sm</span></code>)</p></td>
 <td><p>MHz</p></td>
 <td><p>Current graphics/SM clock</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">clocks.current.media</span></code> (alias: <code class="docutils literal notranslate"><span class="pre">clocks.current.video</span></code>)</p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">clocks.current.media</span></code> (alias: <code class="docutils literal notranslate"><span class="pre">clocks.current.video</span></code>)</p></td>
 <td><p>MHz</p></td>
 <td><p>Current media/video clock</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">clocks.max.graphics</span></code> (alias: <code class="docutils literal notranslate"><span class="pre">clocks.max.sm</span></code>)</p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">clocks.max.graphics</span></code> (alias: <code class="docutils literal notranslate"><span class="pre">clocks.max.sm</span></code>)</p></td>
 <td><p>MHz</p></td>
 <td><p>Max graphics clock</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">clocks.max.media</span></code> (alias: <code class="docutils literal notranslate"><span class="pre">clocks.max.video</span></code>)</p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">clocks.max.media</span></code> (alias: <code class="docutils literal notranslate"><span class="pre">clocks.max.video</span></code>)</p></td>
 <td><p>MHz</p></td>
 <td><p>Max media clock</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">clocks.supported.graphics</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">clocks.supported.graphics</span></code></p></td>
 <td><p>MHz</p></td>
 <td><p>GPU core clocks the minimum and maximum of <code class="docutils literal notranslate"><span class="pre">config</span> <span class="pre">--frequencyrange</span></code> can be set
 to: <code class="docutils literal notranslate"><span class="pre">low-high</span> <span class="pre">step</span> <span class="pre">N</span></code> when evenly spaced, otherwise a <code class="docutils literal notranslate"><span class="pre">;</span></code> separated list. The GPU
 cannot be pinned to one of them, and there is no list for the memory clock, which
 cannot be set</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">clocks.requested.graphics</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">clocks.requested.graphics</span></code></p></td>
 <td><p>MHz</p></td>
 <td><p>GPU core clock the driver last requested from the hardware</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">clocks.throttle.reason</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">clocks.throttle.reason</span></code></p></td>
 <td><p>—</p></td>
 <td><p>Active clock throttle reason flags</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">clocks.event_reasons.&lt;reason&gt;</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">clocks.event_reasons.&lt;reason&gt;</span></code></p></td>
 <td><p>—</p></td>
 <td><p>Whether one throttle reason is active (<code class="docutils literal notranslate"><span class="pre">Active</span></code> or <code class="docutils literal notranslate"><span class="pre">Not</span> <span class="pre">Active</span></code>). One field per
 reason: <code class="docutils literal notranslate"><span class="pre">thermal_limit</span></code>, <code class="docutils literal notranslate"><span class="pre">average_power_cap</span></code>, <code class="docutils literal notranslate"><span class="pre">burst_power_cap</span></code>, <code class="docutils literal notranslate"><span class="pre">current_limit</span></code>,
 <code class="docutils literal notranslate"><span class="pre">psu_alert</span></code>, <code class="docutils literal notranslate"><span class="pre">sw_range</span></code>, <code class="docutils literal notranslate"><span class="pre">hw_range</span></code>, <code class="docutils literal notranslate"><span class="pre">voltage</span></code>, <code class="docutils literal notranslate"><span class="pre">thermal_alert</span></code>, <code class="docutils literal notranslate"><span class="pre">power_alert</span></code></p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">pcie.link.gen.max</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">pcie.link.gen.max</span></code></p></td>
 <td><p>—</p></td>
 <td><p>Maximum PCIe generation</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">pcie.link.gen.current</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">pcie.link.gen.current</span></code></p></td>
 <td><p>—</p></td>
 <td><p>Current PCIe generation</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">pcie.link.width.max</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">pcie.link.width.max</span></code></p></td>
 <td><p>—</p></td>
 <td><p>Maximum PCIe link width</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">pcie.link.width.current</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">pcie.link.width.current</span></code></p></td>
 <td><p>—</p></td>
 <td><p>Current PCIe link width</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">pci.bar.memory.size</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">pci.bar.memory.size</span></code></p></td>
 <td><p>MiB</p></td>
 <td><p>Size of the device’s largest memory BAR, the window through which the host reaches its local memory</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">pci.bar.memory.cpu_visible</span></code></p></td>
+<td><p>MiB</p></td>
+<td><p>CPU visible (BAR1) size of device local memory, at most the device memory; needs an extensions build and a runtime with the experimental CPU visible memory extension</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">pci.bar.memory.used</span></code></p></td>
+<td><p>MiB</p></td>
+<td><p>Device local memory in use through the CPU visible (BAR1) window; needs an extensions build and a runtime with the experimental CPU visible memory extension</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">pci.bar.memory.free</span></code></p></td>
+<td><p>MiB</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">pci.bar.memory.cpu_visible</span></code> minus <code class="docutils literal notranslate"><span class="pre">pci.bar.memory.used</span></code>; same requirements</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">pci.bar.resizable</span></code></p></td>
 <td><p>—</p></td>

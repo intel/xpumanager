@@ -460,6 +460,15 @@ both drivers, the dashboard banner shows the out-of-tree release.</p>
 output, the JSON key <code class="docutils literal notranslate"><span class="pre">kernel_driver_version</span></code> is left out, and the dashboard
 banner drops the field. <code class="docutils literal notranslate"><span class="pre">--dump</span> <span class="pre">52</span></code> asks for the column explicitly, so it
 is spelled <code class="docutils literal notranslate"><span class="pre">N/A</span></code> there instead of disappearing.</p>
+<p><strong>GFX Firmware Version</strong> and <strong>GFX Data Firmware Version</strong> come from Level Zero
+sysman, which reads them through the IGSC library it loads (<code class="docutils literal notranslate"><span class="pre">libigsc</span></code> on
+Linux, <code class="docutils literal notranslate"><span class="pre">igsc.dll</span></code> on Windows). When sysman cannot read them, both are left
+empty and <strong>GFX Firmware Status</strong> reads <code class="docutils literal notranslate"><span class="pre">unknown</span></code>. If <code class="docutils literal notranslate"><span class="pre">xpu-smi</span></code> can still
+query the GFX firmware itself over the device’s MEI node (on Linux this needs
+root), showing the status also prints an error that names the device and the
+node. Sysman’s IGSC library is then missing or fails to load, or, on Linux,
+<code class="docutils literal notranslate"><span class="pre">libigsc</span></code> is older than 1.1.0, the first release that finds a firmware
+interface exposed as a separate PCI function.</p>
 <p><strong>Memory Type</strong> is resolved from two Level Zero sources, because neither is
 complete on its own: the sysman memory type is per memory module and is the
 only source that names a product-specific type such as <code class="docutils literal notranslate"><span class="pre">LPDDR5X</span></code>, while the
@@ -488,6 +497,8 @@ It reads <code class="docutils literal notranslate"><span class="pre">N/A</span>
 <div class="highlight-shell notranslate"><div class="highlight"><pre><span></span>xpu-smi<span class="w"> </span>discovery<span class="w"> </span>--device<span class="w"> </span><span class="m">0</span><span class="w"> </span>-j
 </pre></div>
 </div>
+<p>With more than one device, for example <code class="docutils literal notranslate"><span class="pre">--device</span> <span class="pre">0,1</span></code>, the JSON output is a single object whose
+<code class="docutils literal notranslate"><span class="pre">device_list</span></code> holds one entry per device, in the same shape as <code class="docutils literal notranslate"><span class="pre">xpu-smi</span> <span class="pre">discovery</span> <span class="pre">-j</span></code>.</p>
 <p>Dump device name and PCI BDF for all devices in CSV format:</p>
 <div class="highlight-shell notranslate"><div class="highlight"><pre><span></span>xpu-smi<span class="w"> </span>discovery<span class="w"> </span>--dump<span class="w"> </span><span class="m">2</span>,11
 </pre></div>

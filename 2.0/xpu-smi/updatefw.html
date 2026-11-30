@@ -193,7 +193,12 @@ xpu-smi updatefw -t AMC -f [imageFilePath]
 <span id="cmdoption-device"></span><span id="cmdoption-id"></span><span class="sig-name descname"><span class="pre">-d</span></span><span class="sig-prename descclassname"> <span class="pre">&lt;deviceId&gt;</span></span><span class="sig-prename descclassname"><span class="pre">,</span> </span><span class="sig-name descname"><span class="pre">--device</span></span><span class="sig-prename descclassname"> <span class="pre">&lt;deviceId&gt;</span></span><span class="sig-prename descclassname"><span class="pre">,</span> </span><span class="sig-name descname"><span class="pre">--id</span></span><span class="sig-prename descclassname"> <span class="pre">&lt;deviceId&gt;</span></span><a class="headerlink" href="#cmdoption-d" title="Link to this definition"></a></dt>
 <dd><p>The device ID or PCI BDF address to update. Accepts a comma-separated list to
 update several devices at once (e.g., <code class="docutils literal notranslate"><span class="pre">-d</span> <span class="pre">0,1,4</span></code>). If not specified, the
-firmware image is applied to all compatible devices.</p>
+firmware image is applied to all compatible devices. This includes devices
+in survivability mode that can take the update: Level Zero Sysman offers only
+part of their firmware, in flash override mode only the FDO image, and
+<code class="docutils literal notranslate"><span class="pre">OP_CODE</span></code> and <code class="docutils literal notranslate"><span class="pre">OP_DATA</span></code> are not supported on them. A device in
+survivability mode that cannot take the update is skipped, with a message
+that says why.</p>
 </dd></dl>
 
 <dl class="std option">

@@ -277,7 +277,7 @@ PCI part of the report, and memory utilization appears under both <code class="d
 <tbody>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">IDENTITY</span></code></p></td>
 <td><p>Product name and brand, stepping, index, DRM minor number, serial number, UUID, GFX
-firmware version, board part number, device state, whether the device is a physical or
+firmware version, board part number, device state, persistence mode, whether the device is a physical or
 an SR-IOV virtual function, the recovery action it needs, and the PCI address</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">MEMORY</span></code></p></td>
@@ -353,7 +353,9 @@ GPU 0000:03:00.0
     GFX Firmware Version                  : N/A (requires read-write access to /dev/mei1)
     Platform Info
         Slot Number                       : N/A
+        Peer Type                         : Direct Connected
     Device State                          : normal
+    Persistence Mode                      : Disabled
     GPU Virtualization Mode
         Virtualization Mode               : physical
         Enabled VFs                       : 0
@@ -609,13 +611,40 @@ expected.</p>
 </td>
 <td><p>Physical slot the platform firmware names for the device, e.g. <code class="docutils literal notranslate"><span class="pre">GPU</span> <span class="pre">Board</span> <span class="pre">Slot2</span></code>. <code class="docutils literal notranslate"><span class="pre">N/A</span></code> when the firmware names none, as on most desktop boards.</p></td>
 </tr>
-<tr class="row-odd"><td><p>Device State</p>
+<tr class="row-odd"><td><p>Platform Info &gt; Peer Type</p>
+<p><code class="docutils literal notranslate"><span class="pre">platform_info.peer_type</span></code></p>
+</td>
+<td><p>Section: <code class="docutils literal notranslate"><span class="pre">PCI</span></code></p>
+<p>Source: fixed</p>
+</td>
+<td><p>What the GPU’s fabric links end at. Always <code class="docutils literal notranslate"><span class="pre">Direct</span> <span class="pre">Connected</span></code>: the supported GPUs have no fabric interconnect, so there is no fabric switch between peers.</p></td>
+</tr>
+<tr class="row-even"><td><p>Device State</p>
 <p><code class="docutils literal notranslate"><span class="pre">device_state</span></code></p>
 </td>
 <td><p>Section: <code class="docutils literal notranslate"><span class="pre">IDENTITY</span></code></p>
 <p>Source: device</p>
 </td>
-<td><p><code class="docutils literal notranslate"><span class="pre">normal</span></code>, or <code class="docutils literal notranslate"><span class="pre">survivability</span></code> for a device whose firmware needs recovery.</p></td>
+<td><p>The state the driver reports: <code class="docutils literal notranslate"><span class="pre">normal</span></code>, <code class="docutils literal notranslate"><span class="pre">survivability</span> <span class="pre">mode</span></code>, <code class="docutils literal notranslate"><span class="pre">survivability</span> <span class="pre">mode</span> <span class="pre">(FDO)</span></code>,
+<code class="docutils literal notranslate"><span class="pre">wedged</span></code>, <code class="docutils literal notranslate"><span class="pre">power</span> <span class="pre">off</span> <span class="pre">pending</span></code>, <code class="docutils literal notranslate"><span class="pre">GPU</span> <span class="pre">lost</span></code>, <code class="docutils literal notranslate"><span class="pre">driver</span> <span class="pre">not</span> <span class="pre">loaded</span></code>, or <code class="docutils literal notranslate"><span class="pre">unknown</span></code> when the
+driver cannot tell. See <a class="reference internal" href="#query-device-states"><span class="std std-ref">device states</span></a>.</p></td>
+</tr>
+<tr class="row-odd"><td><p>Persistence Mode</p>
+<p><code class="docutils literal notranslate"><span class="pre">persistence_mode</span></code></p>
+</td>
+<td><p>Section: <code class="docutils literal notranslate"><span class="pre">IDENTITY</span></code></p>
+<p>Source: <code class="docutils literal notranslate"><span class="pre">persistence.mode</span></code></p>
+</td>
+<td><p>Whether the device is kept powered with no clients, from its Level Zero standby mode.
+<code class="docutils literal notranslate"><span class="pre">Enabled</span></code> when the standby mode is <code class="docutils literal notranslate"><span class="pre">never</span></code>: the device stays in D0. <code class="docutils literal notranslate"><span class="pre">Disabled</span></code> when it
+is <code class="docutils literal notranslate"><span class="pre">default</span></code>: the device may drop to a lower power state when idle. Set it with
+<code class="docutils literal notranslate"><span class="pre">config</span> <span class="pre">--standby</span></code>. The setting lasts until changed, but not across a reboot or a reload
+of the kernel driver, which puts back the driver’s default.</p>
+<p>An <code class="docutils literal notranslate"><span class="pre">xpu-smi</span></code> command that samples telemetry (for example <code class="docutils literal notranslate"><span class="pre">--query-gpu</span> <span class="pre">utilization.gpu</span></code>
+or <code class="docutils literal notranslate"><span class="pre">dump</span></code>) sets the standby mode to <code class="docutils literal notranslate"><span class="pre">never</span></code> while it runs, then restores the earlier
+mode on exit. While such a command runs, another <code class="docutils literal notranslate"><span class="pre">xpu-smi</span></code> process reports <code class="docutils literal notranslate"><span class="pre">Enabled</span></code>,
+and a standby mode changed in the meantime is overwritten when the command exits.</p>
+</td>
 </tr>
 <tr class="row-even"><td><p>GPU Virtualization Mode &gt; Virtualization Mode</p>
 <p><code class="docutils literal notranslate"><span class="pre">gpu_virtualization_mode.virtualization_mode</span></code></p>
@@ -639,7 +668,7 @@ expected.</p>
 <td><p>Section: <code class="docutils literal notranslate"><span class="pre">IDENTITY</span></code></p>
 <p>Source: <code class="docutils literal notranslate"><span class="pre">recovery_action</span></code></p>
 </td>
-<td><p>What the driver says the device needs to keep working: <code class="docutils literal notranslate"><span class="pre">None</span></code>, <code class="docutils literal notranslate"><span class="pre">Reset</span></code> (for example a wedged device) or <code class="docutils literal notranslate"><span class="pre">Reset</span> <span class="pre">to</span> <span class="pre">repair</span></code>. A device in survivability mode shows <code class="docutils literal notranslate"><span class="pre">Firmware</span> <span class="pre">update</span> <span class="pre">and</span> <span class="pre">GPU</span> <span class="pre">reset</span></code>.</p></td>
+<td><p>What the driver says the device needs to keep working: <code class="docutils literal notranslate"><span class="pre">None</span></code>, <code class="docutils literal notranslate"><span class="pre">Reset</span></code> (for example a wedged device) or <code class="docutils literal notranslate"><span class="pre">Reset</span> <span class="pre">to</span> <span class="pre">repair</span></code>. A device whose state is not normal shows the action that state needs instead, see <a class="reference internal" href="#query-device-states"><span class="std std-ref">device states</span></a>.</p></td>
 </tr>
 <tr class="row-odd"><td><p>Row</p></td>
 <td><p>Details</p></td>
@@ -1047,9 +1076,36 @@ expected.</p>
 <p>Unit: MiB</p>
 <p>Source: <code class="docutils literal notranslate"><span class="pre">pci.bar.memory.size</span></code></p>
 </td>
-<td><p>Size of the device’s largest memory BAR, the window through which the host reaches its local memory. Nothing reports how much of it is in use.</p></td>
+<td><p>Size of the device’s largest memory BAR, the window through which the host reaches its local memory.</p></td>
 </tr>
-<tr class="row-odd"><td><p>BAR Memory &gt; Resizable BAR</p>
+<tr class="row-odd"><td><p>BAR Memory &gt; CPU Visible</p>
+<p><code class="docutils literal notranslate"><span class="pre">bar_memory.cpu_visible</span></code></p>
+</td>
+<td><p>Section: <code class="docutils literal notranslate"><span class="pre">PCI</span></code></p>
+<p>Unit: MiB</p>
+<p>Source: <code class="docutils literal notranslate"><span class="pre">pci.bar.memory.cpu_visible</span></code></p>
+</td>
+<td><p>CPU visible (BAR1) size of the device local memory: the part the host can reach through the BAR, summed over the device’s local memory modules. It is at most the device memory, so on a full BAR system, where the BAR is larger than the device memory, it is smaller than <code class="docutils literal notranslate"><span class="pre">Total</span></code>. <code class="docutils literal notranslate"><span class="pre">Used</span></code> and <code class="docutils literal notranslate"><span class="pre">Free</span></code> add up to it. Read through the same extension as <code class="docutils literal notranslate"><span class="pre">Used</span></code>, with the same requirements. Printed where the driver supplies it; <code class="docutils literal notranslate"><span class="pre">--verbose</span></code> prints <code class="docutils literal notranslate"><span class="pre">Not</span> <span class="pre">Supported</span></code> where it does not.</p></td>
+</tr>
+<tr class="row-even"><td><p>BAR Memory &gt; Used</p>
+<p><code class="docutils literal notranslate"><span class="pre">bar_memory.used</span></code></p>
+</td>
+<td><p>Section: <code class="docutils literal notranslate"><span class="pre">PCI</span></code></p>
+<p>Unit: MiB</p>
+<p>Source: <code class="docutils literal notranslate"><span class="pre">pci.bar.memory.used</span></code></p>
+</td>
+<td><p>Device local memory in use through the CPU visible (BAR1) window, summed over the device’s local memory modules. Read through the experimental Level Zero sysman extension <code class="docutils literal notranslate"><span class="pre">ZES_intel_experimental_memory_cpu_visible_state</span></code>, so it needs an extensions build and a runtime that advertises it. Printed where the driver supplies it; <code class="docutils literal notranslate"><span class="pre">--verbose</span></code> prints <code class="docutils literal notranslate"><span class="pre">Not</span> <span class="pre">Supported</span></code> where it does not. The runtime reports it only for devices on the Xe kernel driver.</p></td>
+</tr>
+<tr class="row-odd"><td><p>BAR Memory &gt; Free</p>
+<p><code class="docutils literal notranslate"><span class="pre">bar_memory.free</span></code></p>
+</td>
+<td><p>Section: <code class="docutils literal notranslate"><span class="pre">PCI</span></code></p>
+<p>Unit: MiB</p>
+<p>Source: <code class="docutils literal notranslate"><span class="pre">pci.bar.memory.free</span></code></p>
+</td>
+<td><p>Free CPU visible (BAR1) memory: <code class="docutils literal notranslate"><span class="pre">CPU</span> <span class="pre">Visible</span></code> minus <code class="docutils literal notranslate"><span class="pre">Used</span></code>. Printed where the driver supplies it; <code class="docutils literal notranslate"><span class="pre">--verbose</span></code> prints <code class="docutils literal notranslate"><span class="pre">Not</span> <span class="pre">Supported</span></code> where it does not.</p></td>
+</tr>
+<tr class="row-even"><td><p>BAR Memory &gt; Resizable BAR</p>
 <p><code class="docutils literal notranslate"><span class="pre">bar_memory.resizable_bar</span></code></p>
 </td>
 <td><p>Section: <code class="docutils literal notranslate"><span class="pre">PCI</span></code></p>
@@ -1057,7 +1113,7 @@ expected.</p>
 </td>
 <td><p>Whether Resizable BAR is on for that BAR: <code class="docutils literal notranslate"><span class="pre">Enabled</span></code> or <code class="docutils literal notranslate"><span class="pre">Disabled</span></code>. The driver reads it from PCI configuration space, which needs <code class="docutils literal notranslate"><span class="pre">CAP_SYS_ADMIN</span></code>.</p></td>
 </tr>
-<tr class="row-even"><td><p>Memory Info &gt; Memory Type</p>
+<tr class="row-odd"><td><p>Memory Info &gt; Memory Type</p>
 <p><code class="docutils literal notranslate"><span class="pre">memory_info.memory_type</span></code></p>
 </td>
 <td><p>Section: <code class="docutils literal notranslate"><span class="pre">MEMORY</span></code></p>
@@ -1065,7 +1121,7 @@ expected.</p>
 </td>
 <td><p>Kind of device memory, e.g. <code class="docutils literal notranslate"><span class="pre">GDDR6</span></code> or <code class="docutils literal notranslate"><span class="pre">LPDDR5X</span></code>.</p></td>
 </tr>
-<tr class="row-odd"><td><p>Memory Info &gt; Number of Memory Channels</p>
+<tr class="row-even"><td><p>Memory Info &gt; Number of Memory Channels</p>
 <p><code class="docutils literal notranslate"><span class="pre">memory_info.number_of_memory_channels</span></code></p>
 </td>
 <td><p>Section: <code class="docutils literal notranslate"><span class="pre">MEMORY</span></code></p>
@@ -1073,7 +1129,7 @@ expected.</p>
 </td>
 <td><p>Memory channels. <code class="docutils literal notranslate"><span class="pre">N/A</span></code> when the driver does not know them.</p></td>
 </tr>
-<tr class="row-even"><td><p>Memory Info &gt; Memory Bus Width</p>
+<tr class="row-odd"><td><p>Memory Info &gt; Memory Bus Width</p>
 <p><code class="docutils literal notranslate"><span class="pre">memory_info.memory_bus_width</span></code></p>
 </td>
 <td><p>Section: <code class="docutils literal notranslate"><span class="pre">MEMORY</span></code></p>
@@ -1082,7 +1138,7 @@ expected.</p>
 </td>
 <td><p>Width of the memory bus. <code class="docutils literal notranslate"><span class="pre">N/A</span></code> when the driver does not know it.</p></td>
 </tr>
-<tr class="row-odd"><td><p>Scheduler Mode</p>
+<tr class="row-even"><td><p>Scheduler Mode</p>
 <p><code class="docutils literal notranslate"><span class="pre">scheduler_mode</span></code></p>
 </td>
 <td><p>Section: <code class="docutils literal notranslate"><span class="pre">COMPUTE</span></code></p>
@@ -1090,7 +1146,7 @@ expected.</p>
 </td>
 <td><p>How the device schedules work: <code class="docutils literal notranslate"><span class="pre">timeout</span></code>, <code class="docutils literal notranslate"><span class="pre">timeslice</span></code> or <code class="docutils literal notranslate"><span class="pre">exclusive</span></code>, as set with <code class="docutils literal notranslate"><span class="pre">config</span></code>.</p></td>
 </tr>
-<tr class="row-even"><td><p>Compute Resources &gt; Number of Tiles</p>
+<tr class="row-odd"><td><p>Compute Resources &gt; Number of Tiles</p>
 <p><code class="docutils literal notranslate"><span class="pre">compute_resources.number_of_tiles</span></code></p>
 </td>
 <td><p>Section: <code class="docutils literal notranslate"><span class="pre">COMPUTE</span></code></p>
@@ -1098,7 +1154,7 @@ expected.</p>
 </td>
 <td><p>Tiles (sub-devices) on the device.</p></td>
 </tr>
-<tr class="row-odd"><td><p>Compute Resources &gt; Number of Slices</p>
+<tr class="row-even"><td><p>Compute Resources &gt; Number of Slices</p>
 <p><code class="docutils literal notranslate"><span class="pre">compute_resources.number_of_slices</span></code></p>
 </td>
 <td><p>Section: <code class="docutils literal notranslate"><span class="pre">COMPUTE</span></code></p>
@@ -1106,7 +1162,7 @@ expected.</p>
 </td>
 <td><p>Slices in each tile.</p></td>
 </tr>
-<tr class="row-even"><td><p>Compute Resources &gt; Number of Sub-slices per Slice</p>
+<tr class="row-odd"><td><p>Compute Resources &gt; Number of Sub-slices per Slice</p>
 <p><code class="docutils literal notranslate"><span class="pre">compute_resources.number_of_sub_slices_per_slice</span></code></p>
 </td>
 <td><p>Section: <code class="docutils literal notranslate"><span class="pre">COMPUTE</span></code></p>
@@ -1114,7 +1170,7 @@ expected.</p>
 </td>
 <td><p>Sub-slices in each slice.</p></td>
 </tr>
-<tr class="row-odd"><td><p>Compute Resources &gt; Number of EUs</p>
+<tr class="row-even"><td><p>Compute Resources &gt; Number of EUs</p>
 <p><code class="docutils literal notranslate"><span class="pre">compute_resources.number_of_eus</span></code></p>
 </td>
 <td><p>Section: <code class="docutils literal notranslate"><span class="pre">COMPUTE</span></code></p>
@@ -1269,7 +1325,19 @@ driver cannot read the sensor, which on some devices needs root.</p></td>
 </td>
 <td><p>Highest temperature the driver says the GPU sensor can operate at; 125 C on CRI. Left out where the driver reports none.</p></td>
 </tr>
-<tr class="row-even"><td><p>Temperature &gt; Memory Current Temp</p>
+<tr class="row-even"><td><p>Temperature &gt; GPU T.Limit Temp</p>
+<p><code class="docutils literal notranslate"><span class="pre">temperature.gpu_t_limit_temp</span></code></p>
+</td>
+<td><p>Section: <code class="docutils literal notranslate"><span class="pre">TEMPERATURE</span></code></p>
+<p>Unit: C</p>
+<p>Source: <code class="docutils literal notranslate"><span class="pre">temperature.gpu.tlimit</span></code></p>
+</td>
+<td><p>Thermal headroom: how many degrees the GPU core is below the temperature at which its clock
+is throttled (T.Limit), that is GPU Slowdown Temp minus GPU Current Temp. Negative once the
+GPU is above the limit. <code class="docutils literal notranslate"><span class="pre">N/A</span></code> where the sensor cannot be read,
+which on some devices needs root.</p></td>
+</tr>
+<tr class="row-odd"><td><p>Temperature &gt; Memory Current Temp</p>
 <p><code class="docutils literal notranslate"><span class="pre">temperature.memory_current_temp</span></code></p>
 </td>
 <td><p>Section: <code class="docutils literal notranslate"><span class="pre">TEMPERATURE</span></code></p>
@@ -1279,7 +1347,7 @@ driver cannot read the sensor, which on some devices needs root.</p></td>
 <td><p>Memory temperature. <code class="docutils literal notranslate"><span class="pre">N/A</span></code> on a device that exposes no memory sensor, or when the driver
 cannot read the sensor, which on some devices needs root.</p></td>
 </tr>
-<tr class="row-odd"><td><p>Temperature &gt; Memory Shutdown Temp</p>
+<tr class="row-even"><td><p>Temperature &gt; Memory Shutdown Temp</p>
 <p><code class="docutils literal notranslate"><span class="pre">temperature.memory_shutdown_temp</span></code></p>
 </td>
 <td><p>Section: <code class="docutils literal notranslate"><span class="pre">TEMPERATURE</span></code></p>
@@ -1288,7 +1356,7 @@ cannot read the sensor, which on some devices needs root.</p></td>
 </td>
 <td><p>Memory temperature at which the device shuts down: the configured threshold, otherwise xpu-smi’s default (100 C) lowered to the driver’s maximum, if lower.</p></td>
 </tr>
-<tr class="row-even"><td><p>Temperature &gt; Memory Slowdown Temp</p>
+<tr class="row-odd"><td><p>Temperature &gt; Memory Slowdown Temp</p>
 <p><code class="docutils literal notranslate"><span class="pre">temperature.memory_slowdown_temp</span></code></p>
 </td>
 <td><p>Section: <code class="docutils literal notranslate"><span class="pre">TEMPERATURE</span></code></p>
@@ -1297,7 +1365,7 @@ cannot read the sensor, which on some devices needs root.</p></td>
 </td>
 <td><p>Memory temperature at which the clock is throttled.</p></td>
 </tr>
-<tr class="row-odd"><td><p>Temperature &gt; Memory Max Operating Temp</p>
+<tr class="row-even"><td><p>Temperature &gt; Memory Max Operating Temp</p>
 <p><code class="docutils literal notranslate"><span class="pre">temperature.memory_max_operating_temp</span></code></p>
 </td>
 <td><p>Section: <code class="docutils literal notranslate"><span class="pre">TEMPERATURE</span></code></p>
@@ -1582,7 +1650,8 @@ at unless a throttle reason holds it back. Minor Number is the number of the dev
 card node, and reads <code class="docutils literal notranslate"><span class="pre">N/A</span></code> on Windows. Slot Number is the physical PCI slot the platform
 firmware names, and reads <code class="docutils literal notranslate"><span class="pre">N/A</span></code> on systems whose firmware names none.</p></li>
 <li><p>GPU Recovery Action says what the driver reports the device needs: <code class="docutils literal notranslate"><span class="pre">None</span></code>, <code class="docutils literal notranslate"><span class="pre">Reset</span></code> (for
-example a wedged device), or <code class="docutils literal notranslate"><span class="pre">Reset</span> <span class="pre">to</span> <span class="pre">repair</span></code>.</p></li>
+example a wedged device), or <code class="docutils literal notranslate"><span class="pre">Reset</span> <span class="pre">to</span> <span class="pre">repair</span></code>. A device whose state is not normal, for example
+one in survivability mode, shows the action that state needs.</p></li>
 <li><p>As root, the GFX firmware version is read from the GSC firmware interface, which takes about
 200 ms per device on some platforms. Devices are read in parallel, and the read overlaps
 the measurement window. On a device with an AMC the serial number and the board part number
@@ -1599,8 +1668,49 @@ out the same rows. <code class="docutils literal notranslate"><span class="pre">
 for a value the driver or OS says the device does not support; a value missing for another or
 an unknown reason stays <code class="docutils literal notranslate"><span class="pre">N/A</span></code>.</p></li>
 </ul>
-<p>A device in survivability mode is listed with only its state and the recovery action
-(<code class="docutils literal notranslate"><span class="pre">Firmware</span> <span class="pre">update</span> <span class="pre">and</span> <span class="pre">GPU</span> <span class="pre">reset</span></code>).</p>
+<p id="query-device-states">A device that the compute runtime does not report, for example one in survivability mode, is
+listed after the other devices with only its state and the recovery action that state needs. The
+state comes from the driver (<code class="docutils literal notranslate"><span class="pre">zesDeviceGetState()</span></code>); for each state the driver reports, the
+action is:</p>
+<table class="docutils align-default">
+<colgroup>
+<col style="width: 30.0%" />
+<col style="width: 70.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Device State</p></th>
+<th class="head"><p>GPU Recovery Action</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">survivability</span> <span class="pre">mode</span> <span class="pre">(FDO)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">FDO</span> <span class="pre">firmware</span> <span class="pre">update</span> <span class="pre">and</span> <span class="pre">GPU</span> <span class="pre">reset</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">survivability</span> <span class="pre">mode</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">Firmware</span> <span class="pre">update</span> <span class="pre">and</span> <span class="pre">GPU</span> <span class="pre">reset</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">GPU</span> <span class="pre">lost</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">Reboot</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">driver</span> <span class="pre">not</span> <span class="pre">loaded</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">Load</span> <span class="pre">the</span> <span class="pre">kernel</span> <span class="pre">driver</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">power</span> <span class="pre">off</span> <span class="pre">pending</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">Check</span> <span class="pre">the</span> <span class="pre">power-off</span> <span class="pre">reason</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">wedged</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">Reset</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">normal</span></code></p></td>
+<td><p>What the reset reasons call for: <code class="docutils literal notranslate"><span class="pre">None</span></code>, <code class="docutils literal notranslate"><span class="pre">Reset</span></code> or <code class="docutils literal notranslate"><span class="pre">Reset</span> <span class="pre">to</span> <span class="pre">repair</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">unknown</span></code> (the driver cannot read the state)</p></td>
+<td><p>The same as <code class="docutils literal notranslate"><span class="pre">normal</span></code> when the reset reasons can be read, otherwise <code class="docutils literal notranslate"><span class="pre">N/A</span></code></p></td>
+</tr>
+</tbody>
+</table>
+<p>When the driver reports several states, the first one in this table is shown. A driver that
+reports no device state at all, as on Windows, shows the devices it reports as <code class="docutils literal notranslate"><span class="pre">normal</span></code>.</p>
 </section>
 <section id="json-output">
 <h2>JSON Output<a class="headerlink" href="#json-output" title="Link to this heading"></a></h2>
