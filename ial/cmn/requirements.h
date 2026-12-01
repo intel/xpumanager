@@ -21,9 +21,10 @@
 /// How much of Level Zero must be initialized before a command runs. Ordered: a larger value includes the smaller.
 enum class DriverMode
 {
-	None,		// args->sm is never touched
-	SysmanOnly, // zesInit only; the compute runtime (zeInit) is never loaded
-	Full,		// zesInit and zeInit
+	None,		 // args->sm is never touched
+	SysmanOnly,	 // zesInit only; the compute runtime (zeInit) is never loaded
+	MetricsOnly, // zesInit, and zeInit for the OA metrics alone: no engine is initialized, no work submitted
+	Full,		 // zesInit and zeInit
 };
 
 /** What reading a value can need beyond what any caller has. */
@@ -60,7 +61,29 @@ struct CommandPlan
 {
 	DriverMode driver{DriverMode::Full}; ///< Full, as before; SysmanOnly where the command must not start zeInit
 	Privilege required{Privilege::NONE}; ///< Missing any of these: refuse before driver init
+	bool euMetrics{false};				 ///< Reads the OA EU metrics, which DISABLE_ZEINIT_ENV still serves
 };
+
+/**
+ * @brief The most of the driver a run may bring up for @p plan.
+ *
+ * DISABLE_ZEINIT_ENV keeps the compute runtime off, except for the EU metrics. A plan that reads
+ * them gets the runtime in DriverMode::MetricsOnly, which submits no work to the GPU.
+ *
+ * @param[in] plan          What the invocation needs.
+ * @param[in] zeInitAllowed RunAccess::zeInitAllowed.
+ *
+ * @retval DriverMode::Full        @p zeInitAllowed.
+ * @retval DriverMode::MetricsOnly zeInit is disabled and @p plan reads the EU metrics.
+ * @retval DriverMode::SysmanOnly  zeInit is disabled otherwise.
+ */
+[[nodiscard]] constexpr DriverMode driverCeiling(const CommandPlan &plan, bool zeInitAllowed) noexcept
+{
+	if (zeInitAllowed) {
+		return DriverMode::Full;
+	}
+	return plan.euMetrics ? DriverMode::MetricsOnly : DriverMode::SysmanOnly;
+}
 
 /**
  * @brief A plan checked against what the user holds. Pure data: the caller reports it.
@@ -92,15 +115,22 @@ concept PlannedOption = requires(const Entry &entry) {
 	{ entry.driver } -> std::convertible_to<DriverMode>;
 };
 
+/// A PlannedOption whose entries also say whether their option reads the EU metrics.
+template <typename Entry>
+concept EuPlannedOption = PlannedOption<Entry> && requires(const Entry &entry) {
+	{ entry.euMetrics } -> std::convertible_to<bool>;
+};
+
 /**
  * @brief The plan of a command whose options alone decide what it needs.
  *
- * Each table entry declares the privilege and driver mode its option needs; the plan is what
- * every enabled option needs together.
+ * Each table entry declares the privilege and driver mode its option needs, and may say that it
+ * reads the EU metrics; the plan is what every enabled option needs together.
  *
  * @param[in] options The command's option table, as its parser filled it.
  *
- * @retval plan Every enabled option's privilege, and the highest driver mode any of them needs.
+ * @retval plan Every enabled option's privilege, the highest driver mode any of them needs, and
+ *              whether any reads the EU metrics.
  */
 template <typename Table>
 	requires PlannedOption<typename Table::mapped_type>
@@ -111,6 +141,9 @@ template <typename Table>
 		if (entry.enabled) {
 			plan.required |= entry.required;
 			plan.driver = std::max(plan.driver, entry.driver);
+			if constexpr (EuPlannedOption<typename Table::mapped_type>) {
+				plan.euMetrics = plan.euMetrics || entry.euMetrics;
+			}
 		}
 	}
 	return plan;

@@ -97,6 +97,21 @@ void onWatchdogExpiry(const xpum::watchdog::Expiry &expiry) noexcept
 	}
 }
 
+/// The compute runtime the HAL brings up for @p mode.
+[[nodiscard]] constexpr ComputeRuntime computeRuntimeFor(DriverMode mode) noexcept
+{
+	switch (mode) {
+	case DriverMode::None:
+	case DriverMode::SysmanOnly:
+		return ComputeRuntime::Off;
+	case DriverMode::MetricsOnly:
+		return ComputeRuntime::MetricsOnly;
+	case DriverMode::Full:
+		break;
+	}
+	return ComputeRuntime::Full;
+}
+
 } // namespace
 
 /**
@@ -180,7 +195,7 @@ std::optional<int> requireDriver(arg_struct *arg, DriverMode mode, bool recovera
 	if (dbglvl < LogLevel::DBG) {
 		setPrintLvl(arg, LogLevel::NO_PRINT);
 	}
-	const ze_result_t result = arg->sm.init(mode == DriverMode::SysmanOnly);
+	const ze_result_t result = arg->sm.init(computeRuntimeFor(mode));
 	setPrintLvl(arg, dbglvl);
 
 	if (result != ZE_RESULT_SUCCESS) {

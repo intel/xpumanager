@@ -7,6 +7,7 @@
 #ifndef _DRIVER_H
 #define _DRIVER_H
 
+#include <cstdint>
 #include <optional>
 #include <set>
 #include <span>
@@ -16,6 +17,14 @@
 #include <vector>
 #include "cperlog.h"
 #include "device.h"
+
+/// How much of the Level Zero compute runtime (zeInit) driver::init() brings up. Sysman (zesInit) always comes up.
+enum class ComputeRuntime : std::uint8_t
+{
+	Off,		 ///< No zeInit: devices are enumerated through sysman alone
+	MetricsOnly, ///< zeInit for the OA metrics alone; no engines are initialized and no EU stall stream is opened
+	Full,		 ///< zeInit as an application gets it
+};
 
 struct survivabilityDevices
 {
@@ -61,7 +70,7 @@ class LIBXPUM_API driver
 private:
 	ze_result_t findOneToken(std::string_view token, std::vector<devInfo> *devList, bool includeSurv);
 	// Builds the device list from sysman handles only (no zeInit). Used by the
-	// config --reset path (see init(bool skipZeInit)) and whenever zeInit fails.
+	// config --reset path (ComputeRuntime::Off) and whenever zeInit fails.
 	ze_result_t smOnlyEnumerate();
 	// Reads a Sysman device's ZES_DEVICE_STATE_EXT_FLAG_* values; std::nullopt when the driver cannot tell.
 	[[nodiscard]] static std::optional<zes_device_state_ext_flags_t> readDevState(zes_device_handle_t zesDev,
@@ -98,13 +107,11 @@ public:
 	void setPrintLvl(LogLevel lvl);
 	LogLevel getPrintLvl();
 	void forceDebugSync(LogLevel lvl);
-	// When skipZeInit is true the Level Zero compute runtime (zeInit) is not
-	// initialized; only sysman (zesInit) is brought up and devices are
-	// enumerated via sysman. This is used on the config --reset path so the
-	// compute runtime never opens render fds / GuC exec queues on a device we
-	// are about to reset (which otherwise triggers an xe "Missing outer runtime
-	// PM protection" kernel WARN when the stale queues are torn down at exit).
-	ze_result_t init(bool skipZeInit = false);
+	// ComputeRuntime::Off brings up sysman (zesInit) alone and enumerates devices through it.
+	// config --reset uses it so the compute runtime never opens render fds / GuC exec queues on a
+	// device it is about to reset (which otherwise triggers an xe "Missing outer runtime PM
+	// protection" kernel WARN when the stale queues are torn down at exit).
+	ze_result_t init(ComputeRuntime runtime = ComputeRuntime::Full);
 	bool isDriverLoaded() { return initialized; }
 	ze_result_t zeInitialize();
 	ze_result_t zesInitialize();

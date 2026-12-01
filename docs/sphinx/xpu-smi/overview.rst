@@ -88,17 +88,26 @@ Environment
    Set to ``true`` (or ``1``, ``yes``, ``on``) to keep every command from initializing the Level
    Zero compute runtime (``zeInit``), which opens a context and command queues on every GPU and
    may be unwanted next to the workloads being observed. ``xpu-smi`` then reads the GPUs through Sysman
-   alone. Unset, or any other value, ``xpu-smi`` initializes the compute runtime as it always has.
+   alone, except for the EU metrics (see below). Unset, or any other value, ``xpu-smi``
+   initializes the compute runtime as it always has.
 
 The compute runtime
 ~~~~~~~~~~~~~~~~~~~
 
-A few values have no Sysman source. With :envvar:`XPU_SMI_DISABLE_ZEINIT` set, they read
+The EU metrics come from the compute runtime's OA metric streams, so with
+:envvar:`XPU_SMI_DISABLE_ZEINIT` set the commands that read them still initialize it, in a mode
+that submits no work to the GPU: the EU fields (``eu.active``, ``eu.stall``, ``eu.idle``) of
+``--query-gpu`` and ``dump``, ``stats --eu``, and ``ps``. ``xpu-smi`` sets
+``NEO_L0_SYSMAN_NO_CONTEXT_MODE=1``, so the runtime initializes no engine, and refuses the
+EU stall stream the metrics library opens on every GPU to check IP sampling support;
+this is a workaround for prerelease firmware and drivers. The OA stream itself is unaffected.
+On Linux, compute runtimes built before April 2026 ignore
+``NEO_L0_SYSMAN_NO_CONTEXT_MODE`` and initialize their engines as usual.
+
+A few other values have no Sysman source. With :envvar:`XPU_SMI_DISABLE_ZEINIT` set, they read
 ``N/A (needs zeInit)`` in text output and plain ``N/A`` in comma-separated and JSON output
 (``null`` in ``query --json``), and the command says why once on stderr:
 
-- the EU fields (``eu.active``, ``eu.stall``, ``eu.idle``) of ``--query-gpu`` and ``dump``,
-  ``stats --eu``, and the EU columns of ``ps``
 - ``ip_version`` (``GPU IP Version`` in ``query``)
 - in ``discovery -d``, ``discovery --dump`` and ``query``: the number of EUs, the physical EU
   SIMD width, the maximum memory allocation size, the free memory size, the memory type when

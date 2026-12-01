@@ -166,3 +166,36 @@ TEST_CASE("a plan from an option table combines the enabled options")
 	table[2].enabled = true;
 	CHECK(planFromOptions(table).required == (Privilege::Admin | Privilege::PerfEvents));
 }
+
+TEST_CASE("without zeInit, only a plan that reads the EU metrics gets the metrics-only runtime")
+{
+	static_assert(DriverMode::SysmanOnly < DriverMode::MetricsOnly && DriverMode::MetricsOnly < DriverMode::Full);
+	constexpr CommandPlan report{};
+	constexpr CommandPlan eu{.euMetrics = true};
+	static_assert(driverCeiling(report, true) == DriverMode::Full);
+	static_assert(driverCeiling(eu, true) == DriverMode::Full);
+	static_assert(driverCeiling(report, false) == DriverMode::SysmanOnly);
+	static_assert(driverCeiling(eu, false) == DriverMode::MetricsOnly);
+
+	CHECK(resolve(eu, Privilege::NONE, driverCeiling(eu, false)).driver == DriverMode::MetricsOnly);
+	// A plan that needs less than the metrics runtime is not raised to it.
+	constexpr CommandPlan sysman{.driver = DriverMode::SysmanOnly, .euMetrics = true};
+	CHECK(resolve(sysman, Privilege::NONE, driverCeiling(sysman, false)).driver == DriverMode::SysmanOnly);
+}
+
+TEST_CASE("a plan from an option table reads the EU metrics when an enabled option does")
+{
+	struct Entry
+	{
+		bool enabled{false};
+		Privilege required{Privilege::NONE};
+		DriverMode driver{DriverMode::None};
+		bool euMetrics{false};
+	};
+	std::map<int, Entry> table{{0, {}}, {1, {.euMetrics = true}}};
+	CHECK_FALSE(planFromOptions(table).euMetrics);
+	table[0].enabled = true;
+	CHECK_FALSE(planFromOptions(table).euMetrics);
+	table[1].enabled = true;
+	CHECK(planFromOptions(table).euMetrics);
+}

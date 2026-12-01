@@ -10,6 +10,7 @@
 #include "hal.h"
 #include "sysman.h"
 #include <loader/ze_loader.h>
+#include <eu_stall.h>
 #include <os.h>
 #include <algorithm>
 #include <cctype>
@@ -221,9 +222,14 @@ std::optional<zes_device_state_ext_flags_t> driver::readDevState(zes_device_hand
  * crash in libze_intel_gpu.so.
  * Users may also set `XPU_SMI_DISABLE_EU_METRICS=1` to force EU metrics off on any kernel.
  *
+ * @param[in] runtime How much of the compute runtime to bring up. ComputeRuntime::MetricsOnly
+ *                    sets NEO_L0_SYSMAN_NO_CONTEXT_MODE, so the runtime initializes no engine and
+ *                    submits no work, and refuses EU stall streams (refuseEuStallStreams()), so
+ *                    the metrics library skips its IP sampling probe. The OA metrics still work.
+ *
  * @return ze_result_t indicating success or failure.
  */
-ze_result_t driver::init(bool skipZeInit) // NOLINT(readability-function-cognitive-complexity)
+ze_result_t driver::init(ComputeRuntime runtime) // NOLINT(readability-function-cognitive-complexity)
 {
 	TRACING(); // NOLINT(misc-const-correctness)
 	// Every device's pci::init() looks its MEI node up; one listing serves them all.
@@ -242,6 +248,13 @@ ze_result_t driver::init(bool skipZeInit) // NOLINT(readability-function-cogniti
 		ERR("xe EU stall firmware known-broken on this kernel ({}); "
 			"disabling ZET_ENABLE_METRICS to prevent crash.\n",
 			unsafeKernelRelease);
+	}
+
+	// The runtime reads its environment once, when sysman loads it, so this precedes zesInit.
+	if (runtime == ComputeRuntime::MetricsOnly) {
+		SETENV("NEO_L0_SYSMAN_NO_CONTEXT_MODE", "1"); // NOLINT(concurrency-mt-unsafe)
+		refuseEuStallStreams();
+		DBG("Compute runtime for the OA metrics only: no engine contexts, no EU stall streams.\n");
 	}
 
 	// Set COMPOSITE device hierarchy mode to ensure zeDeviceGet returns root devices.
@@ -274,7 +287,7 @@ ze_result_t driver::init(bool skipZeInit) // NOLINT(readability-function-cogniti
 	// process exit. Enumerating purely through sysman (zesInit) avoids
 	// creating those queues while still giving us the handles needed to
 	// perform the reset.
-	if (skipZeInit) {
+	if (runtime == ComputeRuntime::Off) {
 		result = smOnlyEnumerate();
 		if (result != ZE_RESULT_SUCCESS) {
 			return result;

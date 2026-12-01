@@ -1,0 +1,4 @@
+/* Exported so the Level Zero runtime xpu-smi loads calls OAL's ioctl(); see oal/lin/eu_stall.cpp. */
+{
+	ioctl;
+};

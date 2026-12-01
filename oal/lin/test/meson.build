@@ -20,6 +20,19 @@ if get_option('with_tests')
   # Register tests with meson
   test('dbg_log_tests', dbg_log_test)
 
+  # EU stall stream refusal: compiles eu_stall.cpp directly, so the test calls the real ioctl()
+  # interposer.
+  eu_stall_test = executable(
+    'eu_stall_test',
+    ['eu_stall_test.cpp', '../eu_stall.cpp'],
+    include_directories: [include_directories('..'), include_directories('../..')],
+    dependencies: [doctest_dep, cpp.find_library('dl', required: false)],
+    link_args: is_linux ? ['-pie'] : [],
+    build_by_default: true,
+  )
+
+  test('eu_stall_test', eu_stall_test)
+
   # Crash log pure helper tests (command building and iclg output parsing).
   # Compiles crashlog_lin.cpp directly so the test needs no OAL link.
   crashlog_lin_test = executable(

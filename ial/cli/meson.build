@@ -40,7 +40,8 @@ xpu_smi_exe = executable(
     include_directories('../../hal/amc'),
   ],
   dependencies: cli_deps + windows_deps,
-  link_args: is_linux ? ['-pie'] : [],
+  link_args: is_linux ? ['-pie', '-Wl,--dynamic-list=' + (meson.current_source_dir() / 'xpu-smi.dynamic-list')] : [],
+  link_depends: is_linux ? files('xpu-smi.dynamic-list') : [],
   install: true,
   install_dir: get_option('bindir'),
 )

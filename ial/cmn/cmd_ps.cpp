@@ -638,13 +638,12 @@ void declareOptions(CLI::App &sub, PsCmdMap &cmds)
 } // namespace
 
 /**
- * @brief ps is a report, so it is sysman-only: its EU columns are shown only where the compute
- *        runtime is up, which ps does not start for them.
+ * @brief ps reads the EU metrics of every device for its EU columns.
  *
  * @param[in] cmdArgs  argv tokens after the subcommand name.
  *
  * @retval {.driver = DriverMode::None}  @p cmdArgs does not parse; run() reports why.
- * @retval {}                            Otherwise.
+ * @retval {.euMetrics = true}           Otherwise.
  */
 CommandPlan cmdPs::needs(std::span<char *const> cmdArgs) const
 {
@@ -654,7 +653,7 @@ CommandPlan cmdPs::needs(std::span<char *const> cmdArgs) const
 	if (!parsesCleanly(sub, cmdArgs)) {
 		return {.driver = DriverMode::None};
 	}
-	return {};
+	return {.euMetrics = true};
 }
 
 /**

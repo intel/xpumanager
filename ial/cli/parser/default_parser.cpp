@@ -359,7 +359,8 @@ void DefaultParser::printExtraOptions()
 	PRINT("\nEnvironment:\n");
 	PRINT("  XPU_SMI_DISABLE_ZEINIT=true Never initialize the Level Zero compute runtime (zeInit), which\n");
 	PRINT("                              opens a context on every GPU; values only it reports read\n");
-	PRINT("                              \"N/A (needs zeInit)\"\n");
+	PRINT("                              \"N/A (needs zeInit)\". EU metrics still initialize it, with\n");
+	PRINT("                              no engines and no work submitted\n");
 }
 
 std::optional<int> DefaultParser::handleTopLevel(arg_struct *args, const std::vector<std::unique_ptr<cmds>> &cmdList)

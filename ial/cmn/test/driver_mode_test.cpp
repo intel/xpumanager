@@ -284,3 +284,28 @@ TEST_SUITE("cmds::plan compute runtime")
 		CHECK(cmdConfig{}.plan(Argv{"-d", "0"}.view()).driver == DriverMode::Full);
 	}
 }
+
+TEST_SUITE("cmds::plan EU metrics")
+{
+	TEST_CASE("ps, stats --eu and eu.* fields read the EU metrics")
+	{
+		CHECK(cmdPs{}.plan(Argv{}.view()).euMetrics);
+		for (const char *eu : {"--eu", "-e", "-je"}) {
+			CAPTURE(eu);
+			CHECK(cmdStats{}.plan(Argv{"-d", "0", eu}.view()).euMetrics);
+		}
+		CHECK(cmdDump::queryPlan("eu.stall").euMetrics);
+		CHECK(cmdDump::queryPlan("power.draw,eu.idle").euMetrics);
+		CHECK(cmdDump{}.plan(Argv{"--metrics", "eu.active"}.view()).euMetrics);
+	}
+
+	TEST_CASE("everything else does not")
+	{
+		CHECK_FALSE(cmdStats{}.plan(Argv{"-d", "0"}.view()).euMetrics);
+		CHECK_FALSE(cmdStats{}.plan(Argv{"-d", "0", "--eu=false"}.view()).euMetrics);
+		CHECK_FALSE(cmdDump::queryPlan("power.draw,utilization.gpu").euMetrics);
+		CHECK_FALSE(cmdDiscovery{}.plan(Argv{"-d", "0"}.view()).euMetrics);
+		CHECK_FALSE(cmdTopology{}.plan(Argv{"-m"}.view()).euMetrics);
+		CHECK_FALSE(cmdPs{}.plan(Argv{"--bogus"}.view()).euMetrics);
+	}
+}
