@@ -222,7 +222,7 @@ std::optional<zes_device_state_ext_flags_t> driver::readDevState(zes_device_hand
  * crash in libze_intel_gpu.so.
  * Users may also set `XPU_SMI_DISABLE_EU_METRICS=1` to force EU metrics off on any kernel.
  *
- * @param[in] runtime How much of the compute runtime to bring up. ComputeRuntime::MetricsOnly
+ * @param[in] runtime How much of the compute runtime to bring up. ComputeRuntime::NoEngines
  *                    sets NEO_L0_SYSMAN_NO_CONTEXT_MODE, so the runtime initializes no engine and
  *                    submits no work, and refuses EU stall streams (refuseEuStallStreams()), so
  *                    the metrics library skips its IP sampling probe. The OA metrics still work.
@@ -251,10 +251,10 @@ ze_result_t driver::init(ComputeRuntime runtime) // NOLINT(readability-function-
 	}
 
 	// The runtime reads its environment once, when sysman loads it, so this precedes zesInit.
-	if (runtime == ComputeRuntime::MetricsOnly) {
+	if (runtime == ComputeRuntime::NoEngines) {
 		SETENV("NEO_L0_SYSMAN_NO_CONTEXT_MODE", "1"); // NOLINT(concurrency-mt-unsafe)
 		refuseEuStallStreams();
-		DBG("Compute runtime for the OA metrics only: no engine contexts, no EU stall streams.\n");
+		DBG("Compute runtime without engines: no engine contexts, no EU stall streams.\n");
 	}
 
 	// Set COMPOSITE device hierarchy mode to ensure zeDeviceGet returns root devices.

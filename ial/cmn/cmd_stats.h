@@ -413,7 +413,7 @@ struct statsCmdStruct
 	std::string val{};
 	Privilege required{Privilege::NONE}; ///< What the option needs; see planFromOptions()
 	DriverMode driver{DriverMode::None}; ///< Driver mode the option needs beyond the plan's
-	bool euMetrics{false};				 ///< The option reads the OA EU metrics; see CommandPlan::euMetrics
+	bool servedWithoutEngines{false};	 ///< See CommandPlan::servedWithoutEngines
 };
 
 #endif

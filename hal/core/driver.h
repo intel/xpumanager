@@ -21,9 +21,9 @@
 /// How much of the Level Zero compute runtime (zeInit) driver::init() brings up. Sysman (zesInit) always comes up.
 enum class ComputeRuntime : std::uint8_t
 {
-	Off,		 ///< No zeInit: devices are enumerated through sysman alone
-	MetricsOnly, ///< zeInit for the OA metrics alone; no engines are initialized and no EU stall stream is opened
-	Full,		 ///< zeInit as an application gets it
+	Off,	   ///< No zeInit: devices are enumerated through sysman alone
+	NoEngines, ///< zeInit without engines: core queries and OA metrics; no work submitted, no EU stall stream opened
+	Full,	   ///< zeInit as an application gets it
 };
 
 struct survivabilityDevices

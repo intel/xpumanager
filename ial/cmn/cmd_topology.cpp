@@ -1170,7 +1170,8 @@ void declareOptions(CLI::App &sub, TopologyCmdMap &cmds, std::string &xmlFile)
  * @retval {.driver = DriverMode::None}  @p cmdArgs is empty, does not parse, or --p2p without -m names no
  *                                       P2P capability.
  * @retval {}                            -m, which run() acts on before --p2p.
- * @retval {.driver = DriverMode::Full}  --p2p, except --p2p n (fabric), which sysman reports.
+ * @retval {.servedWithoutEngines = true}  --p2p, except --p2p n (fabric), which sysman reports. The
+ *                                         P2P queries need zeInit but no engine.
  * @retval {}                            Otherwise.
  */
 CommandPlan cmdTopology::needs(std::span<char *const> cmdArgs) const
@@ -1195,7 +1196,7 @@ CommandPlan cmdTopology::needs(std::span<char *const> cmdArgs) const
 			return {.driver = DriverMode::None};
 		}
 		if (*cap != P2PCapability::Fabric) {
-			return {.driver = DriverMode::Full};
+			return {.servedWithoutEngines = true};
 		}
 	}
 	return {};

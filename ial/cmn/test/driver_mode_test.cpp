@@ -285,27 +285,40 @@ TEST_SUITE("cmds::plan compute runtime")
 	}
 }
 
-TEST_SUITE("cmds::plan EU metrics")
+TEST_SUITE("cmds::plan served without engines")
 {
 	TEST_CASE("ps, stats --eu and eu.* fields read the EU metrics")
 	{
-		CHECK(cmdPs{}.plan(Argv{}.view()).euMetrics);
+		CHECK(cmdPs{}.plan(Argv{}.view()).servedWithoutEngines);
 		for (const char *eu : {"--eu", "-e", "-je"}) {
 			CAPTURE(eu);
-			CHECK(cmdStats{}.plan(Argv{"-d", "0", eu}.view()).euMetrics);
+			CHECK(cmdStats{}.plan(Argv{"-d", "0", eu}.view()).servedWithoutEngines);
 		}
-		CHECK(cmdDump::queryPlan("eu.stall").euMetrics);
-		CHECK(cmdDump::queryPlan("power.draw,eu.idle").euMetrics);
-		CHECK(cmdDump{}.plan(Argv{"--metrics", "eu.active"}.view()).euMetrics);
+		CHECK(cmdDump::queryPlan("eu.stall").servedWithoutEngines);
+		CHECK(cmdDump::queryPlan("power.draw,eu.idle").servedWithoutEngines);
+		CHECK(cmdDump{}.plan(Argv{"--metrics", "eu.active"}.view()).servedWithoutEngines);
+	}
+
+	TEST_CASE("the P2P matrix is served without engines; fabric connectivity needs no zeInit at all")
+	{
+		for (const char *cap : {"r", "w", "a", "p"}) {
+			CAPTURE(cap);
+			const auto plan = cmdTopology{}.plan(Argv{"--p2p", cap}.view());
+			CHECK(plan.servedWithoutEngines);
+			CHECK(plan.driver == DriverMode::Full); // unchanged without DISABLE_ZEINIT_ENV
+		}
+		CHECK_FALSE(cmdTopology{}.plan(Argv{"--p2p", "n"}.view()).servedWithoutEngines);
+		// -m wins over --p2p in run(), so the plan follows -m.
+		CHECK_FALSE(cmdTopology{}.plan(Argv{"-m", "--p2p", "r"}.view()).servedWithoutEngines);
 	}
 
 	TEST_CASE("everything else does not")
 	{
-		CHECK_FALSE(cmdStats{}.plan(Argv{"-d", "0"}.view()).euMetrics);
-		CHECK_FALSE(cmdStats{}.plan(Argv{"-d", "0", "--eu=false"}.view()).euMetrics);
-		CHECK_FALSE(cmdDump::queryPlan("power.draw,utilization.gpu").euMetrics);
-		CHECK_FALSE(cmdDiscovery{}.plan(Argv{"-d", "0"}.view()).euMetrics);
-		CHECK_FALSE(cmdTopology{}.plan(Argv{"-m"}.view()).euMetrics);
-		CHECK_FALSE(cmdPs{}.plan(Argv{"--bogus"}.view()).euMetrics);
+		CHECK_FALSE(cmdStats{}.plan(Argv{"-d", "0"}.view()).servedWithoutEngines);
+		CHECK_FALSE(cmdStats{}.plan(Argv{"-d", "0", "--eu=false"}.view()).servedWithoutEngines);
+		CHECK_FALSE(cmdDump::queryPlan("power.draw,utilization.gpu").servedWithoutEngines);
+		CHECK_FALSE(cmdDiscovery{}.plan(Argv{"-d", "0"}.view()).servedWithoutEngines);
+		CHECK_FALSE(cmdTopology{}.plan(Argv{"-m"}.view()).servedWithoutEngines);
+		CHECK_FALSE(cmdPs{}.plan(Argv{"--bogus"}.view()).servedWithoutEngines);
 	}
 }

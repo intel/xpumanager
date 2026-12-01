@@ -643,7 +643,7 @@ void declareOptions(CLI::App &sub, PsCmdMap &cmds)
  * @param[in] cmdArgs  argv tokens after the subcommand name.
  *
  * @retval {.driver = DriverMode::None}  @p cmdArgs does not parse; run() reports why.
- * @retval {.euMetrics = true}           Otherwise.
+ * @retval {.servedWithoutEngines = true}  Otherwise.
  */
 CommandPlan cmdPs::needs(std::span<char *const> cmdArgs) const
 {
@@ -653,7 +653,7 @@ CommandPlan cmdPs::needs(std::span<char *const> cmdArgs) const
 	if (!parsesCleanly(sub, cmdArgs)) {
 		return {.driver = DriverMode::None};
 	}
-	return {.euMetrics = true};
+	return {.servedWithoutEngines = true};
 }
 
 /**

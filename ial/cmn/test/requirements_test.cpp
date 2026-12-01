@@ -167,35 +167,35 @@ TEST_CASE("a plan from an option table combines the enabled options")
 	CHECK(planFromOptions(table).required == (Privilege::Admin | Privilege::PerfEvents));
 }
 
-TEST_CASE("without zeInit, only a plan that reads the EU metrics gets the metrics-only runtime")
+TEST_CASE("without zeInit, only a plan served without engines gets the engine-free runtime")
 {
-	static_assert(DriverMode::SysmanOnly < DriverMode::MetricsOnly && DriverMode::MetricsOnly < DriverMode::Full);
+	static_assert(DriverMode::SysmanOnly < DriverMode::NoEngines && DriverMode::NoEngines < DriverMode::Full);
 	constexpr CommandPlan report{};
-	constexpr CommandPlan eu{.euMetrics = true};
+	constexpr CommandPlan engineFree{.servedWithoutEngines = true};
 	static_assert(driverCeiling(report, true) == DriverMode::Full);
-	static_assert(driverCeiling(eu, true) == DriverMode::Full);
+	static_assert(driverCeiling(engineFree, true) == DriverMode::Full);
 	static_assert(driverCeiling(report, false) == DriverMode::SysmanOnly);
-	static_assert(driverCeiling(eu, false) == DriverMode::MetricsOnly);
+	static_assert(driverCeiling(engineFree, false) == DriverMode::NoEngines);
 
-	CHECK(resolve(eu, Privilege::NONE, driverCeiling(eu, false)).driver == DriverMode::MetricsOnly);
-	// A plan that needs less than the metrics runtime is not raised to it.
-	constexpr CommandPlan sysman{.driver = DriverMode::SysmanOnly, .euMetrics = true};
+	CHECK(resolve(engineFree, Privilege::NONE, driverCeiling(engineFree, false)).driver == DriverMode::NoEngines);
+	// A plan that needs less than the engine-free runtime is not raised to it.
+	constexpr CommandPlan sysman{.driver = DriverMode::SysmanOnly, .servedWithoutEngines = true};
 	CHECK(resolve(sysman, Privilege::NONE, driverCeiling(sysman, false)).driver == DriverMode::SysmanOnly);
 }
 
-TEST_CASE("a plan from an option table reads the EU metrics when an enabled option does")
+TEST_CASE("a plan from an option table is served without engines when an enabled option is")
 {
 	struct Entry
 	{
 		bool enabled{false};
 		Privilege required{Privilege::NONE};
 		DriverMode driver{DriverMode::None};
-		bool euMetrics{false};
+		bool servedWithoutEngines{false};
 	};
-	std::map<int, Entry> table{{0, {}}, {1, {.euMetrics = true}}};
-	CHECK_FALSE(planFromOptions(table).euMetrics);
+	std::map<int, Entry> table{{0, {}}, {1, {.servedWithoutEngines = true}}};
+	CHECK_FALSE(planFromOptions(table).servedWithoutEngines);
 	table[0].enabled = true;
-	CHECK_FALSE(planFromOptions(table).euMetrics);
+	CHECK_FALSE(planFromOptions(table).servedWithoutEngines);
 	table[1].enabled = true;
-	CHECK(planFromOptions(table).euMetrics);
+	CHECK(planFromOptions(table).servedWithoutEngines);
 }

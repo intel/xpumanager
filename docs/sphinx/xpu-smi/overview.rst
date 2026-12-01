@@ -88,16 +88,17 @@ Environment
    Set to ``true`` (or ``1``, ``yes``, ``on``) to keep every command from initializing the Level
    Zero compute runtime (``zeInit``), which opens a context and command queues on every GPU and
    may be unwanted next to the workloads being observed. ``xpu-smi`` then reads the GPUs through Sysman
-   alone, except for the EU metrics (see below). Unset, or any other value, ``xpu-smi``
-   initializes the compute runtime as it always has.
+   alone, except for the EU metrics and the P2P matrix (see below). Unset, or any other value,
+   ``xpu-smi`` initializes the compute runtime as it always has.
 
 The compute runtime
 ~~~~~~~~~~~~~~~~~~~
 
-The EU metrics come from the compute runtime's OA metric streams, so with
-:envvar:`XPU_SMI_DISABLE_ZEINIT` set the commands that read them still initialize it, in a mode
-that submits no work to the GPU: the EU fields (``eu.active``, ``eu.stall``, ``eu.idle``) of
-``--query-gpu`` and ``dump``, ``stats --eu``, and ``ps``. ``xpu-smi`` sets
+The EU metrics come from the compute runtime's OA metric streams, and the P2P matrix from its
+peer queries, so with :envvar:`XPU_SMI_DISABLE_ZEINIT` set the commands that read them still
+initialize it, in a mode that submits no work to the GPU: the EU fields (``eu.active``,
+``eu.stall``, ``eu.idle``) of ``--query-gpu`` and ``dump``, ``stats --eu``, ``ps``, and
+``topology --p2p`` (``n``, fabric, comes from Sysman). ``xpu-smi`` sets
 ``NEO_L0_SYSMAN_NO_CONTEXT_MODE=1``, so the runtime initializes no engine, and refuses the
 EU stall stream the metrics library opens on every GPU to check IP sampling support;
 this is a workaround for prerelease firmware and drivers. The OA stream itself is unaffected.
@@ -112,7 +113,6 @@ A few other values have no Sysman source. With :envvar:`XPU_SMI_DISABLE_ZEINIT` 
 - in ``discovery -d``, ``discovery --dump`` and ``query``: the number of EUs, the physical EU
   SIMD width, the maximum memory allocation size, the free memory size, the memory type when
   Sysman cannot name it, and the ECC state when Sysman cannot read it
-- ``topology --p2p`` for every capability except ``n`` (fabric)
 
 Privileges
 ~~~~~~~~~~

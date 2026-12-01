@@ -21,10 +21,10 @@
 /// How much of Level Zero must be initialized before a command runs. Ordered: a larger value includes the smaller.
 enum class DriverMode
 {
-	None,		 // args->sm is never touched
-	SysmanOnly,	 // zesInit only; the compute runtime (zeInit) is never loaded
-	MetricsOnly, // zesInit, and zeInit for the OA metrics alone: no engine is initialized, no work submitted
-	Full,		 // zesInit and zeInit
+	None,		// args->sm is never touched
+	SysmanOnly, // zesInit only; the compute runtime (zeInit) is never loaded
+	NoEngines,	// zesInit, and zeInit without engines: core queries and OA metrics, no work submitted
+	Full,		// zesInit and zeInit
 };
 
 /** What reading a value can need beyond what any caller has. */
@@ -61,20 +61,22 @@ struct CommandPlan
 {
 	DriverMode driver{DriverMode::Full}; ///< Full, as before; SysmanOnly where the command must not start zeInit
 	Privilege required{Privilege::NONE}; ///< Missing any of these: refuse before driver init
-	bool euMetrics{false};				 ///< Reads the OA EU metrics, which DISABLE_ZEINIT_ENV still serves
+	bool servedWithoutEngines{
+		false}; ///< Needs zeInit but no engine (EU metrics, P2P), so DISABLE_ZEINIT_ENV still serves it
 };
 
 /**
  * @brief The most of the driver a run may bring up for @p plan.
  *
- * DISABLE_ZEINIT_ENV keeps the compute runtime off, except for the EU metrics. A plan that reads
- * them gets the runtime in DriverMode::MetricsOnly, which submits no work to the GPU.
+ * DISABLE_ZEINIT_ENV keeps the compute runtime off, except for what it reports without engines:
+ * the EU metrics (OA) and the P2P queries. A plan that needs only those gets the runtime in
+ * DriverMode::NoEngines, which submits no work to the GPU.
  *
  * @param[in] plan          What the invocation needs.
  * @param[in] zeInitAllowed RunAccess::zeInitAllowed.
  *
  * @retval DriverMode::Full        @p zeInitAllowed.
- * @retval DriverMode::MetricsOnly zeInit is disabled and @p plan reads the EU metrics.
+ * @retval DriverMode::NoEngines   zeInit is disabled and @p plan is served without engines.
  * @retval DriverMode::SysmanOnly  zeInit is disabled otherwise.
  */
 [[nodiscard]] constexpr DriverMode driverCeiling(const CommandPlan &plan, bool zeInitAllowed) noexcept
@@ -82,7 +84,7 @@ struct CommandPlan
 	if (zeInitAllowed) {
 		return DriverMode::Full;
 	}
-	return plan.euMetrics ? DriverMode::MetricsOnly : DriverMode::SysmanOnly;
+	return plan.servedWithoutEngines ? DriverMode::NoEngines : DriverMode::SysmanOnly;
 }
 
 /**
@@ -115,22 +117,22 @@ concept PlannedOption = requires(const Entry &entry) {
 	{ entry.driver } -> std::convertible_to<DriverMode>;
 };
 
-/// A PlannedOption whose entries also say whether their option reads the EU metrics.
+/// A PlannedOption whose entries also say whether their option is served without engines.
 template <typename Entry>
-concept EuPlannedOption = PlannedOption<Entry> && requires(const Entry &entry) {
-	{ entry.euMetrics } -> std::convertible_to<bool>;
+concept EngineFreePlannedOption = PlannedOption<Entry> && requires(const Entry &entry) {
+	{ entry.servedWithoutEngines } -> std::convertible_to<bool>;
 };
 
 /**
  * @brief The plan of a command whose options alone decide what it needs.
  *
  * Each table entry declares the privilege and driver mode its option needs, and may say that it
- * reads the EU metrics; the plan is what every enabled option needs together.
+ * is served without engines; the plan is what every enabled option needs together.
  *
  * @param[in] options The command's option table, as its parser filled it.
  *
  * @retval plan Every enabled option's privilege, the highest driver mode any of them needs, and
- *              whether any reads the EU metrics.
+ *              whether any is served without engines.
  */
 template <typename Table>
 	requires PlannedOption<typename Table::mapped_type>
@@ -141,8 +143,8 @@ template <typename Table>
 		if (entry.enabled) {
 			plan.required |= entry.required;
 			plan.driver = std::max(plan.driver, entry.driver);
-			if constexpr (EuPlannedOption<typename Table::mapped_type>) {
-				plan.euMetrics = plan.euMetrics || entry.euMetrics;
+			if constexpr (EngineFreePlannedOption<typename Table::mapped_type>) {
+				plan.servedWithoutEngines = plan.servedWithoutEngines || entry.servedWithoutEngines;
 			}
 		}
 	}

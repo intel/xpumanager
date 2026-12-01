@@ -2565,7 +2565,7 @@ static std::unordered_map<statsCmdType, statsCmdStruct> statsCmds = {
 	{statsCmdType::STATS_HELP, {}},
 	{statsCmdType::STATS_JSON, {}},
 	{statsCmdType::STATS_DEVICE, {}},
-	{statsCmdType::STATS_EU, {.func = &cmdStats::eu, .euMetrics = true}},
+	{statsCmdType::STATS_EU, {.func = &cmdStats::eu, .servedWithoutEngines = true}},
 	{statsCmdType::STATS_RAS, {.func = &cmdStats::ras}},
 	{statsCmdType::STATS_SAMPLES, {}},
 	{statsCmdType::STATS_INTERVAL, {}},

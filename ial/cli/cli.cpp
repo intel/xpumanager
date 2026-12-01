@@ -104,8 +104,8 @@ void onWatchdogExpiry(const xpum::watchdog::Expiry &expiry) noexcept
 	case DriverMode::None:
 	case DriverMode::SysmanOnly:
 		return ComputeRuntime::Off;
-	case DriverMode::MetricsOnly:
-		return ComputeRuntime::MetricsOnly;
+	case DriverMode::NoEngines:
+		return ComputeRuntime::NoEngines;
 	case DriverMode::Full:
 		break;
 	}
