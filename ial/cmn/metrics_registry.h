@@ -492,6 +492,11 @@ struct QueryMetric
 	 * device runs, and is safe to run on its own thread alongside the device's other getters.
 	 */
 	bool readsFirmware = false;
+	/**
+	 * The getter reads properties only the compute runtime's core API reports. They need no
+	 * engine, so with DISABLE_ZEINIT_ENV set the query still brings the runtime up without engines.
+	 */
+	bool readsCoreApi = false;
 	ze_result_t (*getter)(devInfo &d, MetricValue &out, const MetricCache &cache);
 };
 

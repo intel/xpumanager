@@ -23,6 +23,7 @@ std::string progName = "test";
 #include "cmd_listpciinfo.h"
 #include "cmd_log.h"
 #include "cmd_ps.h"
+#include "cmd_query.h"
 #include "cmd_stats.h"
 #include "cmd_topology.h"
 #include "cmd_vgpu.h"
@@ -312,13 +313,27 @@ TEST_SUITE("cmds::plan served without engines")
 		CHECK_FALSE(cmdTopology{}.plan(Argv{"-m", "--p2p", "r"}.view()).servedWithoutEngines);
 	}
 
+	TEST_CASE("reports of core properties are served without engines")
+	{
+		for (const Argv &args : {Argv{}, Argv{"-d", "0"}, Argv{"-d", "0", "-j"}, Argv{"--dump", "-1"}}) {
+			CHECK(cmdDiscovery{}.plan(args.view()).servedWithoutEngines);
+		}
+		CHECK(cmdQuery{}.plan(Argv{}.view()).servedWithoutEngines);
+		CHECK(cmdConfig{}.plan(Argv{"-d", "0"}.view()).servedWithoutEngines);
+		CHECK(cmdDump::queryPlan("ip_version").servedWithoutEngines);
+		CHECK(cmdDump::queryPlan("IDENTITY").servedWithoutEngines);
+		// --reset keeps the compute runtime off a device it is about to reset.
+		const auto reset = cmdConfig{}.plan(Argv{"-d", "0", "--reset"}.view());
+		CHECK(resolve(reset, Privilege::NONE, driverCeiling(reset, false)).driver == DriverMode::SysmanOnly);
+	}
+
 	TEST_CASE("everything else does not")
 	{
 		CHECK_FALSE(cmdStats{}.plan(Argv{"-d", "0"}.view()).servedWithoutEngines);
 		CHECK_FALSE(cmdStats{}.plan(Argv{"-d", "0", "--eu=false"}.view()).servedWithoutEngines);
-		CHECK_FALSE(cmdDump::queryPlan("power.draw,utilization.gpu").servedWithoutEngines);
-		CHECK_FALSE(cmdDiscovery{}.plan(Argv{"-d", "0"}.view()).servedWithoutEngines);
+		CHECK_FALSE(cmdDump::queryPlan("power.draw,utilization.gpu,name,uuid").servedWithoutEngines);
 		CHECK_FALSE(cmdTopology{}.plan(Argv{"-m"}.view()).servedWithoutEngines);
+		CHECK_FALSE(cmdHealth{}.plan(Argv{"-l"}.view()).servedWithoutEngines);
 		CHECK_FALSE(cmdPs{}.plan(Argv{"--bogus"}.view()).servedWithoutEngines);
 	}
 }

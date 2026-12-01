@@ -357,16 +357,22 @@ void DefaultParser::printExtraOptions()
 	PRINT("                              (default: 60, plus 5 per GPU on Linux; 0 = off;\n");
 	PRINT("                              any command, any position)\n");
 	PRINT("\nEnvironment:\n");
-	PRINT("  XPU_SMI_DISABLE_ZEINIT=true Never initialize the Level Zero compute runtime (zeInit), which\n");
-	PRINT("                              opens a context on every GPU; values only it reports read\n");
-	PRINT("                              \"N/A (needs zeInit)\". EU metrics and the P2P matrix still\n");
-	PRINT("                              initialize it, with no engines and no work submitted\n");
+	PRINT("  XPU_SMI_DISABLE_ZEINIT=true Never initialize the engines of the Level Zero compute runtime\n");
+	PRINT("                              (zeInit), which opens a context on every GPU. Commands that\n");
+	PRINT("                              need it for a value initialize it with no engines and submit no work\n");
 }
+
+namespace {
+
+/// The default view's ECC column falls back to the core ECC flag, which needs no engine.
+constexpr CommandPlan DEFAULT_VIEW_PLAN{.servedWithoutEngines = true};
+
+} // namespace
 
 std::optional<int> DefaultParser::handleTopLevel(arg_struct *args, const std::vector<std::unique_ptr<cmds>> &cmdList)
 {
 	if (args->argc == 1) {
-		return runPlanned(args, progName(), CommandPlan{}, [&] { return runSmiWithLoop(args, 0, 0); });
+		return runPlanned(args, progName(), DEFAULT_VIEW_PLAN, [&] { return runSmiWithLoop(args, 0, 0); });
 	}
 
 	if (!STRCASECMP(args->argv[1], "help")) {
@@ -487,7 +493,7 @@ std::optional<int> DefaultParser::handleTopLevel(arg_struct *args, const std::ve
 	if (argvVec.empty()) {
 		const auto fmt = buildQueryFormat(pre, formatStr);
 		const int loopMs = (fmt.count > 0 && fmt.loopMs <= 0) ? 1000 : fmt.loopMs;
-		return runPlanned(args, progName(), CommandPlan{}, [&] {
+		return runPlanned(args, progName(), DEFAULT_VIEW_PLAN, [&] {
 			return runSmiWithLoop(args, loopMs, fmt.count, stdoutIsTerminal() && pre.logFilePath.empty(), pre.showAll);
 		});
 	}

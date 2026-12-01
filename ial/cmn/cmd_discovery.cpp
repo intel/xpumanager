@@ -2769,12 +2769,12 @@ void declareOptions(CLI::App &sub, DiscCmdMap &cmds)
 } // namespace
 
 /**
- * @brief Arguments that do not parse need no driver; run() reports them.
+ * @brief Discovery reports core properties (EU count, SIMD width, memory, ECC flag) that need no engine.
  *
  * @param[in] cmdArgs  argv tokens after the subcommand name.
  *
- * @retval {.driver = DriverMode::None}  @p cmdArgs does not parse.
- * @retval {}                            Otherwise.
+ * @retval {.driver = DriverMode::None}    @p cmdArgs does not parse; run() reports why.
+ * @retval {.servedWithoutEngines = true}  Otherwise.
  */
 CommandPlan cmdDiscovery::needs(std::span<char *const> cmdArgs) const
 {
@@ -2784,7 +2784,7 @@ CommandPlan cmdDiscovery::needs(std::span<char *const> cmdArgs) const
 	if (!parsesCleanly(sub, cmdArgs)) {
 		return {.driver = DriverMode::None};
 	}
-	return {};
+	return {.servedWithoutEngines = true};
 }
 
 /**

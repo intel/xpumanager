@@ -170,6 +170,7 @@ constexpr auto ECC_METRICS = std::to_array<QueryMetric>({
 		.description = "Current ECC state (Enabled/Disabled/Unavailable)",
 		.source = MetricSource::Static,
 		.groups = MetricGroup::ECC,
+		.readsCoreApi = true, // the core ECC flag, where Sysman reports no ECC state
 		.getter = eccModeGetter,
 	},
 	{

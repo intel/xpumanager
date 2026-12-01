@@ -99,7 +99,7 @@ std::string_view unavailableHint(Unavailable what) noexcept
 		return "VF engine utilization unavailable; reading it may need root, CAP_PERFMON, or sysctl "
 			   "kernel.perf_event_paranoid=0";
 	case Unavailable::ComputeRuntime:
-		return "XPU_SMI_DISABLE_ZEINIT is set, so values that need the compute runtime read \"N/A (needs zeInit)\"";
+		return "the compute runtime was not initialized, so values that need it read \"N/A (needs zeInit)\"";
 	}
 	return {};
 }

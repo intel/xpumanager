@@ -1292,7 +1292,8 @@ void cmdDump::help(HELP helpType)
  * @param[in] fields  Resolved metrics.
  *
  * @retval {.driver = DriverMode::None}  @p fields is empty; the caller rejects the query first.
- * @retval {.servedWithoutEngines = ...}  Otherwise; set when a field reads the OA EU metrics.
+ * @retval {.servedWithoutEngines = ...}  Otherwise; set when a field reads the OA EU metrics or the
+ *                                        core API.
  */
 CommandPlan cmdDump::queryPlan(std::span<const metrics::QueryMetric *const> fields)
 {
@@ -1300,7 +1301,7 @@ CommandPlan cmdDump::queryPlan(std::span<const metrics::QueryMetric *const> fiel
 		return {.driver = DriverMode::None};
 	}
 	return {.servedWithoutEngines = std::ranges::any_of(fields, [](const metrics::QueryMetric *field) {
-				return metrics::hasInput(field->inputs, metrics::MetricInput::EU);
+				return metrics::hasInput(field->inputs, metrics::MetricInput::EU) || field->readsCoreApi;
 			})};
 }
 

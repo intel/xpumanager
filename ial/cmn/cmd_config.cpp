@@ -2619,7 +2619,8 @@ void declareOptions(CLI::App &sub, ConfigCmdMap &cmds, bool &isQueryMode)
  *
  * @retval {.driver = DriverMode::None}  @p cmdArgs does not parse; run() reports why.
  * @retval {.driver = DriverMode::SysmanOnly}  --reset.
- * @retval planFromOptions()             Otherwise: --coldreset requires Admin (see configCmds).
+ * @retval planFromOptions()             Otherwise: --coldreset requires Admin (see configCmds). The
+ *                                       configuration report's core ECC flag needs no engine.
  */
 CommandPlan cmdConfig::needs(std::span<char *const> cmdArgs) const
 {
@@ -2631,6 +2632,7 @@ CommandPlan cmdConfig::needs(std::span<char *const> cmdArgs) const
 		return {.driver = DriverMode::None};
 	}
 	CommandPlan plan = planFromOptions(parsed);
+	plan.servedWithoutEngines = true;
 	// zeInit's render fds and exec queues would go stale across the reset; see above.
 	if (parsed[configCmdType::RESET].enabled) {
 		plan.driver = DriverMode::SysmanOnly;

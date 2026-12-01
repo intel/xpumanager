@@ -85,34 +85,36 @@ Environment
 
 .. envvar:: XPU_SMI_DISABLE_ZEINIT
 
-   Set to ``true`` (or ``1``, ``yes``, ``on``) to keep every command from initializing the Level
-   Zero compute runtime (``zeInit``), which opens a context and command queues on every GPU and
-   may be unwanted next to the workloads being observed. ``xpu-smi`` then reads the GPUs through Sysman
-   alone, except for the EU metrics and the P2P matrix (see below). Unset, or any other value,
-   ``xpu-smi`` initializes the compute runtime as it always has.
+   Set to ``true`` (or ``1``, ``yes``, ``on``) to keep ``xpu-smi`` from initializing the engines
+   of the Level Zero compute runtime (``zeInit``), which otherwise opens a context and command
+   queues on every GPU and may be unwanted next to the workloads being observed. Every value is
+   still reported (see below). Unset, or any other value, ``xpu-smi`` initializes the compute
+   runtime as it always has.
 
 The compute runtime
 ~~~~~~~~~~~~~~~~~~~
 
-The EU metrics come from the compute runtime's OA metric streams, and the P2P matrix from its
-peer queries, so with :envvar:`XPU_SMI_DISABLE_ZEINIT` set the commands that read them still
-initialize it, in a mode that submits no work to the GPU: the EU fields (``eu.active``,
-``eu.stall``, ``eu.idle``) of ``--query-gpu`` and ``dump``, ``stats --eu``, ``ps``, and
-``topology --p2p`` (``n``, fabric, comes from Sysman). ``xpu-smi`` sets
-``NEO_L0_SYSMAN_NO_CONTEXT_MODE=1``, so the runtime initializes no engine, and refuses the
-EU stall stream the metrics library opens on every GPU to check IP sampling support;
+With :envvar:`XPU_SMI_DISABLE_ZEINIT` set, commands read the GPUs through Sysman alone, except
+where a value has no Sysman source. Those commands still initialize the compute runtime, in a
+mode that initializes no engine and submits no work to the GPU:
+
+- the EU metrics (OA metric streams): the EU fields (``eu.active``, ``eu.stall``, ``eu.idle``) of
+  ``--query-gpu`` and ``dump``, ``stats --eu``, and ``ps``
+- the P2P matrix: ``topology --p2p`` (``n``, fabric, comes from Sysman)
+- core device properties: ``ip_version``, and in ``discovery``, ``query``, ``config`` and the
+  default view the number of EUs, the physical EU SIMD width, the maximum memory allocation size,
+  the free memory size, the memory type when Sysman cannot name it, and the ECC state when
+  Sysman cannot read it
+
+``xpu-smi`` sets ``NEO_L0_SYSMAN_NO_CONTEXT_MODE=1``, so the runtime initializes no engine, and
+refuses the EU stall stream the metrics library opens on every GPU to check IP sampling support;
 this is a workaround for prerelease firmware and drivers. The OA stream itself is unaffected.
-On Linux, compute runtimes built before April 2026 ignore
-``NEO_L0_SYSMAN_NO_CONTEXT_MODE`` and initialize their engines as usual.
+``config --reset`` never initializes the compute runtime on a device it is about to reset.
 
-A few other values have no Sysman source. With :envvar:`XPU_SMI_DISABLE_ZEINIT` set, they read
-``N/A (needs zeInit)`` in text output and plain ``N/A`` in comma-separated and JSON output
-(``null`` in ``query --json``), and the command says why once on stderr:
-
-- ``ip_version`` (``GPU IP Version`` in ``query``)
-- in ``discovery -d``, ``discovery --dump`` and ``query``: the number of EUs, the physical EU
-  SIMD width, the maximum memory allocation size, the free memory size, the memory type when
-  Sysman cannot name it, and the ECC state when Sysman cannot read it
+On Linux, compute runtimes built before April 2026 ignore ``NEO_L0_SYSMAN_NO_CONTEXT_MODE`` and
+initialize their engines as usual. If the compute runtime cannot be initialized, values only it
+reports read ``N/A (needs zeInit)`` in text output and plain ``N/A`` in comma-separated and JSON
+output (``null`` in ``query --json``).
 
 Privileges
 ~~~~~~~~~~

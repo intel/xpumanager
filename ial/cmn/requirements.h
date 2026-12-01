@@ -197,7 +197,7 @@ enum class Unavailable : std::uint8_t
 {
 	EuMetrics,			 ///< The OA stream behind the EU metrics
 	VfEngineUtilization, ///< The GPU PMU behind VF engine utilization
-	ComputeRuntime,		 ///< A value only the compute runtime reports, which DISABLE_ZEINIT_ENV left out
+	ComputeRuntime,		 ///< A value only the compute runtime reports, which this run did not initialize
 };
 
 /**
