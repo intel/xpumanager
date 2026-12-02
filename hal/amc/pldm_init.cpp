@@ -6,6 +6,7 @@
 
 #include "amc_update_interrupt.h"
 #include "pldm.h"
+#include "utility/scope_exit.h"
 
 #include <algorithm>
 
@@ -164,6 +165,9 @@ int pldm::fwupd(const char *pkgFilePath, uint16_t compIdFilter, bool forceUpdate
 
 	// Turns Ctrl+C / SIGTERM into a CancelUpdate for as long as the update runs
 	AmcUpdateInterruptGuard interruptGuard;
+	// However the update ends, the version read before it may no longer be the one running, so
+	// getAmcVersion() reads it again rather than reusing it for up to AMC_VERSION_REUSE.
+	const ScopeExit forgetVersion{[this] { mFwParamsInitialized = false; }};
 
 	const uint8_t ret = fwUpdInitialize(pkgFilePath);
 	if (ret == FWU_COMP_UP_TO_DATE) {

@@ -1257,6 +1257,7 @@ uint8_t pldm::parseFwParamResponse()
 				}
 				mFwParamActiveVersion = std::string(version.begin(), version.end());
 				mFwParamsInitialized = true;
+				mFwParamsReadAt = std::chrono::steady_clock::now();
 				DBG("FWU: AMC ActiveComponentVersionString (class=0x{:04x}) = \"{}\"\n", classification,
 					mFwParamActiveVersion.c_str());
 				return PLDM_SUCCESS;

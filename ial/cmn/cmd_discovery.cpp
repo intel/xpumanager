@@ -28,6 +28,7 @@
 #include <fstream>
 #include <gscupd.h>
 #include <iomanip>
+#include <initializer_list>
 #include <memory.h>
 #include <pci.h>
 #include <pci_link.h>
@@ -35,7 +36,9 @@
 #include <ranges>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <sysman.h>
+#include <vector>
 
 static constexpr int DEVICE_INFO_COL_WIDTH = 84;
 
@@ -81,6 +84,69 @@ ze_result_t resolveGfxFirmwareStatusForDevice(devInfo *d, std::string_view firmw
 	}
 	*outputLine = discovery::resolveGfxFirmwareStatus(firmwareVersion, firmwareStatus);
 	return ZE_RESULT_SUCCESS;
+}
+
+/** The AMC data a view shows for each device. */
+struct AmcFields
+{
+	bool version = false;
+	bool serialNumber = false;
+	bool partNumber = false;
+	bool tdp = false;
+};
+
+/**
+ * @brief Says which AMC data a --dump shows
+ *
+ * @param[in] dumpArgs The property IDs of the dump, as preCheck() gives them
+ */
+[[nodiscard]] AmcFields dumpAmcFields(std::span<const int> dumpArgs)
+{
+	const auto has = [dumpArgs](int id) { return std::ranges::find(dumpArgs, id) != dumpArgs.end(); };
+	return {.version = has(DUMP_AMCFIRMWAREVERSION),
+			.serialNumber = has(DUMP_SERIALNUMBER),
+			.partNumber = has(DUMP_PARTNUMBER),
+			.tdp = has(DUMP_TDP)};
+}
+
+/**
+ * @brief Reads ahead, in parallel, what the per-device loops will ask each device's AMC for
+ *
+ * So the loops find it ready instead of paying seconds per card one after another. A value that
+ * Sysman reports, or that was cached earlier in this boot, is not read ahead: the loops do not ask
+ * the AMC for it either, and the AMC may be busy with another process.
+ *
+ * @param[in] lists  The device lists; devices without an AMC are skipped
+ * @param[in] fields The AMC data the view shows
+ */
+void prefetchAmcData(std::initializer_list<std::vector<devInfo> *> lists, const AmcFields &fields)
+{
+	std::vector<AmcPrefetchRequest> requests;
+	firmware *fw = nullptr;
+	for (auto *list : lists) {
+		for (devInfo &d : *list) {
+			if (!d.dev->hasAmc()) {
+				continue;
+			}
+			const std::string bdf = d.dev->getPCI()->getBDFStr();
+			const bool fru = (fields.serialNumber && serialNumberNeedsAmc(d)) ||
+							 (fields.partNumber && !firmware::amcPartNumberCached(bdf)) ||
+							 (fields.tdp && !firmware::amcTdpCached(bdf));
+			if (!fields.version && !fru) {
+				continue;
+			}
+			const auto what = !fru			   ? AmcPrefetch::Version
+							  : fields.version ? AmcPrefetch::VersionAndFru
+											   : AmcPrefetch::Fru;
+			requests.push_back({bdf, what});
+			if (fw == nullptr) {
+				fw = d.dev->getFirmware();
+			}
+		}
+	}
+	if (fw != nullptr) {
+		fw->prefetchAmc(requests);
+	}
 }
 
 } // namespace
@@ -2760,6 +2826,30 @@ int cmdDiscovery::run(arg_struct *args)
 		return ZE_RESULT_ERROR_INVALID_ARGUMENT;
 	}
 	ze_result_t result = ZE_RESULT_SUCCESS;
+	// Each view has the AMC data it prints read ahead: the device list, --pf and --vf print the version of each
+	// device's AMC, --listamcversions only the version, and a dump what its fields ask for.
+	const bool deviceListView = args->argc == 2 || (args->argc == 3 && discCmds[discCmdType::DISC_JSON].enabled);
+	const bool functionView =
+		discCmds[discCmdType::DISC_PF].enabled || discCmds[discCmdType::DISC_PHYSICALFUNCTION].enabled ||
+		discCmds[discCmdType::DISC_VF].enabled || discCmds[discCmdType::DISC_VIRTUALFUNCTION].enabled;
+	if (deviceListView || functionView) {
+		prefetchAmcData({&deviceList}, {.version = true});
+	} else if (discCmds[discCmdType::DISC_LISTAMCVERSIONS].enabled) {
+		// Only --listamcversions asks the AMC of a device that is listed for its state.
+		prefetchAmcData({&deviceList, &survDeviceList}, {.version = true});
+	} else if (discCmds[discCmdType::DISC_DUMP].enabled) {
+		if (!deviceList.empty()) {
+			// Checked before any AMC is asked: an invalid field list is reported at once, as the dump below would.
+			std::vector<int> dumpArgs;
+			result = preCheck(&dumpArgs);
+			if (result != ZE_RESULT_SUCCESS) {
+				return result;
+			}
+			prefetchAmcData({&deviceList}, dumpAmcFields(dumpArgs));
+		}
+	} else {
+		prefetchAmcData({&deviceList}, {.version = true, .serialNumber = true, .partNumber = true, .tdp = true});
+	}
 	// If no args were provided, then we need to print out this info:
 	//| 0   | Device Name: Intel(R) Graphics [0xe216]                                              |
 	//      | Vendor Name: Intel(R) Corporation                                                    |

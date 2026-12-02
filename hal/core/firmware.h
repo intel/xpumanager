@@ -7,9 +7,13 @@
 #ifndef _FIRMWARE_H
 #define _FIRMWARE_H
 
+#include "amc_prefetch.h"
 #include "sysman.h"
 #include <fwupd.h>
 #include <os.h>
+#include <span>
+#include <string>
+#include <string_view>
 
 #define TOSTR(x) #x
 
@@ -61,6 +65,9 @@ public:
 	ze_result_t getAmcTdpWatts(const char *bdfStr, uint32_t *watts);
 	ze_result_t getAmcSvnState(const char *bdfStr, amcSvnState *state);
 	int getAmcIndex(std::string gpuBdfStr);
+	void prefetchAmc(std::span<const AmcPrefetchRequest> requests);
+	[[nodiscard]] static bool amcPartNumberCached(std::string_view bdf);
+	[[nodiscard]] static bool amcTdpCached(std::string_view bdf);
 	bool hasAmcFirmware();
 	void setZesDriver(zes_driver_handle_t zesD) { zesDriver = zesD; }
 

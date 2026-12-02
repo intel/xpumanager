@@ -52,3 +52,16 @@ int getOemSerialNumberByMeiPath(const std::string &meiDevicePath, std::string &s
  * @retval ZE_RESULT_ERROR_* Sysman device properties could not be read.
  */
 ze_result_t querySerialNumber(devInfo &d, std::string &serialNumber, bool *permissionDenied = nullptr);
+
+/**
+ * @brief Says whether querySerialNumber() would ask the AMC of a device.
+ *
+ * It does when Sysman reports no serial number, the device has an AMC, and no serial number
+ * read from that AMC is cached for this boot.
+ *
+ * @param[in] d Device info structure.
+ *
+ * @retval true  The AMC would be asked.
+ * @retval false The serial number comes from Sysman or the cache, or the device has no AMC.
+ */
+[[nodiscard]] bool serialNumberNeedsAmc(devInfo &d);

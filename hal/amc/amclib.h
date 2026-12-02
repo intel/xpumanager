@@ -9,6 +9,7 @@
 
 #include <atomic>
 #include <mutex>
+#include <span>
 #include <vector>
 #include <string>
 #include <utility>
@@ -133,6 +134,7 @@ public:
 	int amcGetIndex(const std::string &gpuBDF);
 	std::string amcGetGpuBdf(uint32_t cardNum) const;
 	std::string amcGetDevicePath(uint32_t cardNum) const;
+	void amcPrefetch(std::span<const AmcPrefetchRequest> requests);
 	int amcGetCardInfo(std::string gpuBDF, std::string &serialNumStr, std::string &versionStr);
 	int amcGetSensorInfoBySensorId(int deviceIndex, uint16_t sensorId, std::vector<amcSensorInfo> &sensorInfo);
 	int oemVrsync(uint8_t cmd);

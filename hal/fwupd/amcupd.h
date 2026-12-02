@@ -12,6 +12,7 @@
 #include <mutex>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 
 class amcupd : public fwupd
@@ -45,6 +46,8 @@ public:
 	int amcGetCardInfo(std::string gpuBDF, std::string &serialNum, std::string &version);
 	int amcGetPartNumberByBdf(std::string gpuBDF, std::string &partNum);
 	[[nodiscard]] std::optional<std::string> amcGetSerialNumberByBdf(const std::string &gpuBDF);
+	[[nodiscard]] std::optional<std::string> amcGetVersionByBdf(const std::string &gpuBDF);
+	void amcPrefetch(std::span<const AmcPrefetchRequest> requests);
 	int amcGetTdp(const std::string &gpuBDF, char *tdp, size_t *bufferSize);
 	int amcGetSvnState(const std::string &gpuBDF, amcSvnState &state);
 };

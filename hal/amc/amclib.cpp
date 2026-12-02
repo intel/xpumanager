@@ -7,9 +7,14 @@
 #include "amclib.h"
 #include "os.h"
 
+#include <algorithm>
 #include <chrono>
+#include <functional>
+#include <map>
 #include <memory>
+#include <system_error>
 #include <thread>
+#include <vector>
 
 namespace {
 
@@ -374,6 +379,61 @@ int amclib::amcFirmwareProgress(uint32_t cardNum)
 		return 0;
 	}
 	return pldmobj[cardNum]->fwupdProgress();
+}
+
+/**
+ * @brief Reads the AMC data of several GPUs ahead of use, in parallel
+ *
+ * Initializes each card and reads what its request asks for (the firmware parameters, the FRU table, or both), which
+ * the per-device queries that follow then find ready. Each card has its own I2C device and lock, so cards
+ * are read at once; cards that share one I2C device take turns, as two locks on one device from this process would only
+ * wait for each other. Without this, a command over many GPUs pays the first-use cost of every card (seconds each) one
+ * after another.
+ *
+ * @param requests The GPUs and what to read from the AMC of each; those without an AMC, and repeats, are skipped
+ */
+void amclib::amcPrefetch(std::span<const AmcPrefetchRequest> requests)
+{
+	TRACING();
+	struct CardRead
+	{
+		uint32_t card;
+		AmcPrefetch what;
+	};
+	std::map<std::string, std::vector<CardRead>> cardsByDevice;
+	for (const AmcPrefetchRequest &request : requests) {
+		const int index = amcGetIndex(request.gpuBdf);
+		if (index < 0) {
+			continue;
+		}
+		const auto card = static_cast<uint32_t>(index);
+		std::vector<CardRead> &cards = cardsByDevice[(*amcDeviceList)[static_cast<size_t>(index)].amcDevicePath];
+		if (std::ranges::find(cards, card, &CardRead::card) == cards.end()) {
+			cards.push_back({card, request.what});
+		}
+	}
+
+	const auto readCards = [this](const std::vector<CardRead> &cards) noexcept {
+		for (const CardRead &read : cards) {
+			try {
+				const CardLease lease = acquireCard(read.card);
+				if (lease) {
+					lease->prefetch(read.what);
+				}
+			} catch (...) {
+				// Best effort: the per-device query reads the card again and reports any failure.
+			}
+		}
+	};
+	std::vector<std::jthread> workers;
+	workers.reserve(cardsByDevice.size());
+	for (const auto &entry : cardsByDevice) {
+		try {
+			workers.emplace_back(readCards, std::cref(entry.second));
+		} catch (const std::system_error &) {
+			readCards(entry.second);
+		}
+	}
 }
 
 /**

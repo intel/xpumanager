@@ -7,6 +7,7 @@
 #ifndef __PLDM_H
 #define __PLDM_H
 
+#include "amc_prefetch.h"
 #include "mctp.h"
 #include "pldm_constants.h"
 #include "pldm_file_transfer.h"
@@ -309,6 +310,8 @@ private:
 	std::vector<uint16_t> mSvnDelayComps;
 	// Component the next UpdateSecurityRevision is sent for (fwUpdSecRevision())
 	amcFwParamComp mSvnTarget = {};
+	// When the firmware parameters were last read; see AMC_VERSION_REUSE
+	std::chrono::steady_clock::time_point mFwParamsReadAt{};
 	struct fwuStageState;
 	fwuTransferResult readFromFD();
 	void fwUpdReportStageTimeout(const fwuStageState &st);
@@ -403,6 +406,12 @@ public:
 	uint8_t getAmcVersion(char *version, size_t *bufferSize);
 	uint8_t getSvnState(amcSvnState &state);
 	amcSvnCommit commitSvn(std::vector<uint16_t> &committed);
+	/**
+	 * @brief Reads the FRU table, the firmware parameters, or both ahead of the calls that use them
+	 *
+	 * Failures are logged where they happen; the later calls then read the AMC again.
+	 */
+	void prefetch(AmcPrefetch what);
 	~pldm() { cleanup(); }
 
 	// pldm Base APIs

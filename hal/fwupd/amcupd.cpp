@@ -265,6 +265,52 @@ std::optional<std::string> amcupd::amcGetSerialNumberByBdf(const std::string &gp
 }
 
 /**
+ * @brief Retrieves the firmware version of the AMC card associated with a GPU BDF
+ *
+ * Reads only the version, so it does not depend on the FRU data (serial number, part number)
+ * being readable.
+ *
+ * @param[in] gpuBDF PCI BDF string identifying the GPU (e.g. "0000:03:00.0").
+ *
+ * @retval version The AMC firmware version.
+ * @retval nullopt The AMC subsystem failed to initialize, no AMC belongs to @p gpuBDF, or the
+ *                 version could not be read.
+ */
+std::optional<std::string> amcupd::amcGetVersionByBdf(const std::string &gpuBDF)
+{
+	if (init() != ZE_RESULT_SUCCESS) {
+		ERR("Failed to initialize AMC devices before querying the AMC firmware version\n");
+		return std::nullopt;
+	}
+
+	amclib *amc = getAmcObj();
+	const int idx = amc->amcGetIndex(gpuBDF);
+	if (idx < 0) {
+		return std::nullopt;
+	}
+
+	std::array<char, MAX_PATH> buf{};
+	size_t bufSize = buf.size();
+	if (amc->amcGetVersion(static_cast<uint8_t>(idx), buf.data(), &bufSize) != AMC_SUCCESS) {
+		return std::nullopt;
+	}
+	return std::string(buf.data(), strnlen(buf.data(), buf.size()));
+}
+
+/**
+ * @brief Reads the AMC data of several GPUs ahead of use, in parallel
+ *
+ * @param[in] requests The GPUs and what to read from the AMC of each; see amclib::amcPrefetch()
+ */
+void amcupd::amcPrefetch(std::span<const AmcPrefetchRequest> requests)
+{
+	if (init() != ZE_RESULT_SUCCESS) {
+		return;
+	}
+	getAmcObj()->amcPrefetch(requests);
+}
+
+/**
  * @brief Retrieve Thermal Design Power (TDP) for the AMC card associated with a GPU BDF
  *
  * @param [in]  gpuBDF The BDF string of the GPU

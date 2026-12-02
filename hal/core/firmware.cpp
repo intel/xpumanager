@@ -10,12 +10,42 @@
 #include <charconv>
 #include <cstring>
 #include <gscupd.h>
+#include <optional>
 #include <pldmextraction.h>
 #include <board_cache.h>
 #include <string>
+#include <string_view>
 #include <sysmanupd.h>
 #include <tuple>
+#include <utility>
 #include <ze_api.h>
+
+namespace {
+
+/**
+ * @brief Reads the TDP of a GPU's board from this boot's cache
+ *
+ * @param[in] bdf PCI BDF string of the GPU.
+ *
+ * @retval watts   The cached TDP in watts.
+ * @retval nullopt Nothing is cached, or what is cached is not a TDP above zero.
+ */
+[[nodiscard]] std::optional<uint32_t> cachedTdpWatts(std::string_view bdf)
+{
+	const auto cached = loadCachedBoardValue(BoardValue::TdpWatts, bdf);
+	if (!cached) {
+		return std::nullopt;
+	}
+	uint32_t value = 0;
+	const auto [ptr, ec] = std::from_chars(cached->data(), cached->data() + cached->size(), value);
+	if (ec != std::errc{} || ptr != cached->data() + cached->size() || value == 0) {
+		DBG("Ignoring invalid cached TDP '{}' for {}\n", *cached, bdf);
+		return std::nullopt;
+	}
+	return value;
+}
+
+} // namespace
 
 /**
  * @brief One PLDM ComponentIdentifier and the firmware type it is flashed as
@@ -240,30 +270,24 @@ ze_result_t firmware::getFWversion(fwType type, const char *bdfStr, char *versio
 		return ZE_RESULT_ERROR_INVALID_ARGUMENT;
 	}
 
+	// The AMC version comes from the AMC itself, so the Sysman firmware enumeration, a round trip
+	// to the GSC per device that costs up to ~0.75 s as root, is not needed for it.
+	if (type == fwType::AMC && fwupdArray && fwupdArray[FWUPD_PREFERENCE_AMC]) {
+		amcupd *a = static_cast<amcupd *>(fwupdArray[FWUPD_PREFERENCE_AMC]);
+		if (a->init() == ZE_RESULT_ERROR_INSUFFICIENT_PERMISSIONS) {
+			return ZE_RESULT_ERROR_INSUFFICIENT_PERMISSIONS;
+		}
+		// Only the version: reading the serial number too cost a FRU table read and lost the
+		// version whenever the serial number could not be read.
+		// A failed read clears the version rather than leaving one from an earlier call.
+		updateFWCmds[AMC].version = a->amcGetVersionByBdf(bdfStr).value_or(std::string{});
+		STRCPY_S(version, size, updateFWCmds[AMC].version.c_str());
+		return result;
+	}
+
 	// A failed enumeration is logged where it happens and leaves the version empty, as when
 	// enumeration ran in init().
 	std::ignore = ensureEnumerated();
-
-	// AMC fw version is retrieved differently because we have to ask the AMC card itself
-	if (type == fwType::AMC) {
-		int amc = -1;
-		std::string amcSerialNum, amcVersion;
-
-		if (fwupdArray && fwupdArray[FWUPD_PREFERENCE_AMC]) {
-			amcupd *a = static_cast<amcupd *>(fwupdArray[FWUPD_PREFERENCE_AMC]);
-			if (a->init() == ZE_RESULT_ERROR_INSUFFICIENT_PERMISSIONS) {
-				return ZE_RESULT_ERROR_INSUFFICIENT_PERMISSIONS;
-			}
-			// Along with the index, let's also find out the serial number and version of the AMC card
-			amc = a->amcGetCardInfo(bdfStr, amcSerialNum, amcVersion);
-
-			// If we received a valid AMC index back, then store the serial number and version in updateFWCmds array
-			if (amc != -1) {
-				updateFWCmds[AMC].version = amcVersion;
-				updateFWCmds[AMC].name = amcSerialNum;
-			}
-		}
-	}
 
 	STRCPY_S(version, size, updateFWCmds[type].version.c_str());
 
@@ -601,15 +625,10 @@ ze_result_t firmware::getAmcTdpWatts(const char *bdfStr, uint32_t *watts)
 		return ZE_RESULT_ERROR_UNINITIALIZED;
 	}
 
-	if (const auto cached = loadCachedBoardValue(BoardValue::TdpWatts, bdfStr)) {
-		uint32_t value = 0;
-		const auto [ptr, ec] = std::from_chars(cached->data(), cached->data() + cached->size(), value);
-		if (ec == std::errc{} && ptr == cached->data() + cached->size() && value > 0) {
-			DBG("TDP of {} is from the cache: it was read from the AMC earlier in this boot\n", bdfStr);
-			*watts = value;
-			return ZE_RESULT_SUCCESS;
-		}
-		DBG("Ignoring invalid cached TDP '{}' for {}\n", *cached, bdfStr);
+	if (const auto cached = cachedTdpWatts(bdfStr)) {
+		DBG("TDP of {} is from the cache: it was read from the AMC earlier in this boot\n", bdfStr);
+		*watts = *cached;
+		return ZE_RESULT_SUCCESS;
 	}
 
 	// Taken before the read, so a card replaced during it does not get this TDP cached
@@ -1003,6 +1022,45 @@ int firmware::getAmcIndex(std::string gpuBdfStr)
 
 	return amc;
 }
+
+/**
+ * @brief Reads the AMC data of several GPUs ahead of the per-device queries, in parallel
+ *
+ * The AMC data of a card takes seconds to read the first time in a process, so a command over
+ * many GPUs calls this once before its per-device loop rather than paying for the cards one after
+ * another. A no-op when this device has no AMC support.
+ *
+ * @param[in] requests The GPUs and what to read from the AMC of each; those without an AMC are skipped
+ */
+void firmware::prefetchAmc(std::span<const AmcPrefetchRequest> requests)
+{
+	if (fwupdArray && fwupdArray[FWUPD_PREFERENCE_AMC]) {
+		static_cast<amcupd *>(fwupdArray[FWUPD_PREFERENCE_AMC])->amcPrefetch(requests);
+	}
+}
+
+/**
+ * @brief Says whether getAmcPartNumber() answers for a GPU from this boot's cache, without asking the AMC
+ *
+ * @param[in] bdf PCI BDF string of the GPU.
+ *
+ * @retval true  A part number read from the AMC earlier in this boot is cached.
+ * @retval false Nothing is cached; the AMC would be asked.
+ */
+bool firmware::amcPartNumberCached(std::string_view bdf)
+{
+	return loadCachedBoardValue(BoardValue::PartNumber, bdf).has_value();
+}
+
+/**
+ * @brief Says whether getAmcTdpWatts() answers for a GPU from this boot's cache, without asking the AMC
+ *
+ * @param[in] bdf PCI BDF string of the GPU.
+ *
+ * @retval true  A valid TDP read from the AMC earlier in this boot is cached.
+ * @retval false Nothing valid is cached; the AMC would be asked.
+ */
+bool firmware::amcTdpCached(std::string_view bdf) { return cachedTdpWatts(bdf).has_value(); }
 
 /**
  * @brief Checks if AMC firmware was enumerated by Level Zero

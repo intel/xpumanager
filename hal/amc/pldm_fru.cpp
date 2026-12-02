@@ -9,6 +9,7 @@
 #include <vector>
 #include <string>
 #include <cstring>
+#include <tuple>
 
 /**
  * @brief Execute PLDM FRU command
@@ -457,7 +458,8 @@ uint8_t pldm::getFruTdp(char *tdp, size_t &bufferSize)
  * @retval PLDM_SUCCESS AMC version retrieved successfully or length returned successfully
  * @retval PLDM_ERROR FRU table initialization failed, AMC version not available, or buffer too small
  *
- * @note The version is read from the AMC on every call, never from an earlier one
+ * @note A version read within AMC_VERSION_REUSE (by prefetch() or an earlier call) is reused;
+ *       an older one, or one from before a firmware update, is read from the AMC again
  * @note When querying length, pass nullptr for version and check returned bufferSize
  * @note When copying data, ensure bufferSize >= returned length from previous query
  * @note Debug messages are logged when FRU table is not initialized or AMC version is unavailable
@@ -467,9 +469,11 @@ uint8_t pldm::getAmcVersion(char *version, size_t *bufferSize)
 {
 	TRACING();
 
-	// Not cached: the bus is locked per operation, so another process may have updated the
-	// firmware since the last call.
-	if (getFirmwareParameters() != PLDM_SUCCESS) {
+	// Reused only briefly: the bus is locked per operation, so another process may update the
+	// firmware between calls. Within AMC_VERSION_REUSE it is the read made moments ago for this
+	// command, e.g. by prefetch() while every card is read in parallel.
+	const bool fresh = mFwParamsInitialized && std::chrono::steady_clock::now() - mFwParamsReadAt < AMC_VERSION_REUSE;
+	if (!fresh && getFirmwareParameters() != PLDM_SUCCESS) {
 		ERR("FWU: GET_FIRMWARE_PARAMETERS failed on GPU {}\n", mGpuBdf);
 		return PLDM_ERROR;
 	}
@@ -498,4 +502,23 @@ uint8_t pldm::getAmcVersion(char *version, size_t *bufferSize)
 	version[*bufferSize - 1] = '\0';
 	DBG("FWU: AMC version (GPU {}) = \"{}\"\n", mGpuBdf, version);
 	return PLDM_SUCCESS;
+}
+
+/**
+ * @brief Reads the AMC data a command is about to ask for, so its per-device queries find it ready
+ *
+ * Failures are not reported here: the query that follows reads the card again and reports them.
+ *
+ * @param[in] what The version, the FRU table, or both
+ */
+void pldm::prefetch(AmcPrefetch what)
+{
+	TRACING();
+	if (what != AmcPrefetch::Version) {
+		std::ignore = ensureFruInitialized();
+	}
+	if (what != AmcPrefetch::Fru) {
+		size_t versionLength = 0;
+		std::ignore = getAmcVersion(nullptr, &versionLength);
+	}
 }

@@ -83,6 +83,8 @@ static_assert(AMC_EXCHANGE_RETRY_BUDGET >= AMC_RETRY_DELAY_CAP);
 // long-running command (--loop) gets the budget again in each window.
 inline constexpr auto AMC_COLLISION_BUDGET = std::chrono::milliseconds{10000};
 inline constexpr auto AMC_COLLISION_WINDOW = std::chrono::seconds{30};
+// How long a firmware version read from the AMC is reused instead of read again.
+inline constexpr auto AMC_VERSION_REUSE = std::chrono::seconds{10};
 
 /**
  * @brief The collision time this process has left, shared by every AMC card and thread

@@ -185,6 +185,31 @@ int getOemSerialNumberByMeiPath(const std::string &meiDevicePath, std::string &s
 }
 
 /**
+ * @brief Says whether querySerialNumber() would ask the AMC of a device.
+ *
+ * It does when Sysman reports no serial number, the device has an AMC, and no serial number
+ * read from that AMC is cached for this boot.
+ *
+ * @param[in] d Device info structure.
+ *
+ * @retval true  The AMC would be asked.
+ * @retval false The serial number comes from Sysman or the cache, or the device has no AMC.
+ */
+bool serialNumberNeedsAmc(devInfo &d)
+{
+	if (!d.dev->hasAmc() || d.dev->getFirmware() == nullptr) {
+		return false;
+	}
+	zes_device_properties_t props{};
+	props.stype = ZES_STRUCTURE_TYPE_DEVICE_PROPERTIES;
+	if (d.dev->zesGetDevProps(d.zesDeviceHdl, &props) != ZE_RESULT_SUCCESS ||
+		std::string_view{props.serialNumber} != UNKNOWN_SERIAL) {
+		return false;
+	}
+	return !loadCachedBoardSerial(d.dev->getPCI()->getBDFStr()).has_value();
+}
+
+/**
  * @brief Resolves the board serial number of a device.
  *
  * Sysman is queried first. When it reports "unknown", the AMC FRU data is
