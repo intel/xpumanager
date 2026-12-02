@@ -791,7 +791,7 @@ TEST_CASE("a value the caller lacks the access for says what is missing, even on
 	CHECK(text.find("Max                       : N/A (requires CAP_SYS_ADMIN)") != std::string::npos);
 	CHECK(text.find("Atomic Caps Inbound               : N/A (requires CAP_SYS_ADMIN)") != std::string::npos);
 	// A row with no requirement is still left out, and the reason is text only.
-	CHECK(text.find("Replay Number Rollovers") == std::string::npos);
+	CHECK(text.find("Replays Since Reset") == std::string::npos);
 	QueryReport report;
 	report.gpus = {node};
 	CHECK(toJson(report)["gpus"][0]["pci"]["atomic_caps_inbound"].is_null());

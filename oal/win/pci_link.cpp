@@ -10,6 +10,4 @@
 
 PcieLinkMax getRootPortMaxLink(UNUSED std::string_view bdf) { return {}; }
 
-std::optional<PcieAerCounts> getPcieAerCounts(UNUSED std::string_view bdf) { return std::nullopt; }
-
 std::optional<PcieAtomicOps> getPcieAtomicOps(UNUSED std::string_view bdf) { return std::nullopt; }

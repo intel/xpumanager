@@ -547,41 +547,6 @@ Identity
 
        Source: ``pcie.link.width.host_max``
      - Maximum PCIe link width of the root port the device is under (Linux sysfs).
-   * - PCI > PCIe Errors > Correctable
-
-       ``pci.pcie_errors.correctable``
-     - Section: ``PCI``
-
-       Source: ``pcie.errors.correctable``
-     - PCIe correctable errors the device's function reported since it was enumerated (AER, Linux). Left out where the function has no AER counters, as the B580 GPU function, whose switch ports carry them.
-   * - PCI > PCIe Errors > Non-Fatal
-
-       ``pci.pcie_errors.non_fatal``
-     - Section: ``PCI``
-
-       Source: ``pcie.errors.non_fatal``
-     - PCIe uncorrectable non-fatal errors since enumeration (AER, Linux).
-   * - PCI > PCIe Errors > Fatal
-
-       ``pci.pcie_errors.fatal``
-     - Section: ``PCI``
-
-       Source: ``pcie.errors.fatal``
-     - PCIe uncorrectable fatal errors since enumeration (AER, Linux).
-   * - PCI > PCIe Errors > Replay Number Rollovers
-
-       ``pci.pcie_errors.replay_number_rollovers``
-     - Section: ``PCI``
-
-       Source: ``pcie.errors.replay_rollovers``
-     - Times the link's REPLAY_NUM counter rolled over, a correctable link error (AER, Linux).
-   * - PCI > PCIe Errors > Replay Timer Timeouts
-
-       ``pci.pcie_errors.replay_timer_timeouts``
-     - Section: ``PCI``
-
-       Source: ``pcie.errors.replay_timeouts``
-     - Times the link's replay timer expired, a correctable link error (AER, Linux).
    * - PCI > Tx Throughput
 
        ``pci.tx_throughput``

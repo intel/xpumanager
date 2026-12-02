@@ -414,27 +414,6 @@ constexpr std::string_view LIVE_PCI_DEVICES = "/sys/bus/pci/devices";
 	return value;
 }
 
-/** The value of "<name> <count>" in an AER counter attribute, which lists one counter per line. */
-[[nodiscard]] std::optional<uint64_t> aerCount(const std::filesystem::path &path, std::string_view name)
-{
-	std::ifstream file(path);
-	std::string line;
-	while (std::getline(file, line)) {
-		const std::string_view text = line;
-		if (text.size() > name.size() && text.starts_with(name) && text[name.size()] == ' ') {
-			const std::string_view digits = text.substr(name.size() + 1);
-			uint64_t value = 0;
-			const char *const last = digits.data() + digits.size();
-			const auto [end, ec] = std::from_chars(digits.data(), last, value);
-			if (ec == std::errc{} && end == last) {
-				return value;
-			}
-			return std::nullopt;
-		}
-	}
-	return std::nullopt;
-}
-
 } // namespace
 
 PcieLinkMax getRootPortMaxLink(std::string_view bdf, const std::filesystem::path &pciDevRoot)
@@ -466,27 +445,6 @@ PcieLinkMax getRootPortMaxLink(std::string_view bdf, const std::filesystem::path
 }
 
 PcieLinkMax getRootPortMaxLink(std::string_view bdf) { return getRootPortMaxLink(bdf, LIVE_PCI_DEVICES); }
-
-std::optional<PcieAerCounts> getPcieAerCounts(std::string_view bdf, const std::filesystem::path &pciDevRoot)
-{
-	if (!isValidBdf(bdf)) {
-		return std::nullopt;
-	}
-	const auto dir = pciDevRoot / bdf;
-	const auto correctable = aerCount(dir / "aer_dev_correctable", "TOTAL_ERR_COR");
-	const auto nonFatal = aerCount(dir / "aer_dev_nonfatal", "TOTAL_ERR_NONFATAL");
-	const auto fatal = aerCount(dir / "aer_dev_fatal", "TOTAL_ERR_FATAL");
-	if (!correctable || !nonFatal || !fatal) {
-		return std::nullopt;
-	}
-	return PcieAerCounts{.correctable = *correctable,
-						 .nonFatal = *nonFatal,
-						 .fatal = *fatal,
-						 .replayRollover = aerCount(dir / "aer_dev_correctable", "Rollover").value_or(0),
-						 .replayTimeout = aerCount(dir / "aer_dev_correctable", "Timeout").value_or(0)};
-}
-
-std::optional<PcieAerCounts> getPcieAerCounts(std::string_view bdf) { return getPcieAerCounts(bdf, LIVE_PCI_DEVICES); }
 
 std::optional<PcieAtomicOps> getPcieAtomicOps(std::string_view bdf, const std::filesystem::path &pciDevRoot)
 {

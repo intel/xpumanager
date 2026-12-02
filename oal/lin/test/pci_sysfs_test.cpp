@@ -466,25 +466,6 @@ TEST_CASE("getRootPortMaxLink: reads the root port above any switch, as a genera
 	CHECK_FALSE(getRootPortMaxLink("../x", bus).generation.has_value());
 }
 
-TEST_CASE("getPcieAerCounts: reads totals and the replay counters, nullopt without AER")
-{
-	const FakePciDevices sysfs("aer");
-	const auto bus = layOutPath(sysfs);
-	CHECK_FALSE(getPcieAerCounts(BDF, bus).has_value());
-	const auto dir = bus / BDF;
-	std::ofstream(dir / "aer_dev_correctable")
-		<< "RxErr 0\nBadTLP 1\nBadDLLP 2\nRollover 3\nTimeout 4\nNonFatalErr 0\nTOTAL_ERR_COR 10\n";
-	std::ofstream(dir / "aer_dev_nonfatal") << "Undefined 0\nDLP 0\nTOTAL_ERR_NONFATAL 5\n";
-	std::ofstream(dir / "aer_dev_fatal") << "Undefined 0\nTOTAL_ERR_FATAL 0\n";
-	const auto counts = getPcieAerCounts(BDF, bus);
-	REQUIRE(counts.has_value());
-	CHECK(counts->correctable == 10);
-	CHECK(counts->nonFatal == 5);
-	CHECK(counts->fatal == 0);
-	CHECK(counts->replayRollover == 3);
-	CHECK(counts->replayTimeout == 4);
-}
-
 TEST_CASE("getPcieAtomicOps: decodes Device Capabilities 2 and Control 2, nullopt on a short read")
 {
 	const FakePciDevices sysfs("atomic");

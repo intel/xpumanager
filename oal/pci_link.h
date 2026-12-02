@@ -32,26 +32,6 @@ struct PcieLinkMax
  */
 [[nodiscard]] PcieLinkMax getRootPortMaxLink(std::string_view bdf);
 
-/** PCIe Advanced Error Reporting counts of one function since it was enumerated. */
-struct PcieAerCounts
-{
-	uint64_t correctable = 0;	 ///< All correctable errors
-	uint64_t nonFatal = 0;		 ///< Uncorrectable non-fatal errors
-	uint64_t fatal = 0;			 ///< Uncorrectable fatal errors
-	uint64_t replayRollover = 0; ///< REPLAY_NUM rollovers, a correctable error
-	uint64_t replayTimeout = 0;	 ///< Replay timer timeouts, a correctable error
-};
-
-/**
- * @brief Reads the AER error counters of a PCI function.
- *
- * @param[in] bdf PCI address of the function, in canonical DDDD:BB:DD.F form.
- *
- * @retval counts  The function's counters.
- * @retval nullopt @p bdf is malformed, the function has no AER counters, or the OS has no such data.
- */
-[[nodiscard]] std::optional<PcieAerCounts> getPcieAerCounts(std::string_view bdf);
-
 /** The AtomicOp support a PCIe function advertises in Device Capabilities 2 and Control 2. */
 struct PcieAtomicOps
 {
