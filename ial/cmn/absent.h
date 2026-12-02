@@ -76,8 +76,8 @@ inline constexpr std::string_view NEEDS_ZEINIT = "needs zeInit";
 [[nodiscard]] nlohmann::ordered_json jsonForData(nlohmann::ordered_json json);
 
 /**
- * @brief Whether this run left the compute runtime out: DISABLE_ZEINIT_ENV is set, or the command
- *        must stay on sysman (config --reset).
+ * @brief Whether this run left the compute runtime out: the command stays on sysman, e.g.
+ *        config --reset.
  *
  * Only then is "needs zeInit" the reason a compute-only value is absent: when zeInit was asked
  * for but failed, the value is absent for a reason the run cannot name.

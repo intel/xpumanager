@@ -1362,12 +1362,12 @@ void cmdQuery::help(HELP helpType)
  * @param[in] cmdArgs argv tokens after the subcommand name.
  *
  * @retval {.driver = DriverMode::None}    `query help`.
- * @retval {.servedWithoutEngines = true}  Otherwise.
+ * @retval {.driver = DriverMode::NoEngines}  Otherwise.
  */
 CommandPlan cmdQuery::needs(std::span<char *const> cmdArgs) const
 {
 	return printsHelpOnly(cmdArgs) ? CommandPlan{.driver = DriverMode::None}
-								   : CommandPlan{.servedWithoutEngines = true};
+								   : CommandPlan{.driver = DriverMode::NoEngines};
 }
 
 std::variant<QueryOptions, int> cmdQuery::parseOptions(arg_struct *args)

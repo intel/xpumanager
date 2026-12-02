@@ -1292,17 +1292,18 @@ void cmdDump::help(HELP helpType)
  * @param[in] fields  Resolved metrics.
  *
  * @retval {.driver = DriverMode::None}  @p fields is empty; the caller rejects the query first.
- * @retval {.servedWithoutEngines = ...}  Otherwise; set when a field reads the OA EU metrics or the
- *                                        core API.
+ * @retval {.driver = DriverMode::NoEngines}  A field reads the OA EU metrics or the core API.
+ * @retval {}                                 Otherwise: Sysman serves every field.
  */
 CommandPlan cmdDump::queryPlan(std::span<const metrics::QueryMetric *const> fields)
 {
 	if (fields.empty()) {
 		return {.driver = DriverMode::None};
 	}
-	return {.servedWithoutEngines = std::ranges::any_of(fields, [](const metrics::QueryMetric *field) {
-				return metrics::hasInput(field->inputs, metrics::MetricInput::EU) || field->readsCoreApi;
-			})};
+	const bool needsComputeRuntime = std::ranges::any_of(fields, [](const metrics::QueryMetric *field) {
+		return metrics::hasInput(field->inputs, metrics::MetricInput::EU) || field->readsCoreApi;
+	});
+	return needsComputeRuntime ? CommandPlan{.driver = DriverMode::NoEngines} : CommandPlan{};
 }
 
 /**

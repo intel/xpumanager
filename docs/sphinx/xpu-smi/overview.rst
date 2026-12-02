@@ -80,23 +80,15 @@ These options are available at the top level (without a subcommand), except
    card unusable or off the PCI bus. It starts again, with the full timeout, once the
    operation ends.
 
-Environment
------------
-
-.. envvar:: XPU_SMI_DISABLE_ZEINIT
-
-   Set to ``true`` (or ``1``, ``yes``, ``on``) to keep ``xpu-smi`` from initializing the engines
-   of the Level Zero compute runtime (``zeInit``), which otherwise opens a context and command
-   queues on every GPU and may be unwanted next to the workloads being observed. Every value is
-   still reported (see below). Unset, or any other value, ``xpu-smi`` initializes the compute
-   runtime as it always has.
+Level Zero initialization
+-------------------------
 
 The compute runtime
 ~~~~~~~~~~~~~~~~~~~
 
-With :envvar:`XPU_SMI_DISABLE_ZEINIT` set, commands read the GPUs through Sysman alone, except
-where a value has no Sysman source. Those commands still initialize the compute runtime, in a
-mode that initializes no engine and submits no work to the GPU:
+``xpu-smi`` reads the GPUs through Sysman alone, except where a value has no Sysman source. Those
+commands also initialize the Level Zero compute runtime (``zeInit``), in a mode that initializes
+no engine, opens no command queue and submits no work to the GPU:
 
 - the EU metrics (OA metric streams): the EU fields (``eu.active``, ``eu.stall``, ``eu.idle``) of
   ``--query-gpu`` and ``dump``, ``stats --eu``, and ``ps``

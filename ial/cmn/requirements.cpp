@@ -6,7 +6,6 @@
 #include "requirements.h"
 
 #include <algorithm>
-#include <cctype>
 #include <filesystem>
 #include <system_error>
 #include <array>
@@ -14,11 +13,9 @@
 #include <string_view>
 #include <utility>
 
-Resolution resolve(const CommandPlan &plan, Privilege held, DriverMode ceiling)
+Resolution resolve(const CommandPlan &plan, Privilege held)
 {
-	return {.missing = missing(held, plan.required),
-			.driver = std::min(plan.driver, ceiling),
-			.baselineWithheld = plan.driver > ceiling};
+	return {.missing = missing(held, plan.required), .driver = plan.driver};
 }
 
 std::optional<std::string> missingAccess(Requirement requirement, const std::string &meiPath)
@@ -102,19 +99,6 @@ std::string_view unavailableHint(Unavailable what) noexcept
 		return "the compute runtime was not initialized, so values that need it read \"N/A (needs zeInit)\"";
 	}
 	return {};
-}
-
-bool zeInitDisabledBy(const std::optional<std::string> &value) noexcept
-{
-	if (!value) {
-		return false;
-	}
-	const auto is = [&value](std::string_view word) {
-		return std::ranges::equal(*value, word, [](char a, char b) {
-			return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
-		});
-	};
-	return is("true") || is("1") || is("yes") || is("on");
 }
 
 namespace {

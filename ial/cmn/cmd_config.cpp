@@ -2632,7 +2632,7 @@ CommandPlan cmdConfig::needs(std::span<char *const> cmdArgs) const
 		return {.driver = DriverMode::None};
 	}
 	CommandPlan plan = planFromOptions(parsed);
-	plan.servedWithoutEngines = true;
+	plan.driver = std::max(plan.driver, DriverMode::NoEngines);
 	// zeInit's render fds and exec queues would go stale across the reset; see above.
 	if (parsed[configCmdType::RESET].enabled) {
 		plan.driver = DriverMode::SysmanOnly;

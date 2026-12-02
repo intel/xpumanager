@@ -2774,7 +2774,7 @@ void declareOptions(CLI::App &sub, DiscCmdMap &cmds)
  * @param[in] cmdArgs  argv tokens after the subcommand name.
  *
  * @retval {.driver = DriverMode::None}    @p cmdArgs does not parse; run() reports why.
- * @retval {.servedWithoutEngines = true}  Otherwise.
+ * @retval {.driver = DriverMode::NoEngines}  Otherwise.
  */
 CommandPlan cmdDiscovery::needs(std::span<char *const> cmdArgs) const
 {
@@ -2784,7 +2784,7 @@ CommandPlan cmdDiscovery::needs(std::span<char *const> cmdArgs) const
 	if (!parsesCleanly(sub, cmdArgs)) {
 		return {.driver = DriverMode::None};
 	}
-	return {.servedWithoutEngines = true};
+	return {.driver = DriverMode::NoEngines};
 }
 
 /**

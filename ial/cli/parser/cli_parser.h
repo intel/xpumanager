@@ -32,9 +32,8 @@ template <typename T> std::unique_ptr<cmds> createInstance() { return std::make_
  *
  * The one path every invocation takes, subcommand or top-level form. A missing
  * required privilege is refused before any driver call. The compute runtime
- * (zeInit) starts for a plan that asks for it, as before, unless DISABLE_ZEINIT_ENV
- * turns it off; the EU metrics still get it, without engines (driverCeiling()).
- * After @p body has printed its output and restored the normal screen, each kind
+ * (zeInit) starts, without engines, only for a plan that reads a value Sysman does
+ * not report. After @p body has printed its output and restored the normal screen, each kind
  * of data it found unavailable gets one notice.
  *
  * @param[in,out] args     Receives the driver. The privileges in effect come from runAccess().
@@ -52,12 +51,12 @@ template <std::invocable Body>
 							 bool recoverable = false)
 {
 	const RunAccess &access = runAccess();
-	const Resolution admitted = resolve(plan, access.held, driverCeiling(plan, access.zeInitAllowed));
+	const Resolution admitted = resolve(plan, access.held);
 	if (!admitted.permitted()) {
 		ERR("{} requires {}. Re-run with sudo.\n", command, describeAll(admitted.missing));
 		return 1;
 	}
-	setComputeRuntimeRequested(admitted.driver == DriverMode::Full);
+	setComputeRuntimeRequested(admitted.driver == DriverMode::NoEngines);
 	if (auto rc = requireDriver(args, admitted.driver, recoverable); rc.has_value()) {
 		return *rc;
 	}

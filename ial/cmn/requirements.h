@@ -24,7 +24,6 @@ enum class DriverMode
 	None,		// args->sm is never touched
 	SysmanOnly, // zesInit only; the compute runtime (zeInit) is never loaded
 	NoEngines,	// zesInit, and zeInit without engines: core queries and OA metrics, no work submitted
-	Full,		// zesInit and zeInit
 };
 
 /** What reading a value can need beyond what any caller has. */
@@ -47,9 +46,6 @@ enum class Requirement : uint8_t
  */
 [[nodiscard]] std::optional<std::string> missingAccess(Requirement requirement, const std::string &meiPath = {});
 
-/// The environment variable that, set to true, keeps every command from initializing the compute runtime (zeInit).
-inline constexpr std::string_view DISABLE_ZEINIT_ENV = "XPU_SMI_DISABLE_ZEINIT";
-
 /**
  * @brief What one invocation needs, decided from its arguments before any driver call.
  *
@@ -59,33 +55,10 @@ inline constexpr std::string_view DISABLE_ZEINIT_ENV = "XPU_SMI_DISABLE_ZEINIT";
  */
 struct CommandPlan
 {
-	DriverMode driver{DriverMode::Full}; ///< Full, as before; SysmanOnly where the command must not start zeInit
+	/// SysmanOnly, unless a value has no Sysman source: then NoEngines (EU metrics, P2P, core properties)
+	DriverMode driver{DriverMode::SysmanOnly};
 	Privilege required{Privilege::NONE}; ///< Missing any of these: refuse before driver init
-	bool servedWithoutEngines{
-		false}; ///< Needs zeInit but no engine (EU metrics, P2P), so DISABLE_ZEINIT_ENV still serves it
 };
-
-/**
- * @brief The most of the driver a run may bring up for @p plan.
- *
- * DISABLE_ZEINIT_ENV keeps the compute runtime off, except for what it reports without engines:
- * the EU metrics (OA) and the P2P queries. A plan that needs only those gets the runtime in
- * DriverMode::NoEngines, which submits no work to the GPU.
- *
- * @param[in] plan          What the invocation needs.
- * @param[in] zeInitAllowed RunAccess::zeInitAllowed.
- *
- * @retval DriverMode::Full        @p zeInitAllowed.
- * @retval DriverMode::NoEngines   zeInit is disabled and @p plan is served without engines.
- * @retval DriverMode::SysmanOnly  zeInit is disabled otherwise.
- */
-[[nodiscard]] constexpr DriverMode driverCeiling(const CommandPlan &plan, bool zeInitAllowed) noexcept
-{
-	if (zeInitAllowed) {
-		return DriverMode::Full;
-	}
-	return plan.servedWithoutEngines ? DriverMode::NoEngines : DriverMode::SysmanOnly;
-}
 
 /**
  * @brief A plan checked against what the user holds. Pure data: the caller reports it.
@@ -93,21 +66,19 @@ struct CommandPlan
 struct Resolution
 {
 	Privilege missing{Privilege::NONE};	 ///< Required but not held
-	DriverMode driver{DriverMode::None}; ///< The plan's driver mode, capped
-	bool baselineWithheld{false};		 ///< The plan wanted the compute runtime, which the cap left out
+	DriverMode driver{DriverMode::None}; ///< The driver mode to bring up
 
 	[[nodiscard]] bool permitted() const noexcept { return missing == Privilege::NONE; }
 };
 
 /**
- * @brief Checks @p plan against @p held, bringing the driver up no further than @p ceiling.
+ * @brief Checks @p plan against @p held.
  *
- * @param[in] plan     What the invocation needs.
- * @param[in] held     What the user holds.
- * @param[in] ceiling  The most of the driver the run may initialize.
+ * @param[in] plan  What the invocation needs.
+ * @param[in] held  What the user holds.
  * @return What is missing and the driver level to bring up.
  */
-[[nodiscard]] Resolution resolve(const CommandPlan &plan, Privilege held, DriverMode ceiling = DriverMode::Full);
+[[nodiscard]] Resolution resolve(const CommandPlan &plan, Privilege held);
 
 /// An entry of a command's option table that declares what its option needs.
 template <typename Entry>
@@ -117,22 +88,15 @@ concept PlannedOption = requires(const Entry &entry) {
 	{ entry.driver } -> std::convertible_to<DriverMode>;
 };
 
-/// A PlannedOption whose entries also say whether their option is served without engines.
-template <typename Entry>
-concept EngineFreePlannedOption = PlannedOption<Entry> && requires(const Entry &entry) {
-	{ entry.servedWithoutEngines } -> std::convertible_to<bool>;
-};
-
 /**
  * @brief The plan of a command whose options alone decide what it needs.
  *
- * Each table entry declares the privilege and driver mode its option needs, and may say that it
- * is served without engines; the plan is what every enabled option needs together.
+ * Each table entry declares the privilege and driver mode its option needs; the plan is what
+ * every enabled option needs together.
  *
  * @param[in] options The command's option table, as its parser filled it.
  *
- * @retval plan Every enabled option's privilege, the highest driver mode any of them needs, and
- *              whether any is served without engines.
+ * @retval plan Every enabled option's privilege, and the highest driver mode any of them needs.
  */
 template <typename Table>
 	requires PlannedOption<typename Table::mapped_type>
@@ -143,9 +107,6 @@ template <typename Table>
 		if (entry.enabled) {
 			plan.required |= entry.required;
 			plan.driver = std::max(plan.driver, entry.driver);
-			if constexpr (EngineFreePlannedOption<typename Table::mapped_type>) {
-				plan.servedWithoutEngines = plan.servedWithoutEngines || entry.servedWithoutEngines;
-			}
 		}
 	}
 	return plan;
@@ -160,13 +121,12 @@ template <typename Table>
 struct RunAccess
 {
 	Privilege held{Privilege::NONE}; ///< What the user holds
-	bool zeInitAllowed{true};		 ///< false when DISABLE_ZEINIT_ENV turns the compute runtime off
 };
 
 /**
  * @brief The access of this run.
  *
- * @retval access What setRunAccess() last set; nothing held and zeInit allowed before that.
+ * @retval access What setRunAccess() last set; nothing held before that.
  */
 [[nodiscard]] const RunAccess &runAccess() noexcept;
 
@@ -180,15 +140,15 @@ void setRunAccess(const RunAccess &access) noexcept;
 /**
  * @brief Records whether this run asked for the compute runtime. runPlanned() calls it before driver init.
  *
- * @param[in] requested The resolved driver mode was DriverMode::Full.
+ * @param[in] requested The resolved driver mode was DriverMode::NoEngines.
  */
 void setComputeRuntimeRequested(bool requested) noexcept;
 
 /**
  * @brief Whether this run asked for the compute runtime (it may still have failed to start).
  *
- * @retval true  The resolved driver mode was DriverMode::Full.
- * @retval false It was not: DISABLE_ZEINIT_ENV is set, or the command needs no driver or must stay on sysman.
+ * @retval true  The resolved driver mode was DriverMode::NoEngines.
+ * @retval false It was not: the command needs no driver or stays on sysman.
  */
 [[nodiscard]] bool computeRuntimeRequested() noexcept;
 
@@ -222,16 +182,6 @@ void noteUnavailable(Unavailable what) noexcept;
  * @retval hint E.g. "EU metrics unavailable; they may need root, CAP_PERFMON, ...".
  */
 [[nodiscard]] std::string_view unavailableHint(Unavailable what) noexcept;
-
-/**
- * @brief Whether a value of DISABLE_ZEINIT_ENV turns the compute runtime off.
- *
- * @param[in] value  The variable's value, or nullopt when it is not set.
- *
- * @retval true   "true", "1", "yes" or "on", in any case.
- * @retval false  Not set, or any other value, e.g. "false" or "0".
- */
-[[nodiscard]] bool zeInitDisabledBy(const std::optional<std::string> &value) noexcept;
 
 /**
  * @brief How to obtain every capability in @p set, joined for a diagnostic message.

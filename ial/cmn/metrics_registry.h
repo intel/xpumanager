@@ -494,7 +494,7 @@ struct QueryMetric
 	bool readsFirmware = false;
 	/**
 	 * The getter reads properties only the compute runtime's core API reports. They need no
-	 * engine, so with DISABLE_ZEINIT_ENV set the query still brings the runtime up without engines.
+	 * engine, so the query brings the runtime up without engines (DriverMode::NoEngines).
 	 */
 	bool readsCoreApi = false;
 	ze_result_t (*getter)(devInfo &d, MetricValue &out, const MetricCache &cache);

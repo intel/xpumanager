@@ -356,16 +356,12 @@ void DefaultParser::printExtraOptions()
 	PRINT("  --timeout=<sec>             Abort with exit code 124 after <sec> seconds without progress\n");
 	PRINT("                              (default: 60, plus 5 per GPU on Linux; 0 = off;\n");
 	PRINT("                              any command, any position)\n");
-	PRINT("\nEnvironment:\n");
-	PRINT("  XPU_SMI_DISABLE_ZEINIT=true Never initialize the engines of the Level Zero compute runtime\n");
-	PRINT("                              (zeInit), which opens a context on every GPU. Commands that\n");
-	PRINT("                              need it for a value initialize it with no engines and submit no work\n");
 }
 
 namespace {
 
 /// The default view's ECC column falls back to the core ECC flag, which needs no engine.
-constexpr CommandPlan DEFAULT_VIEW_PLAN{.servedWithoutEngines = true};
+constexpr CommandPlan DEFAULT_VIEW_PLAN{.driver = DriverMode::NoEngines};
 
 } // namespace
 

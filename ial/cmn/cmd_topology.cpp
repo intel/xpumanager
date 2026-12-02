@@ -1027,7 +1027,7 @@ ze_result_t cmdTopology::buildP2PMatrix(arg_struct *args, P2PCapability capabili
 	const auto deviceCount = deviceList.size();
 	const std::string capKey{capabilityKey(capability)};
 
-	// Every capability but fabric connectivity is a compute runtime query, which DISABLE_ZEINIT_ENV can turn off.
+	// Every capability but fabric connectivity is a compute runtime query.
 	const bool computeRuntimeAbsent =
 		std::ranges::any_of(deviceList, [](const devInfo &d) { return d.deviceHdl == nullptr; });
 	if (capability != P2PCapability::Fabric && computeRuntimeAbsent) {
@@ -1170,8 +1170,8 @@ void declareOptions(CLI::App &sub, TopologyCmdMap &cmds, std::string &xmlFile)
  * @retval {.driver = DriverMode::None}  @p cmdArgs is empty, does not parse, or --p2p without -m names no
  *                                       P2P capability.
  * @retval {}                            -m, which run() acts on before --p2p.
- * @retval {.servedWithoutEngines = true}  --p2p, except --p2p n (fabric), which sysman reports. The
- *                                         P2P queries need zeInit but no engine.
+ * @retval {.driver = DriverMode::NoEngines}  --p2p, except --p2p n (fabric), which sysman reports.
+ *                                           The P2P queries need zeInit but no engine.
  * @retval {}                            Otherwise.
  */
 CommandPlan cmdTopology::needs(std::span<char *const> cmdArgs) const
@@ -1196,7 +1196,7 @@ CommandPlan cmdTopology::needs(std::span<char *const> cmdArgs) const
 			return {.driver = DriverMode::None};
 		}
 		if (*cap != P2PCapability::Fabric) {
-			return {.servedWithoutEngines = true};
+			return {.driver = DriverMode::NoEngines};
 		}
 	}
 	return {};

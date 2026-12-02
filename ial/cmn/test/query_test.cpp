@@ -1005,9 +1005,9 @@ TEST_SUITE("query command line")
 		CHECK(driverFor({"help"}) == DriverMode::None);
 		CHECK(driverFor({"-h"}) == DriverMode::None);
 		CHECK(driverFor({"--help"}) == DriverMode::None);
-		CHECK(driverFor({}) == DriverMode::Full);
-		CHECK(driverFor({"--json"}) == DriverMode::Full);
-		CHECK(driverFor({"--display", "MEMORY"}) == DriverMode::Full);
+		CHECK(driverFor({}) == DriverMode::NoEngines);
+		CHECK(driverFor({"--json"}) == DriverMode::NoEngines);
+		CHECK(driverFor({"--display", "MEMORY"}) == DriverMode::NoEngines);
 	}
 
 	TEST_CASE("the command is named query and its help prints")
