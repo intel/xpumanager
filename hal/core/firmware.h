@@ -52,6 +52,7 @@ public:
 	ze_result_t getProperties(zes_firmware_handle_t firmwareHandle);
 	ze_result_t enumFirmwares(zes_device_handle_t device);
 	ze_result_t updateFW(firmwareInfo *fwInfo);
+	[[nodiscard]] static ze_result_t checkInbandUpdateEnabled(uint32_t deviceIndex, pci *p);
 	[[nodiscard]] bool offersFirmware(const std::string &fwName, std::string *exposed = nullptr);
 	ze_result_t getFWversion(fwType type, const char *bdfStr, char *version, uint32_t size);
 	ze_result_t getAmcSerialNumber(const char *bdfStr, char *serialNum, uint32_t size);

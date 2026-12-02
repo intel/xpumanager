@@ -21,6 +21,11 @@ constexpr char UNKNOWN_FIRMWARE_STATUS[] = "unknown";
 constexpr char SUCCESS_FIRMWARE_STATUS[] = "Success";
 constexpr char NORMAL_FIRMWARE_STATUS[] = "normal";
 
+// Reads of the firmware update status while the GSC is busy, and the wait between them; the IGSC
+// command line retries its own update status query in the same way.
+constexpr int FW_UPDATE_STATUS_ATTEMPTS = 3;
+constexpr int FW_UPDATE_STATUS_RETRY_DELAY_MS = 2000;
+
 struct IgscDeviceIteratorDeleter
 {
 	void operator()(igsc_device_iterator *iter) const noexcept
@@ -825,6 +830,62 @@ GfxFirmwareInfo gscupd::readGfxFirmware(const std::string &meiPath)
 		info.status = UNKNOWN_FIRMWARE_STATUS;
 	}
 	return info;
+}
+
+/**
+ * @brief Reads from the GSC firmware whether it takes a firmware update from the host (in-band)
+ *
+ * igsc_device_fw_update_status() (IGSC 1.4.0 and newer) asks the GSC firmware for the status of its
+ * most recent code update. IGSC_FW_UPDATE_FLAG_BLOCKED in its flags means the firmware refuses
+ * in-band firmware updates. IGSC reports a busy GSC, one whose firmware interface another client
+ * holds, as IGSC_ERROR_BUSY, so the query is retried a few times, as the IGSC command line does.
+ *
+ * GSC firmware that predates the query fails it, as does a device the caller cannot open; such a
+ * result is UNKNOWN, and the caller decides what to make of it.
+ *
+ * @param meiPath IGSC device path associated with the GPU
+ * @retval InbandFwUpdateState::ENABLED The update status was read and does not block an update
+ * @retval InbandFwUpdateState::BLOCKED The GSC firmware blocks in-band firmware updates
+ * @retval InbandFwUpdateState::UNKNOWN meiPath is empty or the update status could not be read
+ */
+InbandFwUpdateState gscupd::readInbandFwUpdateState(const std::string &meiPath)
+{
+	TRACING();
+	if (meiPath.empty()) {
+		DBG("No MEI device path to read the firmware update status from\n");
+		return InbandFwUpdateState::UNKNOWN;
+	}
+
+	IgscDeviceHandle device;
+	int ret = igsc_device_init_by_device(device.get(), meiPath.c_str());
+	if (ret != IGSC_SUCCESS) {
+		DBG("Cannot initialize IGSC device {}: {}\n", meiPath, ret);
+		return InbandFwUpdateState::UNKNOWN;
+	}
+
+	uint32_t updateStatus = 0;
+	uint32_t updateFlags = 0;
+	for (int attempt = 1;; attempt++) {
+		ret = igsc_device_fw_update_status(device.get(), &updateStatus, &updateFlags);
+		if (ret != IGSC_ERROR_BUSY || attempt >= FW_UPDATE_STATUS_ATTEMPTS) {
+			break;
+		}
+		DBG("GSC of {} is busy, reading the firmware update status again\n", meiPath);
+		MSLEEP(FW_UPDATE_STATUS_RETRY_DELAY_MS);
+	}
+
+	if (ret != IGSC_SUCCESS) {
+		const char *const fwStatus = igsc_translate_firmware_status(igsc_get_last_firmware_status(device.get()));
+		DBG("Cannot read the firmware update status from {}: {} (firmware status: {})\n", meiPath, ret,
+			fwStatus != nullptr ? fwStatus : "");
+		return InbandFwUpdateState::UNKNOWN;
+	}
+
+	DBG("Firmware update status of {}: 0x{:04X}, flags 0x{:X} (in progress: {}, blocked: {})\n", meiPath, updateStatus,
+		updateFlags, (updateFlags & IGSC_FW_UPDATE_FLAG_IN_PROGRESS) != 0,
+		(updateFlags & IGSC_FW_UPDATE_FLAG_BLOCKED) != 0);
+	return (updateFlags & IGSC_FW_UPDATE_FLAG_BLOCKED) != 0 ? InbandFwUpdateState::BLOCKED
+															: InbandFwUpdateState::ENABLED;
 }
 
 /**

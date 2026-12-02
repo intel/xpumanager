@@ -29,6 +29,15 @@ enum GfxFwStatus
 	UNKNOWN
 };
 
+/// Whether the GSC firmware takes a firmware update from the host (in-band), as igsc_device_fw_update_status()
+/// reports it.
+enum class InbandFwUpdateState
+{
+	ENABLED, // the update status was read and does not block an update
+	BLOCKED, // the update status carries IGSC_FW_UPDATE_FLAG_BLOCKED
+	UNKNOWN, // the update status could not be read, e.g. the GSC firmware predates the query
+};
+
 /// What one IGSC session reports about the GFX firmware.
 struct GfxFirmwareInfo
 {
@@ -79,6 +88,7 @@ public:
 	std::vector<pci_addr_mei_device> getPCIAddrAndMeiDevices();
 	GfxFirmwareInfo readGfxFirmware(const std::string &meiPath);
 	std::string getGfxFirmwareStatus(const std::string &meiPath);
+	[[nodiscard]] static InbandFwUpdateState readInbandFwUpdateState(const std::string &meiPath);
 	GfxFwStatus getGfxFwStatus(std::string meiPath);
 	int firmware_check_hw_config(struct igsc_device_handle *handle, std::vector<char> &buffer);
 	const char *transGfxFwStatusToString(GfxFwStatus status);

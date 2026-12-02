@@ -483,6 +483,28 @@ int cmdUpdateFW::run(arg_struct *args)
 		return ZE_RESULT_ERROR_UNKNOWN;
 	}
 
+	// The GSC firmware of each device is asked once, before anything is flashed, whether it takes an in-band
+	// firmware update; see firmware::checkInbandUpdateEnabled(). A device that refuses one takes no update of
+	// any type, so it is left out of both passes of a composite update, and the update of the other devices
+	// goes on. A device in flash override mode has no GSC MEI node to ask, so an FDO update is not checked.
+	const bool isFdo = !STRCASECMP(fwInfo.firmwareType.c_str(), "fdo") || (isComposite && fwInfo.fdoOnly);
+	std::vector<devInfo *> blocked;
+	if (!isFdo) {
+		for (devInfo *target : targets) {
+			if (firmware::checkInbandUpdateEnabled(target->index, target->dev->getPCI()) != ZE_RESULT_SUCCESS) {
+				blocked.push_back(target);
+			}
+		}
+	}
+	if (!blocked.empty()) {
+		firstError = ZE_RESULT_ERROR_NOT_AVAILABLE;
+		std::erase_if(
+			targets, [&blocked](const devInfo *target) { return std::ranges::find(blocked, target) != blocked.end(); });
+		if (targets.empty()) {
+			return ZE_RESULT_ERROR_NOT_AVAILABLE;
+		}
+	}
+
 	// Count the total number of threads as this will come in handy later, and lay out the result of every
 	// update before any worker starts, so the vector is never resized while the workers write to it.
 	const std::string passName = isComposite ? "GPU components" : fwInfo.firmwareType;
@@ -556,6 +578,11 @@ int cmdUpdateFW::run(arg_struct *args)
 	size_t amcLines = 0;
 	if (isComposite && !fwInfo.fdoOnly) {
 		std::vector<devInfo *> amcDevices = oneDevicePerAmc(deviceList);
+		// An AMC belongs to one GPU, the one its I2C bus hangs off; it is not flashed when that GPU refuses an
+		// in-band firmware update
+		std::erase_if(amcDevices, [&blocked](const devInfo *device) {
+			return std::ranges::find(blocked, device) != blocked.end();
+		});
 
 		amcLines = amcDevices.size();
 		progressBegin(static_cast<int>(amcLines));
@@ -594,6 +621,11 @@ int cmdUpdateFW::run(arg_struct *args)
 	progressEnd();
 	if (totalThreads > 0 || amcLines > 0) {
 		PRINT("\n"); // Move the cursor to the next line after the last progress bar
+	}
+
+	// Devices refused before the update started go after the ones the update ran on
+	for (const devInfo *device : blocked) {
+		results.push_back({device->index, device->dev->getPCI()->getBDFStr(), fwInfo.firmwareType.c_str(), false});
 	}
 
 	// With more than one update their errors interleave, so say per device how each one ended.

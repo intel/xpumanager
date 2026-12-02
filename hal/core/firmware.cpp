@@ -672,6 +672,46 @@ ze_result_t firmware::getAmcSvnState(const char *bdfStr, amcSvnState *state)
 }
 
 /**
+ * @brief Refuses a firmware update when the GSC firmware of the device has in-band firmware update disabled
+ *
+ * Every update xpu-smi runs is in-band: from the host, through Level Zero Sysman, IGSC or the AMC
+ * over PLDM. The GSC firmware of the GPU says whether it allows one, see
+ * gscupd::readInbandFwUpdateState(). The platform owner sets this, so --force does not override it,
+ * and it applies to every firmware type, including the AMC and the components of a composite package.
+ * The caller asks once per device before it flashes anything, rather than once per update pass or
+ * component; a device in flash override mode has no GSC MEI node to ask and is not checked.
+ *
+ * When the GSC cannot say, for instance because its firmware predates the query or the device has no
+ * GSC MEI node, the update goes ahead, as it did before the query existed.
+ *
+ * @param [in] deviceIndex Index of the device, for the error message
+ * @param [in] p           PCI properties of the device
+ * @retval ZE_RESULT_SUCCESS             In-band firmware update is enabled, or the GSC cannot say
+ * @retval ZE_RESULT_ERROR_NOT_AVAILABLE In-band firmware update is disabled on the device
+ */
+ze_result_t firmware::checkInbandUpdateEnabled(uint32_t deviceIndex, pci *p)
+{
+	TRACING();
+	if (p == nullptr) {
+		DBG("No PCI device to read the in-band firmware update state from, updating anyway\n");
+		return ZE_RESULT_SUCCESS;
+	}
+
+	switch (gscupd::readInbandFwUpdateState(p->getMeiDevicePath())) {
+	case InbandFwUpdateState::BLOCKED:
+		ERR("Cannot update the firmware of device {} ({}): in-band firmware update is disabled on it.\n", deviceIndex,
+			p->getBDFStr());
+		return ZE_RESULT_ERROR_NOT_AVAILABLE;
+	case InbandFwUpdateState::UNKNOWN:
+		DBG("In-band firmware update state of {} is unknown, updating anyway\n", p->getBDFStr());
+		break;
+	case InbandFwUpdateState::ENABLED:
+		break;
+	}
+	return ZE_RESULT_SUCCESS;
+}
+
+/**
  * @brief Updates firmware with the provided firmware information
  *
  * This function performs a firmware update operation using the information

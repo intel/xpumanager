@@ -13,6 +13,7 @@
 #include "gscupd.h"
 #include "sysmanupd.h"
 #include "utility/scope_exit.h"
+#include <algorithm>
 #include <cstddef>
 #include <cstdlib>
 #include <fstream>
@@ -56,6 +57,9 @@ struct IgscMockState
 	uint32_t flashedSize = 0;
 	const void *flashedData = nullptr;
 	char flashedFirstByte = 0;
+	std::vector<int> updateStatusResults; // result of each igsc_device_fw_update_status() call, the last one repeats
+	uint32_t updateFlags = 0;
+	int updateStatusCalls = 0;
 };
 
 IgscMockState mock;
@@ -256,6 +260,20 @@ extern "C" int __wrap_igsc_device_fwdata_version2(igsc_device_handle *, igsc_fwd
 	return mock.deviceVersionResult;
 }
 
+/** @brief Mock: IGSC firmware update status, answering with the next result in updateStatusResults */
+extern "C" int __wrap_igsc_device_fw_update_status(igsc_device_handle *, uint32_t *fwStatus, uint32_t *fwFlags)
+{
+	const size_t call = static_cast<size_t>(mock.updateStatusCalls++);
+	const int result = mock.updateStatusResults.empty()
+						   ? IGSC_SUCCESS
+						   : mock.updateStatusResults[std::min(call, mock.updateStatusResults.size() - 1)];
+	if (result == IGSC_SUCCESS) {
+		*fwStatus = 0;
+		*fwFlags = mock.updateFlags;
+	}
+	return result;
+}
+
 /** @brief Mock: Level Zero firmware properties, always available */
 extern "C" ze_result_t __wrap_zesFirmwareGetProperties(zes_firmware_handle_t, zes_firmware_properties_t *)
 {
@@ -338,6 +356,73 @@ TEST_CASE("GFX firmware status is unknown when IGSC cleanup fails")
 	CHECK(mock.initCalls == 1);
 	CHECK(mock.versionCalls == 1);
 	CHECK(mock.statusCalls == 1);
+	CHECK(mock.closeCalls == 1);
+}
+
+TEST_CASE("In-band firmware update state is unknown without an MEI device path")
+{
+	resetMock();
+
+	CHECK(gscupd::readInbandFwUpdateState("") == InbandFwUpdateState::UNKNOWN);
+	CHECK(mock.initCalls == 0);
+	CHECK(mock.updateStatusCalls == 0);
+}
+
+TEST_CASE("In-band firmware update state is unknown when IGSC device initialization fails")
+{
+	resetMock();
+	mock.initResult = IGSC_ERROR_DEVICE_NOT_FOUND;
+
+	CHECK(gscupd::readInbandFwUpdateState(MEI_DEVICE_PATH) == InbandFwUpdateState::UNKNOWN);
+	CHECK(mock.initCalls == 1);
+	CHECK(mock.updateStatusCalls == 0);
+	CHECK(mock.closeCalls == 0);
+}
+
+TEST_CASE("In-band firmware update is blocked only when the GSC sets the blocked flag")
+{
+	struct Row
+	{
+		uint32_t flags;
+		InbandFwUpdateState expected;
+	};
+	const Row rows[] = {
+		{0, InbandFwUpdateState::ENABLED},
+		{IGSC_FW_UPDATE_FLAG_IN_PROGRESS, InbandFwUpdateState::ENABLED},
+		{IGSC_FW_UPDATE_FLAG_BLOCKED, InbandFwUpdateState::BLOCKED},
+		{IGSC_FW_UPDATE_FLAG_IN_PROGRESS | IGSC_FW_UPDATE_FLAG_BLOCKED, InbandFwUpdateState::BLOCKED},
+	};
+	for (const Row &row : rows) {
+		CAPTURE(row.flags);
+		resetMock();
+		mock.updateFlags = row.flags;
+
+		CHECK(gscupd::readInbandFwUpdateState(MEI_DEVICE_PATH) == row.expected);
+		CHECK(mock.updateStatusCalls == 1);
+		CHECK(mock.closeCalls == 1);
+	}
+}
+
+TEST_CASE("In-band firmware update state is unknown when the GSC firmware cannot report it")
+{
+	resetMock();
+	// GSC firmware that predates the update status query answers it with an error
+	mock.updateStatusResults = {IGSC_ERROR_PROTOCOL};
+	mock.updateFlags = IGSC_FW_UPDATE_FLAG_BLOCKED;
+
+	CHECK(gscupd::readInbandFwUpdateState(MEI_DEVICE_PATH) == InbandFwUpdateState::UNKNOWN);
+	CHECK(mock.updateStatusCalls == 1);
+	CHECK(mock.closeCalls == 1);
+}
+
+TEST_CASE("In-band firmware update state is read again while the GSC is busy")
+{
+	resetMock();
+	mock.updateStatusResults = {IGSC_ERROR_BUSY, IGSC_SUCCESS};
+	mock.updateFlags = IGSC_FW_UPDATE_FLAG_BLOCKED;
+
+	CHECK(gscupd::readInbandFwUpdateState(MEI_DEVICE_PATH) == InbandFwUpdateState::BLOCKED);
+	CHECK(mock.updateStatusCalls == 2);
 	CHECK(mock.closeCalls == 1);
 }
 

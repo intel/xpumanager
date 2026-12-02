@@ -20,6 +20,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 namespace {
@@ -42,7 +43,10 @@ struct MockState
 	bool meiListed = false;						 // the IGSC iterator has returned meiPath
 	int meiListings = 0;						 // IGSC device iterations started
 	int gscVersionResult = IGSC_SUCCESS;		 // result of IGSC's GFX firmware version query over meiPath
-	int gscQueries = 0;							 // IGSC sessions opened to query the GSC
+	int gscQueries = 0;							 // IGSC GFX firmware version queries of the GSC
+	int updateStatusResult = IGSC_SUCCESS;		 // result of IGSC's firmware update status query
+	uint32_t updateFlags = 0;					 // firmware update flags the GSC reports
+	int updateStatusQueries = 0;				 // calls of igsc_device_fw_update_status
 	int flashCalls = 0;							 // calls of zesFirmwareFlash
 	bool deviceStateExtension = true;			 // the driver advertises ZES_DEVICE_EXT_STATE_NAME
 	ze_result_t stateResult = ZE_RESULT_SUCCESS; // result of zesDeviceGetState
@@ -280,7 +284,6 @@ extern "C" void __wrap_igsc_device_iterator_destroy(igsc_device_iterator *) {}
  */
 extern "C" int __wrap_igsc_device_init_by_device(igsc_device_handle *handle, const char *)
 {
-	++mock.gscQueries;
 	handle->ctx = reinterpret_cast<igsc_lib_ctx *>(&contextStorage);
 	return IGSC_SUCCESS;
 }
@@ -290,7 +293,28 @@ extern "C" int __wrap_igsc_device_init_by_device(igsc_device_handle *handle, con
  *
  * @return int mock.gscVersionResult
  */
-extern "C" int __wrap_igsc_device_fw_version(igsc_device_handle *, igsc_fw_version *) { return mock.gscVersionResult; }
+extern "C" int __wrap_igsc_device_fw_version(igsc_device_handle *, igsc_fw_version *)
+{
+	++mock.gscQueries;
+	return mock.gscVersionResult;
+}
+
+/**
+ * @brief Mock: IGSC firmware update status query, which says whether in-band firmware update is blocked
+ *
+ * @param [out] fwStatus Status of the last update, always 0
+ * @param [out] fwFlags  mock.updateFlags
+ * @return int mock.updateStatusResult
+ */
+extern "C" int __wrap_igsc_device_fw_update_status(igsc_device_handle *, uint32_t *fwStatus, uint32_t *fwFlags)
+{
+	++mock.updateStatusQueries;
+	if (mock.updateStatusResult == IGSC_SUCCESS) {
+		*fwStatus = 0;
+		*fwFlags = mock.updateFlags;
+	}
+	return mock.updateStatusResult;
+}
 
 /**
  * @brief Mock: status of the last GSC request
@@ -669,6 +693,94 @@ TEST_CASE("Updates other than FDO do not check for flash override mode")
 
 	CHECK(updateType("GFX", errors) == ZE_RESULT_ERROR_INVALID_SIZE);
 	CHECK(mock.stateQueries == 0);
+}
+
+/**
+ * @brief Asks whether the mocked device takes an in-band firmware update, as updatefw does before it flashes
+ *
+ * @param [out] errors Every message the check logged
+ * @return ze_result_t What firmware::checkInbandUpdateEnabled() returned
+ */
+static ze_result_t checkInband(std::string &errors)
+{
+	const auto deviceHandle = reinterpret_cast<zes_device_handle_t>(&deviceStorage);
+	device dev;
+	REQUIRE(dev.getPCI()->init(deviceHandle) == ZE_RESULT_SUCCESS);
+
+	auto sink = std::make_shared<CaptureSink>();
+	Logger::instance().setSink(sink);
+	ScopeExit restoreSink{[] { Logger::instance().setSink(nullptr); }};
+
+	const ze_result_t result = firmware::checkInbandUpdateEnabled(DEVICE_INDEX, dev.getPCI());
+	errors = sink->str();
+	return result;
+}
+
+TEST_CASE("A device whose GSC firmware has in-band firmware update disabled is refused")
+{
+	mock = {};
+	mock.updateFlags = IGSC_FW_UPDATE_FLAG_BLOCKED;
+	std::string errors;
+
+	CHECK(checkInband(errors) == ZE_RESULT_ERROR_NOT_AVAILABLE);
+	CHECK(errors.find("Cannot update the firmware of device 3 (0000:03:00.0): in-band firmware update is "
+					  "disabled on it.") != std::string::npos);
+	CHECK(mock.updateStatusQueries == 1);
+}
+
+TEST_CASE("A device is updated when in-band firmware update is enabled or its state is unknown")
+{
+	struct Row
+	{
+		const char *name;
+		int result;
+		uint32_t flags;
+	};
+	const Row rows[] = {
+		{"enabled", IGSC_SUCCESS, 0},
+		{"update in progress", IGSC_SUCCESS, IGSC_FW_UPDATE_FLAG_IN_PROGRESS},
+		{"GSC firmware without the query", IGSC_ERROR_PROTOCOL, IGSC_FW_UPDATE_FLAG_BLOCKED},
+	};
+	for (const Row &row : rows) {
+		CAPTURE(row.name);
+		mock = {};
+		mock.updateStatusResult = row.result;
+		mock.updateFlags = row.flags;
+		std::string errors;
+
+		CHECK(checkInband(errors) == ZE_RESULT_SUCCESS);
+		CHECK(errors.empty());
+		CHECK(mock.updateStatusQueries == 1);
+	}
+}
+
+TEST_CASE("A device without a GSC MEI node is not asked for its in-band firmware update state")
+{
+	mock = {};
+	mock.meiPath.clear();
+	mock.updateFlags = IGSC_FW_UPDATE_FLAG_BLOCKED;
+	std::string errors;
+
+	CHECK(checkInband(errors) == ZE_RESULT_SUCCESS);
+	CHECK(mock.updateStatusQueries == 0);
+}
+
+TEST_CASE("A firmware update leaves the in-band firmware update state to its caller")
+{
+	// updatefw asks once per device before it flashes anything, so neither a firmware type nor a pass or
+	// component of a composite package asks again
+	for (const char *type : {"GFX", "GFX_DATA", "OP_CODE", "FAN_TABLE", "VR_CONFIG", "AMC", "FDO", "COMPOSITE"}) {
+		CAPTURE(type);
+		mock = {};
+		mock.names = {"GFX", "OptionROM", "FDO"};
+		mock.stateFlags = ZES_DEVICE_STATE_EXT_FLAG_FLASH_OVERRIDE;
+		mock.updateFlags = IGSC_FW_UPDATE_FLAG_BLOCKED;
+		std::string errors;
+
+		std::ignore = updateType(type, errors);
+		CHECK(errors.find("in-band firmware update is disabled") == std::string::npos);
+		CHECK(mock.updateStatusQueries == 0);
+	}
 }
 
 TEST_CASE("pci::init calls inside a MeiDeviceListScope share one MEI device listing")
