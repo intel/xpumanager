@@ -13,6 +13,7 @@
 
 #include "cmd_config.h"
 #include "device.h"
+#include "firmware.h" // for igsc_lib.h, which only builds with the warning settings fwupd.h gives it
 #include "utility/logger/logger.h"
 #include "utility/logger/ostream_sink.h"
 #include "utility/scope_exit.h"
@@ -27,6 +28,7 @@
 #include <sstream>
 #include <streambuf>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // Defined by the xpu-smi executable; cmds.h declares it extern.
@@ -708,5 +710,359 @@ TEST_SUITE("cmdConfig::power")
 		CHECK(jsonEmpty.at("pl_card_burst") == 0);
 		CHECK(jsonEmpty.at("pl_card_peak") == 0);
 		CHECK(jsonEmpty.at("power_valid_range") == "1 to 660");
+	}
+}
+
+/**
+ * @brief Mock: IGSC device iterator creation. With the next two it keeps IGSC off the host: giving a test device its
+ *        PCI address makes pci::initFromAddress() look for the device's MEI path among the MEI devices IGSC lists.
+ *
+ * @param [out] iter The fake iterator
+ * @return int Always IGSC_SUCCESS
+ */
+extern "C" int __wrap_igsc_device_iterator_create(igsc_device_iterator **iter)
+{
+	*iter = fakeHandle<igsc_device_iterator *>(3);
+	return IGSC_SUCCESS;
+}
+
+/**
+ * @brief Mock: IGSC device iteration on a host without MEI devices
+ *
+ * @return int Always IGSC_ERROR_DEVICE_NOT_FOUND
+ */
+extern "C" int __wrap_igsc_device_iterator_next(igsc_device_iterator *, igsc_device_info *)
+{
+	return IGSC_ERROR_DEVICE_NOT_FOUND;
+}
+
+/** @brief Mock: IGSC device iterator release, nothing to release */
+extern "C" void __wrap_igsc_device_iterator_destroy(igsc_device_iterator *) {}
+
+namespace {
+
+/** @brief Above the largest pid_max Linux allows, so no process has this ID. */
+constexpr uint32_t NO_SUCH_PID = 4194305U;
+
+/** @brief PCI address of the GPU that TestGpu sets up. */
+constexpr zes_pci_address_t TEST_GPU_ADDRESS{.domain = 0U, .bus = 7U, .device = 0U, .function = 0U};
+
+/** @brief TEST_GPU_ADDRESS as the BDF that the device reports, which the messages and the lookups get. */
+constexpr std::string_view TEST_GPU_BDF = "0000:07:00.0";
+
+/**
+ * @brief GPU 3 at TEST_GPU_ADDRESS, without Level Zero handles: its index and its BDF are all that
+ *        cmdConfig::checkColdResetPreconditions() reads of a device.
+ */
+struct TestGpu
+{
+	device dev;								  ///< Knows nothing but its PCI address
+	devInfo info{3U, &dev, nullptr, nullptr}; ///< What cmdConfig::checkColdResetPreconditions() takes
+
+	/**
+	 * @brief Gives the device its PCI address.
+	 *
+	 * pci::initFromAddress() also looks for the device's MEI path, which the wrapped IGSC device iterator leaves
+	 * empty.
+	 */
+	TestGpu() { dev.getPCI()->initFromAddress(TEST_GPU_ADDRESS); }
+};
+
+/** @brief What the fake lookups of cmdConfig::checkColdResetPreconditions() return, and how often each was called. */
+struct FakeSystemState
+{
+	SlotPowerInfo slot;				 ///< What the slot lookup returns
+	std::vector<uint32_t> processes; ///< What the process lookup returns
+	std::vector<std::string> peers;	 ///< What the slot peer lookup returns
+	std::size_t slotLookups = 0;	 ///< Calls of the slot lookup
+	std::size_t processLookups = 0;	 ///< Calls of the process lookup
+	std::size_t peerLookups = 0;	 ///< Calls of the slot peer lookup
+};
+
+/**
+ * @brief The state the fake lookups read.
+ *
+ * @return The one FakeSystemState of this test program.
+ */
+FakeSystemState &fakeSystem()
+{
+	static FakeSystemState state;
+	return state;
+}
+
+/**
+ * @brief Sets the two overrides of --coldreset the way their command line options do.
+ *
+ * @param[in] ignoreGpuUserProcesses Whether --ignore-gpu-user-processes is given.
+ * @param[in] forceResetGpus         Whether --force-reset-gpus is given.
+ */
+void setOverrides(bool ignoreGpuUserProcesses, bool forceResetGpus)
+{
+	cmdConfig::setConfigOption(configCmdType::IGNORE_GPU_USER_PROCESSES, "", ignoreGpuUserProcesses);
+	cmdConfig::setConfigOption(configCmdType::FORCE_RESET_GPUS, "", forceResetGpus);
+}
+
+/**
+ * @brief Starts a test on a system whose GPU slot is in the given state, with no processes, no other devices and no
+ *        override given.
+ *
+ * @param[in] support         Verdict of the slot lookup.
+ * @param[in] powerController Slot Capabilities: Power Controller Present.
+ * @param[in] hotPlugCapable  Slot Capabilities: Hot-Plug Capable.
+ * @return fakeSystem(), for the test to add processes and devices to.
+ */
+FakeSystemState &resetFakeSystem(SlotPowerSupport support, bool powerController, bool hotPlugCapable)
+{
+	setOverrides(false, false);
+	FakeSystemState &state = fakeSystem();
+	state = FakeSystemState{};
+	state.slot.rootPortBdf = "0000:00:1b.4";
+	state.slot.physicalSlot = 24U;
+	state.slot.support = support;
+	state.slot.powerController = powerController;
+	state.slot.hotPlugCapable = hotPlugCapable;
+	return state;
+}
+
+/**
+ * @brief Fake ColdResetLookups::slotPower.
+ *
+ * @param[in] gpuBdf The BDF looked up, which must be the test GPU's.
+ * @return fakeSystem().slot
+ */
+SlotPowerInfo fakeSlotPower(const std::string &gpuBdf)
+{
+	CHECK(gpuBdf == TEST_GPU_BDF);
+	++fakeSystem().slotLookups;
+	return fakeSystem().slot;
+}
+
+/**
+ * @brief Fake ColdResetLookups::gpuProcesses.
+ *
+ * @param[in] gpuBdf The BDF looked up, which must be the test GPU's.
+ * @return fakeSystem().processes
+ */
+std::vector<uint32_t> fakeGpuProcesses(const std::string &gpuBdf)
+{
+	CHECK(gpuBdf == TEST_GPU_BDF);
+	++fakeSystem().processLookups;
+	return fakeSystem().processes;
+}
+
+/**
+ * @brief Fake ColdResetLookups::slotPeers.
+ *
+ * @param[in] gpuBdf The BDF looked up, which must be the test GPU's.
+ * @return fakeSystem().peers
+ */
+std::vector<std::string> fakeSlotPeers(const std::string &gpuBdf)
+{
+	CHECK(gpuBdf == TEST_GPU_BDF);
+	++fakeSystem().peerLookups;
+	return fakeSystem().peers;
+}
+
+/** @brief Lookups that read fakeSystem(). */
+constexpr ColdResetLookups FAKE_LOOKUPS{
+	.slotPower = fakeSlotPower,
+	.gpuProcesses = fakeGpuProcesses,
+	.slotPeers = fakeSlotPeers,
+};
+
+/**
+ * @brief Checks that the slot verdict in fakeSystem() stops the cold reset with @p expected and prints exactly
+ *        @p message, whatever the overrides, without looking up processes or devices.
+ *
+ * Gives fakeSystem() a process using the GPU and another device on its slot, so that only the slot verdict can stop
+ * the reset, and counts its lookups from zero for each combination of overrides. Leaves no override set.
+ *
+ * @param[in] expected The result cmdConfig::checkColdResetPreconditions() must return.
+ * @param[in] message  The only text it may print.
+ */
+void checkStopsFirst(ze_result_t expected, const std::string &message)
+{
+	TestGpu gpu;
+	FakeSystemState &fake = fakeSystem();
+	fake.processes = {NO_SUCH_PID};
+	fake.peers = {"0000:08:00.0"};
+	for (const bool ignoreProcesses : {false, true}) {
+		for (const bool force : {false, true}) {
+			CAPTURE(ignoreProcesses);
+			CAPTURE(force);
+			setOverrides(ignoreProcesses, force);
+			fake.processLookups = 0U;
+			fake.peerLookups = 0U;
+			const StderrCapture capture;
+			CHECK(cmdConfig::checkColdResetPreconditions(&gpu.info, FAKE_LOOKUPS) == expected);
+			CHECK(capture.text() == message);
+			CHECK(fake.processLookups == 0U);
+			CHECK(fake.peerLookups == 0U);
+		}
+	}
+	setOverrides(false, false);
+}
+
+} // namespace
+
+TEST_SUITE("cmdConfig::checkColdResetPreconditions")
+{
+	TEST_CASE("processes using the GPU stop the cold reset unless they are ignored")
+	{
+		TestGpu gpu;
+		FakeSystemState &fake = resetFakeSystem(SlotPowerSupport::Supported, true, true);
+		fake.processes = {NO_SUCH_PID};
+		fake.peers = {"0000:08:00.0"};
+		const StderrCapture capture;
+		CHECK(cmdConfig::checkColdResetPreconditions(&gpu.info, FAKE_LOOKUPS) == ZE_RESULT_ERROR_HANDLE_OBJECT_IN_USE);
+		CHECK(capture.text() ==
+			  "[Error] Cold reset aborted: 1 process(es) are currently using GPU 3 (0000:07:00.0):\n"
+			  "[Error]   PID 4194305 (<unknown>)\n"
+			  "[Error] Terminate these processes and re-run, or pass --ignore-gpu-user-processes to\nproceed.\n");
+		CHECK(fake.peerLookups == 0U);
+	}
+
+	TEST_CASE("other devices on the GPU's slot stop the cold reset unless it is forced")
+	{
+		TestGpu gpu;
+		FakeSystemState &fake = resetFakeSystem(SlotPowerSupport::Supported, true, true);
+		fake.processes = {NO_SUCH_PID};
+		fake.peers = {"0000:08:00.0"};
+		setOverrides(true, false);
+		const StderrCapture capture;
+		CHECK(cmdConfig::checkColdResetPreconditions(&gpu.info, FAKE_LOOKUPS) == ZE_RESULT_ERROR_NOT_AVAILABLE);
+		CHECK(capture.text() ==
+			  "[Error] Cold reset aborted: 1 other PCI device(s) share the PCIe slot with GPU 3 (0000:07:00.0)\n"
+			  "and would be reset by this operation:\n"
+			  "[Error]   0000:08:00.0\n"
+			  "[Error] Pass --force-reset-gpus to proceed and reset all listed devices.\n");
+		CHECK(fake.processLookups == 0U);
+	}
+
+	TEST_CASE("with both overrides, a slot that can be power-cycled is reset without looking up processes or devices")
+	{
+		TestGpu gpu;
+		FakeSystemState &fake = resetFakeSystem(SlotPowerSupport::Supported, true, true);
+		fake.processes = {NO_SUCH_PID};
+		fake.peers = {"0000:08:00.0"};
+		setOverrides(true, true);
+		const StderrCapture capture;
+		CHECK(cmdConfig::checkColdResetPreconditions(&gpu.info, FAKE_LOOKUPS) == ZE_RESULT_SUCCESS);
+		CHECK(capture.text().empty());
+		CHECK(fake.slotLookups == 1U);
+		CHECK(fake.processLookups == 0U);
+		CHECK(fake.peerLookups == 0U);
+	}
+
+	TEST_CASE("a slot that can be power-cycled is reset when no process uses the GPU and no device shares its slot")
+	{
+		TestGpu gpu;
+		FakeSystemState &fake = resetFakeSystem(SlotPowerSupport::Supported, true, true);
+		const StderrCapture capture;
+		CHECK(cmdConfig::checkColdResetPreconditions(&gpu.info, FAKE_LOOKUPS) == ZE_RESULT_SUCCESS);
+		CHECK(capture.text().empty());
+		CHECK(fake.slotLookups == 1U);
+		CHECK(fake.processLookups == 1U);
+		CHECK(fake.peerLookups == 1U);
+	}
+
+	TEST_CASE("with no process on the GPU, another device on its slot still stops the cold reset")
+	{
+		TestGpu gpu;
+		FakeSystemState &fake = resetFakeSystem(SlotPowerSupport::Supported, true, true);
+		fake.peers = {"0000:08:00.0"};
+		const StderrCapture capture;
+		CHECK(cmdConfig::checkColdResetPreconditions(&gpu.info, FAKE_LOOKUPS) == ZE_RESULT_ERROR_NOT_AVAILABLE);
+		CHECK_MESSAGE(
+			capture.text().starts_with("[Error] Cold reset aborted: 1 other PCI device(s) share the PCIe slot "),
+			capture.text());
+		CHECK(fake.processLookups == 1U);
+		CHECK(fake.peerLookups == 1U);
+	}
+
+	TEST_CASE("forcing the reset of the other devices on the slot does not ignore the processes using the GPU")
+	{
+		TestGpu gpu;
+		FakeSystemState &fake = resetFakeSystem(SlotPowerSupport::Supported, true, true);
+		fake.processes = {NO_SUCH_PID};
+		fake.peers = {"0000:08:00.0"};
+		setOverrides(false, true);
+		const StderrCapture capture;
+		CHECK(cmdConfig::checkColdResetPreconditions(&gpu.info, FAKE_LOOKUPS) == ZE_RESULT_ERROR_HANDLE_OBJECT_IN_USE);
+		CHECK_MESSAGE(
+			capture.text().starts_with("[Error] Cold reset aborted: 1 process(es) are currently using GPU 3 "),
+			capture.text());
+		CHECK(fake.processLookups == 1U);
+		CHECK(fake.peerLookups == 0U);
+	}
+
+	// XPUM-1688: on a root port without slot power control, --coldreset listed the card's own functions and told the
+	// user to pass --force-reset-gpus, which then failed with "not supported".
+	TEST_CASE("a slot without power control is not supported, before processes and devices are looked up")
+	{
+		TestGpu gpu;
+		for (const bool ignoreProcesses : {false, true}) {
+			for (const bool force : {false, true}) {
+				CAPTURE(ignoreProcesses);
+				CAPTURE(force);
+				FakeSystemState &fake = resetFakeSystem(SlotPowerSupport::NoPowerController, false, false);
+				fake.processes = {NO_SUCH_PID};
+				fake.peers = {"0000:08:00.0"};
+				setOverrides(ignoreProcesses, force);
+				const StderrCapture capture;
+				CHECK(cmdConfig::checkColdResetPreconditions(&gpu.info, FAKE_LOOKUPS) ==
+					  ZE_RESULT_ERROR_UNSUPPORTED_FEATURE);
+				CHECK(capture.text() == "[Error] Cold reset is not supported on GPU 3 (0000:07:00.0): PCIe root port "
+										"0000:00:1b.4 cannot power-cycle its slot (SltCap PwrCtrl- HotPlug-).\n");
+				CHECK(fake.slotLookups == 1U);
+				CHECK(fake.processLookups == 0U);
+				CHECK(fake.peerLookups == 0U);
+			}
+		}
+	}
+
+	TEST_CASE("the message names the slot capability the root port lacks")
+	{
+		TestGpu gpu;
+		resetFakeSystem(SlotPowerSupport::NoPowerController, true, false);
+		{
+			const StderrCapture capture;
+			CHECK(cmdConfig::checkColdResetPreconditions(&gpu.info, FAKE_LOOKUPS) ==
+				  ZE_RESULT_ERROR_UNSUPPORTED_FEATURE);
+			CHECK_MESSAGE(capture.text().ends_with("(SltCap PwrCtrl+ HotPlug-).\n"), capture.text());
+		}
+		resetFakeSystem(SlotPowerSupport::NoPowerController, false, true);
+		const StderrCapture capture;
+		CHECK(cmdConfig::checkColdResetPreconditions(&gpu.info, FAKE_LOOKUPS) == ZE_RESULT_ERROR_UNSUPPORTED_FEATURE);
+		CHECK_MESSAGE(capture.text().ends_with("(SltCap PwrCtrl- HotPlug+).\n"), capture.text());
+	}
+
+	TEST_CASE("a slot that xpu-smi has no power control for is not supported either")
+	{
+		// The root port has a power controller and supports hot-plug, but the kernel offers no power control.
+		resetFakeSystem(SlotPowerSupport::NoSlotControl, true, true).slot.powerControl = "/sys/bus/pci/slots/24/power";
+		checkStopsFirst(ZE_RESULT_ERROR_UNSUPPORTED_FEATURE,
+						"[Error] Cold reset is not supported on GPU 3 (0000:07:00.0): the slot of PCIe root port "
+						"0000:00:1b.4 has no power control at /sys/bus/pci/slots/24/power.\n");
+
+		// What the Windows OS layer reports: nothing was looked for.
+		resetFakeSystem(SlotPowerSupport::NoSlotControl, false, false).slot.rootPortBdf.clear();
+		checkStopsFirst(ZE_RESULT_ERROR_UNSUPPORTED_FEATURE,
+						"[Error] Cold reset is not supported on GPU 3 (0000:07:00.0): xpu-smi has no power control for "
+						"its PCIe slot on this system.\n");
+	}
+
+	TEST_CASE("slot capabilities that cannot be read stop the cold reset as an unknown error")
+	{
+		// Without root privileges, the root port's config space reads end before its PCI Express capability.
+		resetFakeSystem(SlotPowerSupport::Unknown, false, false);
+		checkStopsFirst(
+			ZE_RESULT_ERROR_UNKNOWN,
+			"[Error] Cold reset aborted: could not read the slot capabilities of PCIe root port "
+			"0000:00:1b.4 above GPU 3 (0000:07:00.0); reading them needs root privileges (CAP_SYS_ADMIN).\n");
+
+		resetFakeSystem(SlotPowerSupport::Unknown, false, false).slot.rootPortBdf.clear();
+		checkStopsFirst(ZE_RESULT_ERROR_UNKNOWN,
+						"[Error] Cold reset aborted: could not find the PCIe root port above GPU 3 (0000:07:00.0).\n");
 	}
 }

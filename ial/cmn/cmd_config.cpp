@@ -775,8 +775,9 @@ void cmdConfig::help(HELP helpType)
 				"When SR-IOV is disabled, please add \"pci=realloc=on\" into Linux kernel command line parameters"));
 	helpList.push_back(helpCmd(HEADING, "--coldreset                 Cold reset device via PCIe slot power cycle"));
 	helpList.push_back(helpCmd(SUB_HEADING, "Device must be addressed by PCI BDF (e.g. 0000:4d:00.0), not by device "
-											"ID. Aborts if processes are using the GPU or if other devices share "
-											"the PCIe slot. Override with the flags below."));
+											"ID. The PCIe slot must support power control. Aborts if processes are "
+											"using the GPU or if other devices share the PCIe slot; override these "
+											"two checks with the flags below."));
 	helpList.push_back(
 		helpCmd(HEADING, "--ignore-gpu-user-processes Proceed with --coldreset even if processes have the GPU open."));
 	helpList.push_back(
@@ -2364,10 +2365,94 @@ ze_result_t cmdConfig::setFanCurveRpm(devInfo *d)
 }
 
 /**
+ * @brief Checks whether --coldreset may go ahead on a GPU, and says why not when it may not.
+ *
+ * The GPU's PCIe slot must be one that xpu-smi can power-cycle. No override changes that, so it
+ * is checked first, and the overrides of the checks after it are not suggested. Then the reset
+ * aborts if processes are using the GPU (override with --ignore-gpu-user-processes) or if other
+ * PCI devices share the slot (override with --force-reset-gpus). Both overrides are read from
+ * the command's options.
+ *
+ * @param[in] d       The GPU: its index, as shown to the user, and its device, for the PCI BDF.
+ * @param[in] lookups Where the state of the system comes from; tests pass fakes.
+ * @retval ZE_RESULT_SUCCESS                    The cold reset may go ahead.
+ * @retval ZE_RESULT_ERROR_UNSUPPORTED_FEATURE  The GPU's slot cannot be power-cycled.
+ * @retval ZE_RESULT_ERROR_UNKNOWN              The slot's capabilities could not be read.
+ * @retval ZE_RESULT_ERROR_HANDLE_OBJECT_IN_USE Processes have the GPU open.
+ * @retval ZE_RESULT_ERROR_NOT_AVAILABLE        Other PCI devices share the GPU's slot.
+ */
+ze_result_t cmdConfig::checkColdResetPreconditions(devInfo *d, const ColdResetLookups &lookups)
+{
+	const uint32_t gpu = d->index;
+	const std::string bdf = d->dev->getBDFStr();
+
+	const SlotPowerInfo slot = lookups.slotPower(bdf);
+	if (slot.support == SlotPowerSupport::NoPowerController) {
+		ERR("Cold reset is not supported on GPU {} ({}): PCIe root port {} cannot power-cycle its slot "
+			"(SltCap PwrCtrl{} HotPlug{}).\n",
+			gpu, bdf, slot.rootPortBdf, slot.powerController ? '+' : '-', slot.hotPlugCapable ? '+' : '-');
+		return ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
+	}
+	if (slot.support == SlotPowerSupport::NoSlotControl) {
+		if (slot.powerControl.empty()) {
+			ERR("Cold reset is not supported on GPU {} ({}): xpu-smi has no power control for its PCIe slot on this "
+				"system.\n",
+				gpu, bdf);
+		} else {
+			ERR("Cold reset is not supported on GPU {} ({}): the slot of PCIe root port {} has no power control at "
+				"{}.\n",
+				gpu, bdf, slot.rootPortBdf, slot.powerControl);
+		}
+		return ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
+	}
+	if (slot.support == SlotPowerSupport::Unknown) {
+		if (slot.rootPortBdf.empty()) {
+			ERR("Cold reset aborted: could not find the PCIe root port above GPU {} ({}).\n", gpu, bdf);
+		} else {
+			ERR("Cold reset aborted: could not read the slot capabilities of PCIe root port {} above GPU {} ({}); "
+				"reading them needs root privileges (CAP_SYS_ADMIN).\n",
+				slot.rootPortBdf, gpu, bdf);
+		}
+		return ZE_RESULT_ERROR_UNKNOWN;
+	}
+
+	if (!configCmds[configCmdType::IGNORE_GPU_USER_PROCESSES].enabled) {
+		std::vector<uint32_t> pids = lookups.gpuProcesses(bdf);
+		if (!pids.empty()) {
+			ERR("Cold reset aborted: {} process(es) are currently using GPU {} ({}):\n", pids.size(), gpu, bdf);
+			for (uint32_t pid : pids) {
+				std::string procName = GETPROCESSNAME(pid);
+				ERR("  PID {} ({})\n", pid, procName.empty() ? "<unknown>" : procName.c_str());
+			}
+			ERR("Terminate these processes and re-run, or pass --ignore-gpu-user-processes to\n"
+				"proceed.\n");
+			return ZE_RESULT_ERROR_HANDLE_OBJECT_IN_USE;
+		}
+	}
+
+	if (!configCmds[configCmdType::FORCE_RESET_GPUS].enabled) {
+		std::vector<std::string> peers = lookups.slotPeers(bdf);
+		if (!peers.empty()) {
+			ERR("Cold reset aborted: {} other PCI device(s) share the PCIe slot with GPU {} ({})\n"
+				"and would be reset by this operation:\n",
+				peers.size(), gpu, bdf);
+			for (const auto &peerBdf : peers) {
+				ERR("  {}\n", peerBdf);
+			}
+			ERR("Pass --force-reset-gpus to proceed and reset all listed devices.\n");
+			return ZE_RESULT_ERROR_NOT_AVAILABLE;
+		}
+	}
+
+	return ZE_RESULT_SUCCESS;
+}
+
+/**
  * @brief Cold resets the device via PCIe slot power cycle.
  *
- * Aborts if processes are using the GPU (override with --ignore-gpu-user-processes)
- * or if other PCI devices share the slot (override with --force-reset-gpus).
+ * Aborts if the GPU's slot cannot be power-cycled, if processes are using the GPU
+ * (override with --ignore-gpu-user-processes) or if other PCI devices share the slot
+ * (override with --force-reset-gpus); see checkColdResetPreconditions().
  *
  * On success the process exits via std::_Exit(0) because the GPU has
  * disappeared and re-enumerated; outstanding Level Zero handles are no
@@ -2387,36 +2472,16 @@ ze_result_t cmdConfig::coldResetDevice(devInfo *d)
 		return ZE_RESULT_ERROR_INSUFFICIENT_PERMISSIONS;
 	}
 
+	static constexpr ColdResetLookups systemState{
+		.slotPower = getSlotPowerSupport,
+		.gpuProcesses = getGpuProcessesByBdf,
+		.slotPeers = getDevicesSharingSlotWith,
+	};
+	if (const ze_result_t allowed = checkColdResetPreconditions(d, systemState); allowed != ZE_RESULT_SUCCESS) {
+		return allowed;
+	}
+
 	const std::string bdfStr = d->dev->getBDFStr();
-
-	if (!configCmds[configCmdType::IGNORE_GPU_USER_PROCESSES].enabled) {
-		std::vector<uint32_t> pids = getGpuProcessesByBdf(bdfStr);
-		if (!pids.empty()) {
-			ERR("Cold reset aborted: {} process(es) are currently using GPU {} ({}):\n", pids.size(), d->index, bdfStr);
-			for (uint32_t pid : pids) {
-				std::string procName = GETPROCESSNAME(pid);
-				ERR("  PID {} ({})\n", pid, procName.empty() ? "<unknown>" : procName.c_str());
-			}
-			ERR("Terminate these processes and re-run, or pass --ignore-gpu-user-processes to\n"
-				"proceed.\n");
-			return ZE_RESULT_ERROR_HANDLE_OBJECT_IN_USE;
-		}
-	}
-
-	if (!configCmds[configCmdType::FORCE_RESET_GPUS].enabled) {
-		std::vector<std::string> peers = getDevicesSharingSlotWith(bdfStr);
-		if (!peers.empty()) {
-			ERR("Cold reset aborted: {} other PCI device(s) share the PCIe slot with GPU {} ({})\n"
-				"and would be reset by this operation:\n",
-				peers.size(), d->index, bdfStr);
-			for (const auto &peerBdf : peers) {
-				ERR("  {}\n", peerBdf);
-			}
-			ERR("Pass --force-reset-gpus to proceed and reset all listed devices.\n");
-			return ZE_RESULT_ERROR_NOT_AVAILABLE;
-		}
-	}
-
 	PRINT("Performing cold reset on GPU {} ({}). Please wait ...\n", d->index, bdfStr);
 
 	// Exiting between slot power off and re-enumeration leaves the GPU off the bus.

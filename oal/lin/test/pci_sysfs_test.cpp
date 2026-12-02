@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: MIT
  *
  * Unit tests for getPciSubsystemDeviceId(), isIntelGpu(), isRootComplexIntegrated(),
- * resetPciFunction(), getPciClassCode() and listLevelZeroGpus(). Each test builds a fake sysfs PCI device tree under a
- * scratch directory, so no GPU is required.
+ * resetPciFunction(), getPciClassCode(), listLevelZeroGpus() and listSlotPeers(). Each test builds a fake sysfs PCI
+ * device tree under a scratch directory, so no GPU is required.
  */
 
 // Empty in clang-tidy passes run without -Dwith_tests, where doctest is not on the include path.
@@ -14,6 +14,8 @@
 #include <doctest/doctest.h>
 
 #include "pci_sysfs.h"
+
+#include "bdf.h"
 
 #include <array>
 #include <cstdint>
@@ -642,6 +644,304 @@ TEST_CASE("countLevelZeroGpus: never reads config space")
 	addGpu(sysfs, "0000:03:00.0", "xe", true);
 	REQUIRE(::mkfifo((sysfs.root / "0000:03:00.0" / "config").c_str(), 0600) == 0);
 	CHECK(countLevelZeroGpus(sysfs.root) == 1);
+}
+
+namespace {
+
+constexpr const char *INTEL = "0x8086";
+constexpr const char *PCI_BRIDGE = "0x060400";
+
+/**
+ * @brief One entry of a fake sysfs device tree
+ */
+struct FakeFunction
+{
+	std::string path;	   ///< Directory below <root>/devices, e.g. "pci0000:00/0000:00:01.0"
+	std::string vendor;	   ///< Contents of the vendor attribute, e.g. "0x8086"; no attribute when empty
+	std::string classCode; ///< Contents of the class attribute, e.g. "0x060400"; no attribute when empty
+};
+
+/**
+ * @brief Lays out @p functions under <root>/devices, with <root>/bus/<bdf> linking to each function as the
+ *        kernel does
+ *
+ * An entry not named by a BDF, such as a port service device, gets a directory but no link.
+ *
+ * @param [in] sysfs     The scratch tree
+ * @param [in] functions The entries, each after its parent
+ * @return The bus directory to pass as pciDevRoot
+ */
+fs::path layOutTree(const FakePciDevices &sysfs, const std::vector<FakeFunction> &functions)
+{
+	const fs::path bus = sysfs.root / "bus";
+	fs::create_directories(bus);
+	for (const FakeFunction &function : functions) {
+		const fs::path real = sysfs.root / "devices" / function.path;
+		fs::create_directories(real);
+		if (!function.vendor.empty()) {
+			std::ofstream(real / "vendor") << function.vendor << '\n';
+		}
+		if (!function.classCode.empty()) {
+			std::ofstream(real / "class") << function.classCode << '\n';
+		}
+		if (const std::string name = real.filename().string(); isValidBdf(name)) {
+			fs::create_directory_symlink(fs::relative(real, bus), bus / name);
+		}
+	}
+	return bus;
+}
+
+} // namespace
+
+TEST_CASE("listSlotPeers: every function below the root port but the GPU and the bridges is another device")
+{
+	// A GPU directly below its root port has no switch of its own, so no function is the card's.
+	const FakePciDevices sysfs("slot_direct");
+	const auto bus = layOutTree(sysfs, {
+										   {"pci0000:00/0000:00:01.0", INTEL, PCI_BRIDGE},
+										   {"pci0000:00/0000:00:01.0/0000:00:01.0:pcie001", "", ""},
+										   {"pci0000:00/0000:00:01.0/0000:01:00.0", INTEL, "0x030000"},
+										   {"pci0000:00/0000:00:01.0/0000:01:00.1", INTEL, "0x040300"},
+										   {"pci0000:00/0000:00:02.0", INTEL, "0x030000"},
+									   });
+	const SlotPeers peers = listSlotPeers("0000:01:00.0", bus);
+	CHECK(peers.others == std::vector<std::string>{"0000:01:00.1"});
+	CHECK(peers.sameCard.empty());
+}
+
+TEST_CASE("listSlotPeers: below a switch of another vendor, every other function is another device")
+{
+	// A server's PCIe switch belongs to the platform, and a power cycle of the root port's slot resets all of it.
+	const FakePciDevices sysfs("slot_server_switch");
+	const std::string port = "pci0000:00/0000:00:01.0";
+	const std::string server = port + "/0000:01:00.0";
+	const auto bus = layOutTree(sysfs, {
+										   {port, INTEL, PCI_BRIDGE},
+										   {server, "0x1000", PCI_BRIDGE},
+										   {server + "/0000:02:00.0", "0x1000", "0x088000"},
+										   {server + "/0000:02:01.0", "0x1000", PCI_BRIDGE},
+										   {server + "/0000:02:01.0/0000:03:00.0", INTEL, "0x030000"},
+										   {server + "/0000:02:02.0", "0x1000", PCI_BRIDGE},
+										   {server + "/0000:02:02.0/0000:04:00.0", INTEL, "0x040300"},
+									   });
+	const SlotPeers peers = listSlotPeers("0000:03:00.0", bus);
+	CHECK(peers.others == std::vector<std::string>{"0000:02:00.0", "0000:04:00.0"});
+	CHECK(peers.sameCard.empty());
+}
+
+TEST_CASE("listSlotPeers: empty for a malformed BDF, a GPU not in the tree and one on the root bus")
+{
+	const FakePciDevices sysfs("slot_none");
+	const auto bus = layOutTree(sysfs, {
+										   {"pci0000:00/0000:00:01.0", INTEL, PCI_BRIDGE},
+										   {"pci0000:00/0000:00:01.0/0000:01:00.0", INTEL, "0x030000"},
+										   {"pci0000:00/0000:00:01.0/0000:01:00.1", INTEL, "0x040300"},
+										   {"pci0000:00/0000:00:02.0", INTEL, "0x030000"},
+									   });
+	// What "../0000:01:00.0" would reach if it were used as a path: the GPU below the root port, with a peer.
+	fs::create_directory_symlink(sysfs.root / "devices" / "pci0000:00" / "0000:00:01.0" / "0000:01:00.0",
+								 sysfs.root / "0000:01:00.0");
+	REQUIRE(listSlotPeers("0000:01:00.0", bus).others == std::vector<std::string>{"0000:01:00.1"});
+	for (const char *gpu : {"../0000:01:00.0", "0000:00:02.0", "0000:05:00.0", ""}) {
+		CAPTURE(gpu);
+		const SlotPeers peers = listSlotPeers(gpu, bus);
+		CHECK(peers.others.empty());
+		CHECK(peers.sameCard.empty());
+	}
+	CHECK(listSlotPeers("0000:01:00.0", sysfs.root / "missing").others.empty());
+}
+
+TEST_CASE("listSlotPeers: a bridge-class function with no bus below it is another device")
+{
+	// A non-transparent bridge endpoint of a server's switch loses power with the slot like any device. A
+	// semi-transparent PCI-to-PCI bridge is walked through like a switch port.
+	const FakePciDevices sysfs("slot_ntb");
+	const std::string server = "pci0000:00/0000:00:01.0/0000:01:00.0";
+	const auto bus = layOutTree(sysfs, {
+										   {"pci0000:00/0000:00:01.0", INTEL, PCI_BRIDGE},
+										   {server, "0x1000", PCI_BRIDGE},
+										   {server + "/0000:02:00.0", "0x1000", "0x068000"},
+										   {server + "/0000:02:01.0", "0x1000", PCI_BRIDGE},
+										   {server + "/0000:02:01.0/0000:03:00.0", INTEL, "0x030000"},
+										   {server + "/0000:02:02.0", "0x1000", "0x060940"},
+										   {server + "/0000:02:02.0/0000:04:00.0", "0x15b3", "0x020000"},
+									   });
+	const SlotPeers peers = listSlotPeers("0000:03:00.0", bus);
+	CHECK(peers.others == std::vector<std::string>{"0000:02:00.0", "0000:04:00.0"});
+	CHECK(peers.sameCard.empty());
+}
+
+// XPUM-1688: --coldreset refused on every BMG and CRI card, because it counted the card's own functions as other
+// devices sharing the GPU's slot.
+TEST_CASE("listSlotPeers: a BMG card's audio controller is the card's own")
+{
+	// The layout of an Arc Pro B60: the card's switch holds the GPU and its HD audio controller.
+	const FakePciDevices sysfs("slot_bmg");
+	const std::string card = "pci0000:00/0000:00:1b.4/0000:05:00.0";
+	const auto bus = layOutTree(sysfs, {
+										   {"pci0000:00/0000:00:1b.4", INTEL, PCI_BRIDGE},
+										   {"pci0000:00/0000:00:1b.4/0000:00:1b.4:pcie001", "", ""},
+										   {card, INTEL, PCI_BRIDGE},
+										   {card + "/0000:06:01.0", INTEL, PCI_BRIDGE},
+										   {card + "/0000:06:01.0/0000:07:00.0", INTEL, "0x030000"},
+										   {card + "/0000:06:02.0", INTEL, PCI_BRIDGE},
+										   {card + "/0000:06:02.0/0000:08:00.0", INTEL, "0x040300"},
+									   });
+	const SlotPeers peers = listSlotPeers("0000:07:00.0", bus);
+	CHECK(peers.others.empty());
+	CHECK(peers.sameCard == std::vector<std::string>{"0000:08:00.0"});
+}
+
+TEST_CASE("listSlotPeers: a CRI card's security controller is the card's own, wherever on the card's switch it sits")
+{
+	// Behind a second downstream port of the card's switch, with MEI client devices below it.
+	const FakePciDevices behindPort("slot_cri");
+	const std::string card = "pci0000:00/0000:00:06.0/0000:01:00.0";
+	const auto bus = layOutTree(
+		behindPort, {
+						{"pci0000:00/0000:00:06.0", INTEL, PCI_BRIDGE},
+						{card, INTEL, PCI_BRIDGE},
+						{card + "/0000:02:01.0", INTEL, PCI_BRIDGE},
+						{card + "/0000:02:01.0/0000:03:00.0", INTEL, "0x120000"},
+						{card + "/0000:02:04.0", INTEL, PCI_BRIDGE},
+						{card + "/0000:02:04.0/0000:04:00.0", INTEL, "0x108000"},
+						{card + "/0000:02:04.0/0000:04:00.0/0000:04:00.0-00000000-0000-0000-0000-000000000001", "", ""},
+					});
+	const SlotPeers peers = listSlotPeers("0000:03:00.0", bus);
+	CHECK(peers.others.empty());
+	CHECK(peers.sameCard == std::vector<std::string>{"0000:04:00.0"});
+
+	// On the switch's internal bus, next to its downstream ports.
+	const FakePciDevices onBus("slot_cri_internal");
+	const auto internalBus =
+		layOutTree(onBus, {
+							  {"pci0000:00/0000:00:01.0", INTEL, PCI_BRIDGE},
+							  {"pci0000:00/0000:00:01.0/0000:01:00.0", INTEL, PCI_BRIDGE},
+							  {"pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:01.0", INTEL, PCI_BRIDGE},
+							  {"pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:01.0/0000:03:00.0", INTEL, "0x120000"},
+							  {"pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:04.0", INTEL, "0x108000"},
+						  });
+	const SlotPeers internal = listSlotPeers("0000:03:00.0", internalBus);
+	CHECK(internal.others.empty());
+	CHECK(internal.sameCard == std::vector<std::string>{"0000:02:04.0"});
+}
+
+TEST_CASE("listSlotPeers: behind a server switch, only the card's own functions are the card's")
+{
+	// Two identical cards and a NIC behind a server's switch below one root port. A power cycle of that slot resets
+	// all of them, so only the target card's security controller is left out.
+	const FakePciDevices sysfs("slot_two_cards");
+	const std::string server = "pci0000:00/0000:00:01.0/0000:01:00.0";
+	const std::string cardA = server + "/0000:02:01.0/0000:03:00.0";
+	const std::string cardB = server + "/0000:02:02.0/0000:07:00.0";
+	const auto bus = layOutTree(sysfs, {
+										   {"pci0000:00/0000:00:01.0", INTEL, PCI_BRIDGE},
+										   {server, "0x1000", PCI_BRIDGE},
+										   {server + "/0000:02:00.0", "0x1000", "0x088000"},
+										   {server + "/0000:02:01.0", "0x1000", PCI_BRIDGE},
+										   {cardA, INTEL, PCI_BRIDGE},
+										   {cardA + "/0000:04:01.0", INTEL, PCI_BRIDGE},
+										   {cardA + "/0000:04:01.0/0000:05:00.0", INTEL, "0x120000"},
+										   {cardA + "/0000:04:04.0", INTEL, PCI_BRIDGE},
+										   {cardA + "/0000:04:04.0/0000:06:00.0", INTEL, "0x108000"},
+										   {server + "/0000:02:02.0", "0x1000", PCI_BRIDGE},
+										   {cardB, INTEL, PCI_BRIDGE},
+										   {cardB + "/0000:08:01.0", INTEL, PCI_BRIDGE},
+										   {cardB + "/0000:08:01.0/0000:09:00.0", INTEL, "0x120000"},
+										   {cardB + "/0000:08:04.0", INTEL, PCI_BRIDGE},
+										   {cardB + "/0000:08:04.0/0000:0a:00.0", INTEL, "0x108000"},
+										   {server + "/0000:02:03.0", "0x1000", PCI_BRIDGE},
+										   {server + "/0000:02:03.0/0000:0b:00.0", "0x15b3", "0x020000"},
+									   });
+	const SlotPeers peers = listSlotPeers("0000:05:00.0", bus);
+	CHECK(peers.others == std::vector<std::string>{"0000:02:00.0", "0000:09:00.0", "0000:0a:00.0", "0000:0b:00.0"});
+	CHECK(peers.sameCard == std::vector<std::string>{"0000:06:00.0"});
+}
+
+TEST_CASE("listSlotPeers: GPUs, virtual functions, other vendors and unreadable functions are never the card's own")
+{
+	// Every function here sits below the card's own switch, yet must not be reset without a warning. The audio
+	// controller at 0000:09:00.0 shows that the switch is recognized.
+	const FakePciDevices sysfs("slot_guards");
+	const std::string card = "pci0000:00/0000:00:01.0/0000:01:00.0";
+	const auto bus = layOutTree(sysfs, {
+										   {"pci0000:00/0000:00:01.0", INTEL, PCI_BRIDGE},
+										   {card, INTEL, PCI_BRIDGE},
+										   {card + "/0000:02:01.0", INTEL, PCI_BRIDGE},
+										   {card + "/0000:02:01.0/0000:03:00.0", INTEL, "0x030000"},
+										   {card + "/0000:02:01.0/0000:03:00.1", INTEL, "0x040300"},
+										   {card + "/0000:02:02.0", INTEL, PCI_BRIDGE},
+										   {card + "/0000:02:02.0/0000:04:00.0", INTEL, "0x038000"},
+										   {card + "/0000:02:03.0", INTEL, PCI_BRIDGE},
+										   {card + "/0000:02:03.0/0000:05:00.0", INTEL, "0x120000"},
+										   {card + "/0000:02:04.0", INTEL, PCI_BRIDGE},
+										   {card + "/0000:02:04.0/0000:06:00.0", "0x15b3", "0x020000"},
+										   {card + "/0000:02:05.0", INTEL, PCI_BRIDGE},
+										   {card + "/0000:02:05.0/0000:07:00.0", "", "0x040300"},
+										   {card + "/0000:02:06.0", INTEL, PCI_BRIDGE},
+										   {card + "/0000:02:06.0/0000:08:00.0", INTEL, ""},
+										   {card + "/0000:02:07.0", INTEL, PCI_BRIDGE},
+										   {card + "/0000:02:07.0/0000:09:00.0", INTEL, "0x040300"},
+									   });
+	// 0000:03:00.1 is a virtual function of the GPU.
+	fs::create_directory_symlink("../0000:03:00.0",
+								 sysfs.root / "devices" / card / "0000:02:01.0" / "0000:03:00.1" / "physfn");
+	const SlotPeers peers = listSlotPeers("0000:03:00.0", bus);
+	CHECK(peers.others == std::vector<std::string>{"0000:03:00.1", "0000:04:00.0", "0000:05:00.0", "0000:06:00.0",
+												   "0000:07:00.0", "0000:08:00.0"});
+	CHECK(peers.sameCard == std::vector<std::string>{"0000:09:00.0"});
+}
+
+namespace {
+
+/**
+ * @brief Lays out a root port, a two-port switch below it, and below that a GPU and an audio controller
+ *
+ * @param [in] sysfs          The scratch tree
+ * @param [in] upstreamVendor Vendor attribute of the switch's upstream port; none when empty
+ * @param [in] gpuPortVendor  Vendor attribute of the downstream port above the GPU; none when empty
+ * @return The bus directory to pass as pciDevRoot
+ */
+fs::path layOutCard(const FakePciDevices &sysfs, const std::string &upstreamVendor, const std::string &gpuPortVendor)
+{
+	const std::string card = "pci0000:00/0000:00:01.0/0000:01:00.0";
+	return layOutTree(sysfs, {
+								 {"pci0000:00/0000:00:01.0", INTEL, PCI_BRIDGE},
+								 {card, upstreamVendor, PCI_BRIDGE},
+								 {card + "/0000:02:01.0", gpuPortVendor, PCI_BRIDGE},
+								 {card + "/0000:02:01.0/0000:03:00.0", INTEL, "0x030000"},
+								 {card + "/0000:02:02.0", INTEL, PCI_BRIDGE},
+								 {card + "/0000:02:02.0/0000:04:00.0", INTEL, "0x040300"},
+							 });
+}
+
+} // namespace
+
+TEST_CASE("listSlotPeers: no switch of the GPU's own when a port is another vendor's or unreadable, or it is the "
+		  "root port's only bridge")
+{
+	const std::vector<std::string> audio{"0000:04:00.0"};
+
+	const FakePciDevices otherUpstream("slot_other_upstream");
+	CHECK(listSlotPeers("0000:03:00.0", layOutCard(otherUpstream, "0x1000", INTEL)).others == audio);
+	const FakePciDevices otherDownstream("slot_other_downstream");
+	CHECK(listSlotPeers("0000:03:00.0", layOutCard(otherDownstream, INTEL, "0x1000")).others == audio);
+	const FakePciDevices unreadableUpstream("slot_unreadable_upstream");
+	CHECK(listSlotPeers("0000:03:00.0", layOutCard(unreadableUpstream, "", INTEL)).others == audio);
+	const FakePciDevices unreadableDownstream("slot_unreadable_downstream");
+	CHECK(listSlotPeers("0000:03:00.0", layOutCard(unreadableDownstream, INTEL, "")).others == audio);
+
+	// A single bridge right below the root port is not a switch: its upstream side is the root port.
+	const FakePciDevices bridge("slot_bridge");
+	const auto bus = layOutTree(bridge, {
+											{"pci0000:00/0000:00:01.0", INTEL, PCI_BRIDGE},
+											{"pci0000:00/0000:00:01.0/0000:01:00.0", INTEL, PCI_BRIDGE},
+											{"pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:00.0", INTEL, "0x030000"},
+											{"pci0000:00/0000:00:01.0/0000:01:00.0/0000:02:00.1", INTEL, "0x040300"},
+										});
+	const SlotPeers peers = listSlotPeers("0000:02:00.0", bus);
+	CHECK(peers.others == std::vector<std::string>{"0000:02:00.1"});
+	CHECK(peers.sameCard.empty());
 }
 
 #endif // __has_include(<doctest/doctest.h>)

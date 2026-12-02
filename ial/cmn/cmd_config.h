@@ -9,9 +9,11 @@
 
 #include "cmds.h"
 #include <os.h>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 enum configCmdType
 {
@@ -108,6 +110,16 @@ constexpr std::string_view configCmdName(configCmdType t) noexcept
 // Prints why setting the health status of a GPU failed; documented at its definition in cmd_config.cpp.
 void reportHealthStatusFailure(uint32_t gpu, ze_result_t result);
 
+/**
+ * @brief Where cmdConfig::checkColdResetPreconditions() reads the state of the system from; tests pass fakes
+ */
+struct ColdResetLookups
+{
+	SlotPowerInfo (*slotPower)(const std::string &gpuBdf);			  ///< Whether the GPU's slot can be power-cycled
+	std::vector<uint32_t> (*gpuProcesses)(const std::string &gpuBdf); ///< IDs of the processes using the GPU
+	std::vector<std::string> (*slotPeers)(const std::string &gpuBdf); ///< Other devices a slot power cycle resets
+};
+
 struct configCmdStruct;
 
 class cmdConfig : public cmds
@@ -136,6 +148,7 @@ public:
 	ze_result_t setFanCurveRpm(devInfo *d);
 	ze_result_t getSelectedFanId(int32_t &fanId);
 	ze_result_t coldResetDevice(devInfo *d);
+	[[nodiscard]] static ze_result_t checkColdResetPreconditions(devInfo *d, const ColdResetLookups &lookups);
 	int run(arg_struct *args);
 	[[nodiscard]] bool recoversWithoutDriver(std::span<char *const> cmdArgs) const override;
 

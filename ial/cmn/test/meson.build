@@ -273,6 +273,8 @@ if is_linux
 
   test('crashlog_test', crashlog_test)
 
+  # The IGSC device iterator is wrapped so that a test device given a PCI address
+  # does not list the host's MEI devices.
   config_test = executable(
     'config_test',
     'config_test.cpp',
@@ -283,7 +285,12 @@ if is_linux
     link_with: ial_cmn_lib,
     dependencies: ial_cmn_test_deps,
     cpp_args: ial_cmn_cpp_args,
-    link_args: ['-pie'],
+    link_args: [
+      '-pie',
+      '-Wl,--wrap=igsc_device_iterator_create',
+      '-Wl,--wrap=igsc_device_iterator_next',
+      '-Wl,--wrap=igsc_device_iterator_destroy',
+    ],
     build_by_default: true,
     install: false,
   )

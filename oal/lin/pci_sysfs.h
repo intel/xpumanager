@@ -177,3 +177,34 @@ listLevelZeroGpus(const std::filesystem::path &pciDevRoot = "/sys/bus/pci/device
  */
 [[nodiscard]] std::optional<PcieAtomicOps> getPcieAtomicOps(std::string_view bdf,
 															const std::filesystem::path &pciDevRoot);
+
+/**
+ * @brief The PCI functions that a power cycle of a GPU's PCIe slot resets besides the GPU
+ */
+struct SlotPeers
+{
+	std::vector<std::string> others;   ///< Devices besides the GPU card, which a cold reset warns about
+	std::vector<std::string> sameCard; ///< Functions of the GPU card itself, which a cold reset is meant to reset
+};
+
+/**
+ * @brief Lists the PCI functions below the root port of a GPU, which a cold reset of its slot resets with it
+ *
+ * Walks the sysfs device tree below the GPU's root port: a slot power cycle resets everything
+ * there. PCI-to-PCI bridges, the ports of switches, are walked through and not listed, and
+ * neither is the GPU.
+ *
+ * A function is the card's own when it sits below the PCIe switch built into the GPU - the
+ * upstream port of the GPU's downstream port, both of the GPU's vendor and below the root port -
+ * has the GPU's vendor, is not a virtual function, and is neither display (0x03) nor processing
+ * accelerator (0x12) class, so it is not a GPU. Examples are the HD audio controller of a BMG
+ * card and the security controller of a CRI card. Any other function is another device, and so
+ * is one whose attributes cannot be read.
+ *
+ * @param [in] gpuBdf     PCI BDF address of the GPU, in canonical DDDD:BB:DD.F form
+ * @param [in] pciDevRoot sysfs PCI device directory (defaults to live sysfs; override in tests)
+ * @return The functions, each list sorted by BDF; both lists are empty when @p gpuBdf is malformed
+ *         or cannot be resolved, or when the GPU has no port above it
+ */
+[[nodiscard]] SlotPeers listSlotPeers(std::string_view gpuBdf,
+									  const std::filesystem::path &pciDevRoot = "/sys/bus/pci/devices");

@@ -21,6 +21,7 @@
 #include <vector>
 #include <optional>
 #include <unordered_map>
+#include "slot_power.h"
 
 #ifdef LIBXPUM_EXPORTS
 #define LIBXPUM_API __declspec(dllexport)
@@ -151,6 +152,18 @@ std::string getKernelDriverVersion(const std::string &bdf);
 	return std::make_error_code(std::errc::not_supported);
 }
 static constexpr std::string FINDRESOURCEFILE(UNUSED const std::string &relativePath) { return std::string{}; }
+/**
+ * @brief Cold reset is Linux-only: xpu-smi has no slot power control on Windows
+ *
+ * @param [in] gpuBdf BDF of the GPU, unused
+ * @return A SlotPowerInfo whose support is SlotPowerSupport::NoSlotControl
+ */
+[[nodiscard]] static inline SlotPowerInfo getSlotPowerSupport(UNUSED const std::string &gpuBdf)
+{
+	SlotPowerInfo slot;
+	slot.support = SlotPowerSupport::NoSlotControl;
+	return slot;
+}
 static inline int coldResetViaSysfs(UNUSED const std::string &gpuBdf) { return -1; }
 static inline std::string getParentOfUpstreamPortBdf(UNUSED const std::string &gpuBdf) { return std::string{}; }
 static inline int maskSLDInPCIeConfig(UNUSED const std::string &portBdf, UNUSED bool *wasAlreadyMasked = nullptr)

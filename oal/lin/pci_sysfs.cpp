@@ -532,3 +532,162 @@ std::optional<PcieAtomicOps> getPcieAtomicOps(std::string_view bdf, const std::f
 }
 
 std::optional<PcieAtomicOps> getPcieAtomicOps(std::string_view bdf) { return getPcieAtomicOps(bdf, LIVE_PCI_DEVICES); }
+
+namespace {
+
+constexpr uint32_t PCI_TO_PCI_BRIDGE_CLASS = 0x0604;	   // PCI class "bridge device", subclass "PCI-to-PCI"
+constexpr uint32_t SEMI_TRANSPARENT_BRIDGE_CLASS = 0x0609; // PCI class "bridge device", subclass "semi-transparent"
+constexpr uint32_t DISPLAY_BASE_CLASS = 0x03;			   // PCI base class "display controller"
+constexpr uint32_t ACCELERATOR_BASE_CLASS = 0x12;		   // PCI base class "processing accelerator"
+
+/**
+ * @brief Whether a function of the sysfs device tree is a PCI-to-PCI bridge, such as a root or switch port
+ *
+ * Other functions of the bridge class, a non-transparent bridge endpoint for one, have no bus
+ * below them and are devices like any other.
+ *
+ * @param [in] function The function's directory
+ * @return true when its PCI class and subclass are PCI-to-PCI or semi-transparent PCI-to-PCI bridge;
+ *         false otherwise, including when the class cannot be read
+ */
+[[nodiscard]] bool isBridge(const std::filesystem::path &function)
+{
+	const auto classCode = readHexAttribute(function / "class");
+	if (!classCode) {
+		return false;
+	}
+	const uint32_t classAndSubclass = *classCode >> 8;
+	return classAndSubclass == PCI_TO_PCI_BRIDGE_CLASS || classAndSubclass == SEMI_TRANSPARENT_BRIDGE_CLASS;
+}
+
+/**
+ * @brief The functions below a directory of the sysfs device tree that are not bridges, walking through bridges
+ *
+ * Only real directories named by a canonical BDF are functions. Port service devices such as
+ * "0000:00:06.0:pcie001", MEI client devices and links such as driver are not.
+ *
+ * @param [in] top The directory to walk, a root port's for a slot
+ * @return The directories of the functions found
+ */
+[[nodiscard]] std::vector<std::filesystem::path> functionsBelow(const std::filesystem::path &top)
+{
+	std::vector<std::filesystem::path> functions;
+	std::vector<std::filesystem::path> pending{top};
+	while (!pending.empty()) {
+		const std::filesystem::path dir = std::move(pending.back());
+		pending.pop_back();
+		std::error_code ec;
+		for (std::filesystem::directory_iterator it(dir, ec); !ec && it != std::filesystem::directory_iterator{};
+			 it.increment(ec)) {
+			std::error_code typeEc;
+			if (!isValidBdf(it->path().filename().string()) ||
+				!std::filesystem::is_directory(it->symlink_status(typeEc))) {
+				continue;
+			}
+			if (isBridge(it->path())) {
+				pending.push_back(it->path());
+			} else {
+				functions.push_back(it->path());
+			}
+		}
+	}
+	return functions;
+}
+
+/**
+ * @brief The PCIe switch built into a GPU: the upstream port of the downstream port the GPU hangs off
+ *
+ * Intel discrete GPUs carry a switch of their own. Its downstream ports lead to the GPU and to the
+ * card's other functions, such as an HD audio or a security controller, which can also sit on the
+ * switch's internal bus. Level Zero Sysman takes the same directory, two levels above the GPU, as the card.
+ *
+ * @param [in] gpu    The GPU's canonical directory in the sysfs device tree
+ * @param [in] vendor The GPU's PCI vendor ID
+ * @return The upstream port's directory; empty when there is no switch between the GPU and its root
+ *         port, or when a port of it is not @p vendor's or its vendor cannot be read
+ */
+[[nodiscard]] std::filesystem::path builtInSwitch(const std::filesystem::path &gpu, uint32_t vendor)
+{
+	const std::filesystem::path downstream = gpu.parent_path();
+	const std::filesystem::path upstream = downstream.parent_path();
+	// The upstream port needs a port above it: below a root port, or a bridge right below one, a GPU
+	// has no switch of its own.
+	const bool isSwitch = isValidBdf(downstream.filename().string()) && isValidBdf(upstream.filename().string()) &&
+						  isValidBdf(upstream.parent_path().filename().string()) &&
+						  readHexAttribute(downstream / "vendor") == vendor &&
+						  readHexAttribute(upstream / "vendor") == vendor;
+	return isSwitch ? upstream : std::filesystem::path{};
+}
+
+/**
+ * @brief Whether a PCI function is part of a GPU card, so a cold reset of the card is meant to reset it
+ *
+ * @param [in] function   The function's directory in the sysfs device tree
+ * @param [in] cardSwitch The switch built into the GPU (see builtInSwitch()); empty when the GPU has none
+ * @param [in] vendor     The GPU's PCI vendor ID
+ * @retval true   the function sits below @p cardSwitch, has @p vendor, is not a virtual function, and is
+ *                neither display nor processing accelerator class, so it is not a GPU
+ * @retval false  otherwise, including when an attribute or link cannot be read
+ */
+[[nodiscard]] bool isCardFunction(const std::filesystem::path &function, const std::filesystem::path &cardSwitch,
+								  uint32_t vendor)
+{
+	if (cardSwitch.empty() || !function.native().starts_with(cardSwitch.native() + '/')) {
+		return false;
+	}
+	if (readHexAttribute(function / "vendor") != vendor) {
+		return false;
+	}
+	// A virtual function can be assigned to a virtual machine. A physfn link that cannot be looked up
+	// counts as present.
+	std::error_code ec;
+	if (std::filesystem::symlink_status(function / "physfn", ec).type() != std::filesystem::file_type::not_found) {
+		return false;
+	}
+	const auto classCode = readHexAttribute(function / "class");
+	if (!classCode) {
+		return false;
+	}
+	const uint32_t baseClass = *classCode >> 16;
+	return baseClass != DISPLAY_BASE_CLASS && baseClass != ACCELERATOR_BASE_CLASS;
+}
+
+} // namespace
+
+SlotPeers listSlotPeers(std::string_view gpuBdf, const std::filesystem::path &pciDevRoot)
+{
+	SlotPeers peers;
+	if (!isValidBdf(gpuBdf)) {
+		return peers;
+	}
+	std::error_code ec;
+	const std::filesystem::path gpu = std::filesystem::canonical(pciDevRoot / gpuBdf, ec);
+	if (ec) {
+		return peers;
+	}
+	// Up the device tree: the root port is the last PCI function before the host bridge's
+	// "pciDDDD:BB" directory.
+	std::filesystem::path rootPort = gpu;
+	for (auto parent = gpu.parent_path(); isValidBdf(parent.filename().string()); parent = parent.parent_path()) {
+		rootPort = parent;
+	}
+	if (rootPort == gpu) {
+		return peers; // On the root bus, with no port above it.
+	}
+	const std::optional<uint32_t> vendor = readHexAttribute(gpu / "vendor");
+	const std::filesystem::path cardSwitch = vendor ? builtInSwitch(gpu, *vendor) : std::filesystem::path{};
+	for (const std::filesystem::path &function : functionsBelow(rootPort)) {
+		std::string bdf = function.filename().string();
+		if (bdf == gpuBdf) {
+			continue;
+		}
+		if (vendor && isCardFunction(function, cardSwitch, *vendor)) {
+			peers.sameCard.push_back(std::move(bdf));
+		} else {
+			peers.others.push_back(std::move(bdf));
+		}
+	}
+	std::ranges::sort(peers.others);
+	std::ranges::sort(peers.sameCard);
+	return peers;
+}

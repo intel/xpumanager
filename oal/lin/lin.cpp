@@ -19,7 +19,6 @@
 #include <filesystem>
 #include "utility/compat/format.h"
 #include <fstream>
-#include <functional>
 #include <grp.h>
 #include <iostream>
 #include <pwd.h>
@@ -1597,46 +1596,82 @@ static bool writeToPciDriverFile(const std::string &driverName, const std::strin
 }
 
 /**
+ * @brief The sysfs directory of a PCI slot, which pciehp names after the slot's Physical Slot Number
+ *
+ * @param [in] physicalSlot Physical Slot Number from the Slot Capabilities register
+ * @return The path `/sys/bus/pci/slots/<physicalSlot>`
+ */
+static std::string slotSysfsDir(uint32_t physicalSlot) { return "/sys/bus/pci/slots/" + std::to_string(physicalSlot); }
+
+/**
+ * @brief Reads whether the PCIe slot of a GPU can be power-cycled through sysfs
+ *
+ * Makes the first checks of coldResetViaSysfs(): finds the GPU's root port, decodes its
+ * Slot Capabilities register, and looks for the slot's power control,
+ * `/sys/bus/pci/slots/<Physical Slot Number>/power`. It does not compare the slot's address
+ * with the root port, which coldResetViaSysfs() also does before it writes anything. Only
+ * reads; findRootPortBdf() and readSlotCapabilities() log why they fail.
+ *
+ * @param [in] gpuBdf BDF string of the GPU device (e.g., "0000:4d:00.0")
+ * @return The root port and its slot capabilities, with the verdict in SlotPowerInfo::support;
+ *         SlotPowerSupport::Unknown when the root port or its Slot Capabilities cannot be read
+ */
+SlotPowerInfo getSlotPowerSupport(const std::string &gpuBdf)
+{
+	SlotPowerInfo slot;
+	uint32_t slotCap = 0;
+	if (!findRootPortBdf(gpuBdf, slot.rootPortBdf) || !readSlotCapabilities(slot.rootPortBdf, slotCap)) {
+		return slot;
+	}
+	slot.powerController = (slotCap & PCI_EXP_SLTCAP_PCP) != 0;
+	slot.hotPlugCapable = (slotCap & PCI_EXP_SLTCAP_HPC) != 0;
+	slot.physicalSlot = (slotCap & PCI_EXP_SLTCAP_PSN) >> 19;
+
+	DBG("Root port {}: PwrCtrl={}, HotPlug={}, SlotNum={}\n", slot.rootPortBdf, slot.powerController,
+		slot.hotPlugCapable, slot.physicalSlot);
+
+	if (!slot.powerController || !slot.hotPlugCapable) {
+		slot.support = SlotPowerSupport::NoPowerController;
+		return slot;
+	}
+	slot.powerControl = slotSysfsDir(slot.physicalSlot) + "/power";
+	std::error_code ec;
+	slot.support =
+		std::filesystem::exists(slot.powerControl, ec) ? SlotPowerSupport::Supported : SlotPowerSupport::NoSlotControl;
+	return slot;
+}
+
+/**
  * @brief Performs a cold reset on a GPU via the sysfs slot power interface
  *
  * This function:
- * 1. Finds the root port for the GPU
- * 2. Reads the PCIe Slot Capabilities register to check for hot-plug and power control
- * 3. Derives the physical slot number from bits 31:19
- * 4. Power-cycles the slot via /sys/bus/pci/slots/<slot>/power (echo 0, then echo 1)
+ * 1. Checks the GPU's slot with getSlotPowerSupport(): the root port's Slot Capabilities must
+ *    report a power controller and hot-plug support, and the slot must have a sysfs power control
+ * 2. Power-cycles the slot via `/sys/bus/pci/slots/<slot>/power` (echo 0, then echo 1)
  *
  * @param gpuBdf BDF string of the GPU device (e.g., "0000:4d:00.0")
  * @return 0 on success, -1 if sysfs cold reset is not supported (caller may
- *         fall back to AMC), 1 if supported but the operation failed
+ *         fall back to AMC), 1 if the slot's capabilities could not be read or
+ *         the operation failed
  */
 int coldResetViaSysfs(const std::string &gpuBdf)
 {
-	std::string rootPortBdf;
-	if (!findRootPortBdf(gpuBdf, rootPortBdf)) {
+	const SlotPowerInfo slot = getSlotPowerSupport(gpuBdf);
+	if (slot.support == SlotPowerSupport::Unknown) {
 		return 1;
 	}
-
-	uint32_t slotCap = 0;
-	if (!readSlotCapabilities(rootPortBdf, slotCap)) {
-		return 1;
-	}
-
-	bool pwrCtrl = (slotCap & PCI_EXP_SLTCAP_PCP) != 0;
-	bool hotPlug = (slotCap & PCI_EXP_SLTCAP_HPC) != 0;
-	uint32_t slotNum = (slotCap & PCI_EXP_SLTCAP_PSN) >> 19;
-
-	DBG("Root port {}: PwrCtrl={}, HotPlug={}, SlotNum={}\n", rootPortBdf, pwrCtrl, hotPlug, slotNum);
-
-	if (!pwrCtrl || !hotPlug) {
-		INFO("Cold reset via sysfs not supported for {} (PwrCtrl={}, HotPlug={})\n", gpuBdf, pwrCtrl, hotPlug);
+	if (slot.support == SlotPowerSupport::NoPowerController) {
+		INFO("Cold reset via sysfs not supported for {} (PwrCtrl={}, HotPlug={})\n", gpuBdf, slot.powerController,
+			 slot.hotPlugCapable);
 		return -1;
 	}
 
-	std::string slotDir = "/sys/bus/pci/slots/" + std::to_string(slotNum);
+	const std::string &rootPortBdf = slot.rootPortBdf;
+	const uint32_t slotNum = slot.physicalSlot;
+	std::string slotDir = slotSysfsDir(slotNum);
 	std::string slotPowerPath = slotDir + "/power";
 
-	std::error_code ec;
-	if (!std::filesystem::exists(slotPowerPath, ec)) {
+	if (slot.support == SlotPowerSupport::NoSlotControl) {
 		ERR("Slot power sysfs path not found: {}\n", slotPowerPath);
 		return -1;
 	}
@@ -2326,77 +2361,22 @@ std::vector<uint32_t> getGpuProcessesByBdf(const std::string &gpuBdf)
 }
 
 /**
- * @brief Checks whether a PCI device is a PCI/PCIe bridge
+ * @brief Enumerates the other PCI devices that a cold reset of a GPU's PCIe slot would reset
  *
- * Reads the class code from sysfs. PCI base class 0x06 covers all bridge
- * types.
+ * A PCIe slot is rooted at a single root port, so a slot power cycle resets every
+ * function below that port. listSlotPeers() walks that subtree. The GPU card's own
+ * functions, such as its audio or security controller, are reset with it by design,
+ * so they are only logged, not returned.
  *
- * @param bdf BDF string of the PCI device to check
- * @return true if the device is a bridge, false otherwise (or on read error)
- */
-static bool isPciBridge(const std::string &bdf)
-{
-	std::ifstream classFile("/sys/bus/pci/devices/" + bdf + "/class");
-	std::string classStr;
-	if (!classFile || !std::getline(classFile, classStr)) {
-		return false;
-	}
-
-	return classStr.length() >= 4 && classStr.substr(0, 4) == "0x06";
-}
-
-/**
- * @brief Enumerates other PCI endpoints that share a PCIe slot with the given GPU
- *
- * A PCIe slot is rooted at a single root port. Any endpoint reachable below
- * that root port tied to the same slot power rail and would be reset by a slot
- * power cycle.
- *
- * This function walks the sysfs subtree under the GPU's root port, returning
- * BDFs of every non-bridge device other than the GPU itself.
- *
- * @param gpuBdf BDF string of the GPU device (e.g., "0000:4d:00.0")
- * @return Vector of sibling endpoint BDFs sharing the slot (empty if none or on error)
+ * @param [in] gpuBdf BDF string of the GPU device (e.g., "0000:4d:00.0")
+ * @return BDFs of the other devices below the root port, sorted (empty if none or on error)
  */
 std::vector<std::string> getDevicesSharingSlotWith(const std::string &gpuBdf)
 {
-	std::vector<std::string> siblings;
-	namespace fs = std::filesystem;
-
-	std::string rootPortBdf;
-	if (!findRootPortBdf(gpuBdf, rootPortBdf)) {
-		return siblings;
+	SlotPeers peers = listSlotPeers(gpuBdf);
+	for (const std::string &function : peers.sameCard) {
+		DBG("{} is a function of the card of GPU {} and is reset with it\n", function, gpuBdf);
 	}
-
-	std::error_code ec;
-	fs::path rootPortLink = "/sys/bus/pci/devices/" + rootPortBdf;
-	fs::path rootPortPath = fs::canonical(rootPortLink, ec);
-	if (ec) {
-		ERR("Failed to resolve root port path {}: {}\n", rootPortLink.string(), ec.message());
-		return siblings;
-	}
-
-	// Recursively collect all non-bridge BDFs under the root port
-	std::function<void(const fs::path &)> collectEndpointsBelow = [&](const fs::path &dir) {
-		std::error_code wec;
-		for (const auto &entry : fs::directory_iterator(dir, wec)) {
-			std::string name = entry.path().filename().string();
-			if (!isValidBdf(name)) {
-				continue;
-			}
-			if (!fs::is_directory(entry.symlink_status(wec))) {
-				continue;
-			}
-
-			if (isPciBridge(name)) {
-				collectEndpointsBelow(entry.path());
-			} else if (name != gpuBdf) {
-				siblings.push_back(name);
-			}
-		}
-	};
-	collectEndpointsBelow(rootPortPath);
-
-	DBG("Found {} sibling endpoints sharing slot with {}\n", siblings.size(), gpuBdf);
-	return siblings;
+	DBG("Found {} other devices sharing the slot with {}\n", peers.others.size(), gpuBdf);
+	return std::move(peers.others);
 }

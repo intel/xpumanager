@@ -28,6 +28,7 @@
 #include "kernel_driver.h"
 #include "pch_prod_state.h"
 #include "pci_sysfs.h"
+#include "slot_power.h"
 
 #ifndef MAX_PATH
 #define MAX_PATH 256
@@ -144,6 +145,7 @@ bool euMetricsSafeOnThisKernel(std::string *unsafeKernelRelease = nullptr);
 [[nodiscard]] bool sysmanEngineCountersAllowed();
 std::string getPciSlotLabel(const std::string &bdf, bool *permissionDenied = nullptr);
 std::string findResourceFile(const std::string &relativePath);
+[[nodiscard]] SlotPowerInfo getSlotPowerSupport(const std::string &gpuBdf);
 int coldResetViaSysfs(const std::string &gpuBdf);
 std::string getParentOfUpstreamPortBdf(const std::string &gpuBdf);
 int maskSLDInPCIeConfig(const std::string &portBdf, bool *wasAlreadyMasked = nullptr);
