@@ -73,7 +73,7 @@ ENV CONAN_USER_HOME=/conan
 # Pre-install Conan dependencies for both Debug and Release
 RUN conan create recipes/level-zero --name=level-zero --version=1.23.1 && \
     conan create recipes/metee --name=metee --version=6.0.0 && \
-    conan create recipes/igsc --name=igsc --version=0.9.6 && \
+    conan create recipes/igsc --name=igsc --version=1.4.2 && \
     conan install . --build=missing -s build_type=Release && \
     conan install . --build=missing -s build_type=Debug
 

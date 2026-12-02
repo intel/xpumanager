@@ -206,7 +206,7 @@ Dependency releases:
 
  - [LevelZero Loader](https://github.com/oneapi-src/level-zero/releases) (v1.27.0 or later) and [Intel Graphics Compute Runtime](https://github.com/intel/compute-runtime/releases)
  - [meetee](https://github.com/intel/metee/releases)
- - [IGSC](https://github.com/intel/igsc/releases)
+ - [IGSC](https://github.com/intel/igsc/releases) (v1.4.0 or later to build xpu-smi)
  - [CLI11](https://github.com/CLIUtils/CLI11/releases) (v2.6.2 or later)
 
  System packages:

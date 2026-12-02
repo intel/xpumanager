@@ -139,7 +139,7 @@ These are cached by Conan and only need to be re-run when the version in a recip
 
 Alternatively, the following dependencies can be manually cloned, built, and installed so Conan can detect them as system packages (minimum versions must satisfy what the recipes require):
 
-1. https://github.com/intel/igsc
+1. https://github.com/intel/igsc (v1.4.0 or later)
 2. https://github.com/intel/metee
 3. https://github.com/oneapi-src/level-zero
 4. https://github.com/CLIUtils/CLI11 (v2.6.2 or later)

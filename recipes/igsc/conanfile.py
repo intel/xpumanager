@@ -9,7 +9,7 @@ import os
 
 class IgscConan(ConanFile):
     name = "igsc"
-    version = "1.3.2"
+    version = "1.4.2"
 
     # Package metadata
     license = "Apache-2.0"

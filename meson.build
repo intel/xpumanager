@@ -289,6 +289,12 @@ if not igsc_dep.found()
     ] + igsc_transitive,
   )
 endif
+# xpu-smi reads whether the GSC firmware allows an in-band firmware update through
+# igsc_device_fw_update_status(), added in IGSC 1.4.0. The version is checked through the
+# API rather than through pkg-config, as a pkg-config file written by hand may carry none.
+if not cpp.has_header_symbol('igsc_lib.h', 'igsc_device_fw_update_status', dependencies: igsc_dep)
+  error('IGSC 1.4.0 or newer is required: igsc_lib.h does not declare igsc_device_fw_update_status()')
+endif
 nlohmann_json_dep = dependency('nlohmann_json', required : true, include_type : 'system')
 cli11_dep = dependency('CLI11', required : true, include_type : 'system')
 
