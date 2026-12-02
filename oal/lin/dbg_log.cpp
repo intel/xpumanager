@@ -115,10 +115,29 @@ static bool safeCopyFile(const std::string &source, const std::string &destinati
 			sourceFile.close();
 			return false;
 		}
-		sourceFile.close();
 
-		// File seems readable, try to copy it
-		std::filesystem::copy_file(source, destination, std::filesystem::copy_options::overwrite_existing);
+		// Copy by streaming until EOF rather than std::filesystem::copy_file().
+		// sysfs/debugfs files report a size (e.g. 4096) that differs from what a
+		// read returns, and older libstdc++ (GCC PR108178) treats the resulting
+		// short sendfile() as an I/O error.
+		std::ofstream destFile(destination, std::ios::binary | std::ios::trunc);
+		if (!destFile.is_open()) {
+			ERR("Cannot copy {}: failed to open {} for writing\n", source.c_str(), destination.c_str());
+			return false;
+		}
+
+		// An empty source would make operator<< set failbit on destFile, so only
+		// stream when there is data.
+		if (sourceFile.peek() != std::ifstream::traits_type::eof()) {
+			destFile << sourceFile.rdbuf();
+		}
+		// Close explicitly so a failure flushing the buffered tail (e.g. ENOSPC)
+		// sets failbit before we check, instead of being lost in the destructor.
+		destFile.close();
+		if (sourceFile.bad() || !destFile) {
+			ERR("Cannot copy {} to {}: stream copy failed\n", source.c_str(), destination.c_str());
+			return false;
+		}
 		return true;
 	} catch (const std::exception &ex) {
 		// Log the error but don't terminate the program
