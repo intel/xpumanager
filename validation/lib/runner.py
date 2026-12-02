@@ -142,6 +142,25 @@ def _labelled(label: str, text: str) -> str:
     return f"{label:<13}" + "\n             ".join(text.splitlines() or [""])
 
 
+def same_directory(first: Union[str, Path], second: Union[str, Path]) -> bool:
+    """Return True if two directory paths name the same directory, existing or not.
+
+    Resolved, two spellings of one path are equal, and so are a link and what
+    it names, whether or not anything is there yet.  Once both exist, samefile
+    sees what resolving cannot join: a bind mount, or a name in another case
+    on a case-blind file system.  No case is folded here: pathlib ignores it
+    in Windows paths, and anywhere else only the file system can say whether
+    case tells two names apart.
+    """
+    first, second = Path(first).resolve(), Path(second).resolve()
+    if first == second:
+        return True
+    try:
+        return first.samefile(second)
+    except OSError:
+        return False
+
+
 class CLITestRunner:
     """Main test runner for CLI validation with workflow and dependency support."""
 
@@ -159,6 +178,13 @@ class CLITestRunner:
         self.log_file = log_file
         self.issues_dir = Path(issues_dir) if issues_dir else None
         self.outputs_dir = Path(outputs_dir) if outputs_dir else None
+        # An issue file is named after its test, as an output file is, so in
+        # one directory it would replace the output file of the test that
+        # failed.  Refused before anything is made: neither directory, nor the
+        # log file and its handler.
+        if self.issues_dir and self.outputs_dir and same_directory(self.outputs_dir, self.issues_dir):
+            raise ValueError("outputs_dir and issues_dir must be different directories: "
+                             "a failed test's issue file would replace its output file")
         # Output file names taken in this run, casefolded: on Windows and macOS
         # names that differ only in case are one file.  The probes file's name
         # is reserved, and so are those reserve_output_name is given.

@@ -32,18 +32,7 @@ from pathlib import Path
 # Add the validation/ directory so lib is importable as a package
 sys.path.insert(0, str(Path(__file__).parent))
 
-from lib.runner import CLITestRunner, PROBES_FILE
-
-
-def same_directory(first, second):
-    """Return True if two directory paths name the same directory, existing or not."""
-    first, second = Path(first).resolve(), Path(second).resolve()
-    if first == second:
-        return True
-    try:
-        return first.samefile(second)
-    except OSError:
-        return False
+from lib.runner import CLITestRunner, PROBES_FILE, same_directory
 
 
 def failure_reason(error):
@@ -304,6 +293,8 @@ Parameterization (command tests):
     
     args = parser.parse_args()
 
+    # CLITestRunner refuses this too; here it is a usage error, reported
+    # before any configuration is read or the log file's directory is made.
     if args.outputs_dir and args.issues_dir and same_directory(args.outputs_dir, args.issues_dir):
         parser.error('--outputs-dir and --issues-dir must be different directories: '
                      "a failed test's issue file would replace its output file")
