@@ -147,7 +147,8 @@ if get_option('with_tests')
   )
   test('bounded_call_tests', bounded_call_test)
 
-  # Pure logic: the NOT_READY retry and the choice of the reported power limit; no GPU.
+  # Pure logic: the NOT_READY retry, the choice of the reported power limit and the power health
+  # threshold helpers; no GPU.
   power_limit_test = executable(
     'power_limit_test',
     files('test/power_limit_test.cpp'),

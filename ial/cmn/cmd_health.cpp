@@ -564,8 +564,11 @@ ze_result_t cmdHealth::gpuPower(devInfo *d, nlohmann::ordered_json *jsonObj)
 		}
 	}
 
-	auto powerThreshold = pwr->getThrottlePower(deviceId);
-	if (powerThreshold <= 0) {
+	ThrottlePowerSource thresholdSource = ThrottlePowerSource::Config;
+	// Power is compared in milliwatts: PL2 need not be a whole number of watts, and rounding it
+	// and the measured power to watts could put power near PL2 on the wrong side of it.
+	const uint64_t powerThresholdMw = pwr->getThrottlePowerMw(deviceId, &thresholdSource);
+	if (powerThresholdMw == 0) {
 		description = "Health threshold for the power domains is not set";
 		ERR("Power threshold is not set for power domain\n");
 		setHealthFailureJson(jsonObj, "power_health", description);
@@ -575,8 +578,8 @@ ze_result_t cmdHealth::gpuPower(devInfo *d, nlohmann::ordered_json *jsonObj)
 	uint32_t powerDomainCount = pwr->getPowerCount();
 	zes_pwr_handle_t *powerHandles = pwr->getPowerHandles();
 	if (powerDomainCount > 0 && powerHandles != nullptr) {
-		uint64_t currentDeviceMaxDomainValue = 0;
-		uint64_t currentSubDeviceValueSum = 0;
+		uint64_t currentDeviceMaxDomainMw = 0;
+		uint64_t currentSubDeviceSumMw = 0;
 		bool sampled = false;
 		for (uint32_t i = 0; i < powerDomainCount; ++i) {
 			zes_power_properties_t props = {};
@@ -593,27 +596,29 @@ ze_result_t cmdHealth::gpuPower(devInfo *d, nlohmann::ordered_json *jsonObj)
 				xpum::watchdog::sleepFor(std::chrono::milliseconds(POWER_MONITOR_INTERNAL_PERIOD));
 				res = pwr->getEnergyCounter(powerHandles[i], &snap2);
 				if (res == ZE_RESULT_SUCCESS && snap2.timestamp != snap1.timestamp) {
-					uint64_t value = (snap2.energy - snap1.energy) / (snap2.timestamp - snap1.timestamp);
+					const uint64_t valueMw =
+						power::averagePowerMw(snap2.energy - snap1.energy, snap2.timestamp - snap1.timestamp);
 					sampled = true;
 					if (props.onSubdevice) {
-						currentSubDeviceValueSum += value;
-					} else if (value > currentDeviceMaxDomainValue) {
-						currentDeviceMaxDomainValue = value;
+						currentSubDeviceSumMw += valueMw;
+					} else if (valueMw > currentDeviceMaxDomainMw) {
+						currentDeviceMaxDomainMw = valueMw;
 					}
 				}
 			}
 		}
-		DBG("health: current device max domain power value: {}", currentDeviceMaxDomainValue);
-		DBG("health: current sum of sub-device power values: {}", currentSubDeviceValueSum);
+		DBG("health: current device max domain power value: {} mW", currentDeviceMaxDomainMw);
+		DBG("health: current sum of sub-device power values: {} mW", currentSubDeviceSumMw);
 		if (sampled) {
-			auto powerVal = std::max(currentDeviceMaxDomainValue, currentSubDeviceValueSum);
-			if (powerVal < powerThreshold) {
+			const uint64_t powerMw = std::max(currentDeviceMaxDomainMw, currentSubDeviceSumMw);
+			if (powerMw < powerThresholdMw) {
 				status = xpumHealthStatus::XPUM_HEALTH_STATUS_OK;
 				description = "Values for all the power domains are healthy.";
 			} else {
 				status = xpumHealthStatus::XPUM_HEALTH_STATUS_WARNING;
-				description = "Unhealthy power domain value, " + std::to_string(powerVal) +
-							  " >= " + std::to_string(powerThreshold) + " (threshold)";
+				description = "Unhealthy power domain value, " + power::formatMwAsWatts(powerMw) +
+							  " >= " + power::formatMwAsWatts(powerThresholdMw) + " (" +
+							  power::throttlePowerSourceName(thresholdSource) + ")";
 			}
 		} else {
 			ERR("No power domain could be sampled\n");

@@ -20,6 +20,7 @@
 #include <mutex>
 #include <optional>
 #include <span>
+#include <string>
 
 #define POWER_MONITOR_INTERNAL_PERIOD 80
 #define DEFAULT_THROTTLE_POWER 300
@@ -36,6 +37,17 @@ struct PowerLimitExt
 	uint32_t limitMw;		 ///< Power limit value
 	bool locked;			 ///< Indicates if the power limit is locked and cannot be modified
 	zes_power_domain_t domain = ZES_POWER_DOMAIN_UNKNOWN; ///< Power domain that reports the limit
+	bool ignored = false; ///< The hardware does not enforce the limit; see power::isLimitIgnored()
+};
+
+/**
+ * @brief Where power::getThrottlePowerMw() took the power health threshold from.
+ */
+enum class ThrottlePowerSource
+{
+	BurstLimit, ///< The card's configured burst power limit (PL2), which a customer may have capped.
+	AmcTdp,		///< The TDP in the AMC FRU data.
+	Config,		///< device_thresholds.json, or DEFAULT_THROTTLE_POWER when it has no value.
 };
 
 class device; // Forward declaration
@@ -113,7 +125,7 @@ private:
 	bool perTileEnergyDomainMissingLogged;
 
 	// Threshold loading. Private because they write the threshold state without the locks:
-	// only getThrottlePower() and preloadThrottlePower() call them, under PowerThresholds'
+	// only getThrottlePowerMw() and preloadThrottlePower() call them, under PowerThresholds'
 	// mutex and once_flag, so a direct call could race the preload thread.
 	void ensureThrottlePowerLoaded();
 	bool readAmcThrottlePower(uint64_t &watts);
@@ -184,7 +196,28 @@ public:
 	ze_result_t getMaxPowerLimit(std::string &range);
 
 	uint32_t getPowerCount() { return powerCount; }
-	uint64_t getThrottlePower(uint32_t pciDeviceId);
+	/**
+	 * @brief Gets the power health threshold of the device, in milliwatts.
+	 *
+	 * @param[in]  pciDeviceId PCI device ID, for the device-specific config file entry.
+	 * @param[out] source      Optional. Set to where the threshold came from.
+	 */
+	uint64_t getThrottlePowerMw(uint32_t pciDeviceId, ThrottlePowerSource *source = nullptr);
+	/// Average power in milliwatts, rounded down, of @p energyUj microjoules used over
+	/// @p intervalUs microseconds. 0 for an interval of 0.
+	static uint64_t averagePowerMw(uint64_t energyUj, uint64_t intervalUs) noexcept;
+	/// Highest card burst limit (PL2) taken as the power health threshold: 2 kW, well above any
+	/// supported card. A higher PL2, e.g. UINT32_MAX mW, is a bad or sentinel value.
+	static constexpr uint32_t MAX_PLAUSIBLE_BURST_LIMIT_MW = 2'000'000;
+	/// Whether a card burst limit (PL2) is a usable power health threshold: above 0 and at most
+	/// MAX_PLAUSIBLE_BURST_LIMIT_MW.
+	static bool isPlausibleBurstLimitMw(uint32_t limitMw) noexcept;
+	/// Whether the hardware ignores a limit: its enabled state can be set and it is disabled.
+	static bool isLimitIgnored(const zes_power_limit_ext_desc_t &desc) noexcept;
+	/// A power in milliwatts as watts for health output, e.g. "300" or "250.6". Never rounded.
+	static std::string formatMwAsWatts(uint64_t milliwatts);
+	/// Short description of a threshold source for health output, e.g. "power limit PL2". Never null.
+	static const char *throttlePowerSourceName(ThrottlePowerSource source) noexcept;
 	void preloadThrottlePower();
 	zes_pwr_handle_t *getPowerHandles() { return powerHandles; }
 	ze_result_t setPowerLimit(double powerLimit);

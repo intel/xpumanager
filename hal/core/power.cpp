@@ -109,7 +109,7 @@ void power::loadThresholdSection(const nlohmann::json &thresholdsJson, const std
  * @brief Constructor for the power class
  *
  * Initializes the power management object with default values. Power thresholds are loaded on
- * the first getThrottlePower() or ensureThrottlePowerLoaded() call, as reading the TDP from the
+ * the first getThrottlePowerMw() or ensureThrottlePowerLoaded() call, as reading the TDP from the
  * AMC needs the device context.
  */
 power::power()
@@ -121,7 +121,7 @@ power::power()
 /**
  * @brief Reads the Thermal Design Power (TDP) from the AMC FRU data
  *
- * Reading the AMC initializes it, so this runs from the first getThrottlePower() or
+ * Reading the AMC initializes it, so this runs from the first getThrottlePowerMw() or
  * ensureThrottlePowerLoaded() call rather than from init(), keeping that cost off commands that
  * never ask for the threshold.
  *
@@ -156,7 +156,7 @@ bool power::readAmcThrottlePower(uint64_t &watts)
  * @brief Loads the power thresholds from device_thresholds.json
  *
  * Supplies the threshold when the AMC does not: the device-specific "tdps" entry, else the
- * "power_tdp" default, else DEFAULT_THROTTLE_POWER. See getThrottlePower() for the full order.
+ * "power_tdp" default, else DEFAULT_THROTTLE_POWER. See getThrottlePowerMw() for the full order.
  */
 void power::loadConfigThresholds()
 {
@@ -219,28 +219,164 @@ uint64_t PowerThresholds::getThrottlePower(uint32_t deviceId, uint64_t defaultVa
 void PowerThresholds::setThrottlePower(uint32_t deviceId, uint64_t value) { healthDeviceToTdps[deviceId] = value; }
 
 /**
- * @brief Gets the throttle power limit for a specific device
+ * @brief Computes the average power of an energy counter interval, in milliwatts.
  *
- * This function retrieves the device-specific power throttle threshold that
- * determines when power-based throttling should begin for thermal and power
- * management. The threshold is taken from the first of these that provides one:
- * 1. The Thermal Design Power (TDP) in the AMC FRU data, when the device has an AMC.
- * 2. The device-specific "tdps" entry in device_thresholds.json.
- * 3. The "power_tdp" default in device_thresholds.json.
- * 4. DEFAULT_THROTTLE_POWER.
+ * The power health check compares this with getThrottlePowerMw() in milliwatts. Comparing in
+ * whole watts would round the measured power and a limit that is not a whole number of watts,
+ * such as a PL2 of 250.6 W, in different ways, so power near the limit could be reported on the
+ * wrong side of it.
  *
- * @param pciDeviceId PCI device ID to lookup device-specific threshold
- * @return uint64_t Throttle power limit in watts
+ * The quotient and the remainder are scaled separately, so the result does not overflow for any
+ * interval shorter than about 580 years.
+ *
+ * @param[in] energyUj   Energy used over the interval, in microjoules.
+ * @param[in] intervalUs Length of the interval, in microseconds.
+ * @return The average power in milliwatts, rounded down; 0 when @p intervalUs is 0.
  */
-uint64_t power::getThrottlePower(uint32_t pciDeviceId)
+uint64_t power::averagePowerMw(uint64_t energyUj, uint64_t intervalUs) noexcept
 {
+	if (intervalUs == 0) {
+		return 0;
+	}
+	// 1 uJ / 1 us is 1 W, so the ratio is scaled by 1000 for milliwatts.
+	return energyUj / intervalUs * 1000 + energyUj % intervalUs * 1000 / intervalUs;
+}
+
+/**
+ * @brief Checks that a card burst limit (PL2) is usable as the power health threshold.
+ *
+ * A PL2 above MAX_PLAUSIBLE_BURST_LIMIT_MW, such as UINT32_MAX mW (4.29 MW), is a bad or
+ * sentinel value from the driver, not a power cap. Taking it as the threshold would keep power
+ * health OK whatever the card draws, so getThrottlePowerMw() falls back to the TDP instead.
+ *
+ * @param[in] limitMw The burst limit in milliwatts.
+ * @return true when @p limitMw is above 0 and at most MAX_PLAUSIBLE_BURST_LIMIT_MW.
+ */
+bool power::isPlausibleBurstLimitMw(uint32_t limitMw) noexcept
+{
+	return limitMw > 0 && limitMw <= MAX_PLAUSIBLE_BURST_LIMIT_MW;
+}
+
+/**
+ * @brief Checks whether the hardware ignores a power limit.
+ *
+ * By the Level Zero specification, zes_power_limit_ext_desc_t::enabled tells whether a limit is
+ * enforced, and is ignored when zes_power_limit_ext_desc_t::enabledStateLocked is true. A limit
+ * is therefore ignored only when its enabled state is not locked and it is disabled. The Linux
+ * driver locks the enabled state of every limit and does not fill in enabled, so checking
+ * enabled alone would treat every Linux limit as ignored.
+ *
+ * @param[in] desc The limit, as zesPowerGetLimitsExt() returns it.
+ * @return true when the enabled state is not locked and the limit is disabled.
+ */
+bool power::isLimitIgnored(const zes_power_limit_ext_desc_t &desc) noexcept
+{
+	return !desc.enabledStateLocked && !desc.enabled;
+}
+
+/**
+ * @brief Formats a power in milliwatts as watts for health output.
+ *
+ * Whole watts are written without a fraction, so a threshold from the TDP or the config file
+ * reads as before, e.g. "300". Otherwise the milliwatts are kept, without trailing zeros, e.g.
+ * "250.6", so the value is never rounded across the threshold it is compared with.
+ *
+ * @param[in] milliwatts The power in milliwatts.
+ * @return The power in watts, without a unit.
+ */
+std::string power::formatMwAsWatts(uint64_t milliwatts)
+{
+	std::string text = std::to_string(milliwatts / 1000);
+	if (const uint64_t fraction = milliwatts % 1000; fraction != 0) {
+		std::string digits = std::to_string(fraction);
+		digits.insert(0, 3 - digits.size(), '0');
+		digits.erase(digits.find_last_not_of('0') + 1);
+		text += '.' + digits;
+	}
+	return text;
+}
+
+/**
+ * @brief Names a power health threshold source for health output.
+ *
+ * Used in the power health Warning description, e.g. "(power limit PL2)" or "(TDP)", so the
+ * user can tell which value the power was compared with.
+ *
+ * @param[in] source Where getThrottlePowerMw() took the threshold from.
+ * @return Static string, never null; "threshold" for a config file value or an unknown source.
+ */
+const char *power::throttlePowerSourceName(ThrottlePowerSource source) noexcept
+{
+	switch (source) {
+	case ThrottlePowerSource::BurstLimit:
+		return "power limit PL2";
+	case ThrottlePowerSource::AmcTdp:
+		return "TDP";
+	case ThrottlePowerSource::Config:
+		return "threshold";
+	}
+	return "threshold";
+}
+
+/**
+ * @brief Gets the power health threshold for a specific device
+ *
+ * The threshold is taken from the first of these that provides one:
+ * 1. The card's configured burst power limit (PL2), as power::getReportedLimit() reads it. This
+ *    is the limit xpu-smi config --powerlimit <W> --powertype burst sets, so a customer power
+ *    cap is honored. It is read on every call, as it can be changed at any time.
+ * 2. The Thermal Design Power (TDP) in the AMC FRU data, when the device has an AMC.
+ * 3. The device-specific "tdps" entry in device_thresholds.json.
+ * 4. The "power_tdp" default in device_thresholds.json.
+ * 5. DEFAULT_THROTTLE_POWER.
+ *
+ * The threshold is returned in milliwatts, as PL2 need not be a whole number of watts; the
+ * other sources are in watts and are converted.
+ *
+ * @param[in]  pciDeviceId PCI device ID to lookup device-specific threshold
+ * @param[out] source      Optional. Set to where the threshold came from.
+ * @return uint64_t Power health threshold in milliwatts
+ */
+uint64_t power::getThrottlePowerMw(uint32_t pciDeviceId, ThrottlePowerSource *source)
+{
+	auto setSource = [source](ThrottlePowerSource s) {
+		if (source) {
+			*source = s;
+		}
+	};
+
+	if (powerCount > 0) {
+		PowerLimitExt burst{};
+		const ze_result_t res = getReportedLimit(ZES_POWER_LEVEL_BURST, burst);
+		if (res == ZE_RESULT_SUCCESS) {
+			if (burst.ignored) {
+				// The hardware does not enforce it, so power above it is no reason to warn.
+				DBG("Card burst limit (PL2) of {} mW is disabled, falling back to the TDP\n", burst.limitMw);
+			} else if (isPlausibleBurstLimitMw(burst.limitMw)) {
+				DBG("Power threshold from the card burst limit (PL2): {} mW\n", burst.limitMw);
+				setSource(ThrottlePowerSource::BurstLimit);
+				return burst.limitMw;
+			} else {
+				// A threshold this high would keep power health OK whatever the card draws.
+				ERR("Card burst limit (PL2) of {} mW is above {} mW and is not used as the power threshold, "
+					"falling back to the TDP\n",
+					burst.limitMw, MAX_PLAUSIBLE_BURST_LIMIT_MW);
+			}
+		} else {
+			DBG("Card burst limit (PL2) not available: 0x{:X} ({}), falling back to the TDP\n",
+				static_cast<uint32_t>(res), l0_error_to_string(res));
+		}
+	}
+
 	const uint64_t amcWatts =
 		thresholds->amcThrottlePower([this](uint64_t &watts) { return readAmcThrottlePower(watts); });
 	if (amcWatts > 0) {
-		return amcWatts;
+		setSource(ThrottlePowerSource::AmcTdp);
+		return amcWatts * 1000;
 	}
 	thresholds->loadConfigOnce([this]() { loadConfigThresholds(); });
-	return thresholds->getThrottlePower(pciDeviceId, defaultThrottlePower);
+	setSource(ThrottlePowerSource::Config);
+	return thresholds->getThrottlePower(pciDeviceId, defaultThrottlePower) * 1000;
 }
 
 /**
@@ -266,16 +402,25 @@ bool PowerThresholds::startPreload(const std::function<void()> &task)
  * The first read from an AMC sets up the card over I2C, which is slow. Each card has its own lock,
  * so a command that will ask several devices for their threshold can call this on each of them
  * first: the cards are then set up in parallel, and the setup overlaps whatever the command does
- * before it calls getThrottlePower(), which waits for a read that is still running. Devices that
- * have no AMC to read are skipped. Not being able to start the thread is not an error, as
- * getThrottlePower() reads the AMC itself.
+ * before it calls getThrottlePowerMw(), which waits for a read that is still running. Devices that
+ * have no AMC to read are skipped. The thread first reads the card burst limit (PL2), which
+ * getThrottlePowerMw() prefers, and leaves the AMC alone when there is one: the destructor waits for
+ * the thread, so an AMC read nobody needs would only delay the command. Not being able to start
+ * the thread is not an error, as getThrottlePowerMw() reads the AMC itself.
  */
 void power::preloadThrottlePower()
 {
 	if (!deviceHandle || deviceHandle->isIGPU() || !deviceHandle->hasAmc()) {
 		return;
 	}
-	std::ignore = thresholds->startPreload([this]() { ensureThrottlePowerLoaded(); });
+	std::ignore = thresholds->startPreload([this]() {
+		PowerLimitExt burst{};
+		if (powerCount > 0 && getReportedLimit(ZES_POWER_LEVEL_BURST, burst) == ZE_RESULT_SUCCESS && !burst.ignored &&
+			isPlausibleBurstLimitMw(burst.limitMw)) {
+			return;
+		}
+		ensureThrottlePowerLoaded();
+	});
 }
 
 /**
@@ -283,8 +428,8 @@ void power::preloadThrottlePower()
  *
  * Once a read gives a final answer, later calls return without asking the AMC again; until
  * then each call tries again. A call made while a read is running waits for it to finish.
- * getThrottlePower() does the same read, so callers that only need the value never call this
- * directly. A caller may run it on a worker thread ahead of getThrottlePower() so that the AMC
+ * getThrottlePowerMw() does the same read, so callers that only need the value never call this
+ * directly. A caller may run it on a worker thread ahead of getThrottlePowerMw() so that the AMC
  * read overlaps other work.
  */
 void power::ensureThrottlePowerLoaded()
@@ -1095,6 +1240,7 @@ ze_result_t power::getLimitsExt(std::vector<PowerLimitExt> &limits)
 				limit.level = static_cast<zes_power_level_t>(desc.level);
 				limit.limitMw = desc.limit;
 				limit.locked = desc.limitValueLocked;
+				limit.ignored = isLimitIgnored(desc);
 				limit.domain = extProps.domain;
 				limits.push_back(limit);
 			}

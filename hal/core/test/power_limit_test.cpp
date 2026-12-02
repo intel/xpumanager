@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: MIT
  *
  * Tests for the retry of Sysman calls that return ZE_RESULT_NOT_READY and for the choice of the
- * power limit xpu-smi reports.
+ * power limit xpu-smi reports, and for the milliwatt power the power health check compares.
  */
 
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
@@ -16,6 +16,8 @@
 #include "sysman_retry.h"
 
 #include <chrono>
+#include <cstdint>
+#include <string>
 #include <vector>
 
 namespace {
@@ -133,3 +135,69 @@ TEST_CASE("a limit of a given level comes from the card domain only")
 }
 
 TEST_CASE("no limits give no reported limit") { CHECK(power::findReportedLimit({}, std::nullopt) == nullptr); }
+
+TEST_CASE("power is measured in milliwatts, rounded down")
+{
+	CHECK(power::averagePowerMw(80'000, 1'000) == 80'000);		 // 80 W
+	CHECK(power::averagePowerMw(20'048'000, 80'000) == 250'600); // 250.6 W over 80 ms
+	CHECK(power::averagePowerMw(1, 3) == 333);
+	CHECK(power::averagePowerMw(2, 3) == 666);
+	CHECK(power::averagePowerMw(5, 0) == 0);
+	// No overflow: scaling the energy by 1000 first would wrap.
+	CHECK(power::averagePowerMw(UINT64_MAX, UINT64_MAX) == 1'000);
+}
+
+TEST_CASE("power near a PL2 that is not a whole number of watts is on the right side of it")
+{
+	constexpr uint64_t pl2Mw = 250'600;
+	// In whole watts, 250.8 W measured (truncated to 250) against PL2 (rounded to 251) read as
+	// below the limit.
+	CHECK(power::averagePowerMw(20'032'000, 80'000) < pl2Mw);
+	CHECK(power::averagePowerMw(20'064'000, 80'000) >= pl2Mw);
+	CHECK(power::averagePowerMw(20'048'000, 80'000) >= pl2Mw);
+	CHECK(power::averagePowerMw(20'047'999, 80'000) < pl2Mw);
+}
+
+TEST_CASE("a limit is ignored only when its enabled state is unlocked and it is disabled")
+{
+	zes_power_limit_ext_desc_t desc{};
+	desc.enabledStateLocked = false;
+	desc.enabled = false;
+	CHECK(power::isLimitIgnored(desc));
+	desc.enabled = true;
+	CHECK_FALSE(power::isLimitIgnored(desc));
+	// The Linux driver locks the enabled state and leaves enabled at 0: the limit is enforced.
+	desc.enabledStateLocked = true;
+	desc.enabled = false;
+	CHECK_FALSE(power::isLimitIgnored(desc));
+	desc.enabled = true;
+	CHECK_FALSE(power::isLimitIgnored(desc));
+}
+
+TEST_CASE("only a plausible burst limit (PL2) is a power health threshold")
+{
+	CHECK(power::isPlausibleBurstLimitMw(375'000)); // CRI default burst limit (PL2)
+	CHECK(power::isPlausibleBurstLimitMw(1));
+	CHECK(power::isPlausibleBurstLimitMw(power::MAX_PLAUSIBLE_BURST_LIMIT_MW));
+	CHECK_FALSE(power::isPlausibleBurstLimitMw(0));
+	CHECK_FALSE(power::isPlausibleBurstLimitMw(power::MAX_PLAUSIBLE_BURST_LIMIT_MW + 1));
+	CHECK_FALSE(power::isPlausibleBurstLimitMw(UINT32_MAX)); // 4.29 MW
+}
+
+TEST_CASE("a power in milliwatts is written as watts, never rounded")
+{
+	CHECK(power::formatMwAsWatts(300'000) == "300");
+	CHECK(power::formatMwAsWatts(250'600) == "250.6");
+	CHECK(power::formatMwAsWatts(250'060) == "250.06");
+	CHECK(power::formatMwAsWatts(250'001) == "250.001");
+	CHECK(power::formatMwAsWatts(999) == "0.999");
+	CHECK(power::formatMwAsWatts(0) == "0");
+}
+
+TEST_CASE("each power health threshold source has a name for the health output")
+{
+	CHECK(std::string(power::throttlePowerSourceName(ThrottlePowerSource::BurstLimit)) == "power limit PL2");
+	CHECK(std::string(power::throttlePowerSourceName(ThrottlePowerSource::AmcTdp)) == "TDP");
+	// Kept as before, so output from the config file threshold does not change.
+	CHECK(std::string(power::throttlePowerSourceName(ThrottlePowerSource::Config)) == "threshold");
+}
