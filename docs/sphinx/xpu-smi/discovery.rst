@@ -116,48 +116,42 @@ Options
       * - 32
         - Max Hardware Contexts
       * - 33
-        - Max Memory Alloc Size
-      * - 34
         - Memory Free Size
-      * - 35
+      * - 34
         - Memory ECC State
-      * - 36
+      * - 35
         - Kernel Version
-      * - 37
+      * - 36
         - DRM Device
-      * - 38
+      * - 37
         - Device Type
-      * - 39
+      * - 38
         - SKU Type
-      * - 40
+      * - 39
         - PCIe Max Bandwidth
-      * - 41
+      * - 40
         - AMC Firmware Name
-      * - 42
+      * - 41
         - AMC Firmware Version
-      * - 43
-        - GFX PSCBIN Firmware Name
-      * - 44
-        - GFX PSCBIN Firmware Version
-      * - 45
+      * - 42
         - OPROM Code Firmware Name
-      * - 46
+      * - 43
         - OPROM Code Firmware Version
-      * - 47
+      * - 44
         - OPROM Data Firmware Name
-      * - 48
+      * - 45
         - OPROM Data Firmware Version
-      * - 49
+      * - 46
         - Part Number
-      * - 50
+      * - 47
         - Memory Type
-      * - 51
+      * - 48
         - Memory Vendor
-      * - 52
+      * - 49
         - KMD Version
-      * - 53
+      * - 50
         - Thermal Design Power
-      * - 54
+      * - 51
         - AMC Firmware SVN State
 
 .. option:: --listamcversions
@@ -177,23 +171,28 @@ grouped and ordered as follows:
    * - Group
      - Properties (in display order)
    * - Basic Device Information
-     - Device Type, Device Name, Device State, Recovery Action, PCI Device ID,
-       Vendor Name, SOC UUID, Serial Number, Part Number, Core Clock Rate,
-       Stepping, SKU Type
+     - Device Type, Device Name, Device State, Recovery Action, PCI Vendor ID,
+       PCI Device ID, Vendor Name, SOC UUID, Serial Number, Part Number, Core Clock Rate,
+       Thermal Design Power, Stepping, SKU Type
    * - Driver and Firmware
      - UMD Version, KMD Version, Kernel Version, GFX Firmware Name,
        GFX Firmware Version, GFX Firmware Status, GFX Data Firmware Name,
-       GFX Data Firmware Version
+       GFX Data Firmware Version, OPROM Code Firmware Name,
+       OPROM Code Firmware Version, OPROM Data Firmware Name,
+       OPROM Data Firmware Version (each OPROM image only when the device
+       supports it)
    * - PCIe Information
-     - PCI BDF Address, PCI Slot, PCIe Generation, PCIe Max Link Width,
-       PCIe Max Bandwidth
+     - PCI BDF Address, DRM Device, PCI Slot, OAM Socket ID, PCIe Generation,
+       PCIe Max Link Width, PCIe Max Bandwidth
    * - Memory Information
-     - Memory Type, Memory Physical Size, Memory Vendor, Max Mem Alloc Size,
+     - Memory Type, Memory Physical Size, Memory Physical Size (Bytes),
+       Memory Free Size (Bytes), Memory Vendor,
        ECC State, Number of Memory Channels, Memory Bus Width,
        Max Hardware Contexts, Max Command Queue Priority
    * - EU and Architecture Information
      - Number of EUs, Number of Tiles, Number of Slices,
-       Number of Sub Slices per Slice, Number of Threads per EU,
+       Number of Sub Slices per Slice, Number of EUs per Sub Slice,
+       Number of Threads per EU,
        Physical EU SIMD Width, Number of Media Engines,
        Number of Media Enhancement Engines
    * - AMC Firmware Information
@@ -244,7 +243,7 @@ device list.
 
    Windows exposes no KMD version. KMD Version is then omitted from the text
    output, the JSON key ``kernel_driver_version`` is left out, and the dashboard
-   banner drops the field. ``--dump 52`` asks for the column explicitly, so it
+   banner drops the field. ``--dump 49`` asks for the column explicitly, so it
    is spelled ``N/A`` there instead of disappearing.
 
    **GFX Firmware Version** and **GFX Data Firmware Version** come from Level Zero

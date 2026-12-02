@@ -74,7 +74,6 @@ enum discDumpType
 	DUMP_PHYSICALEUSIMDWIDTH,
 	DUMP_MAXCOMMANDQUEUEPRIORITY,
 	DUMP_MAXHARDWARECONTEXTS,
-	DUMP_MAXMEMALLOCSIZE,
 	DUMP_MEMORYFREESIZE,
 	DUMP_MEMORYECCSTATE,
 	DUMP_KERNELVERSION,
@@ -84,8 +83,6 @@ enum discDumpType
 	DUMP_PCIEMAXBANDWIDTH,
 	DUMP_AMCFIRMWARENAME,
 	DUMP_AMCFIRMWAREVERSION,
-	DUMP_GFXPSCBINFIRMWARENAME,
-	DUMP_GFXPSCBINFIRMWAREVERSION,
 	DUMP_OPROMCODEFIRMWARENAME,
 	DUMP_OPROMCODEFIRMWAREVERSION,
 	DUMP_OPROMDATAFIRMWARENAME,
@@ -158,7 +155,6 @@ public:
 	ze_result_t physicalEUSimdWidth(devInfo *d, std::string *outputLine);
 	ze_result_t maxCommandQueuePriority(devInfo *d, std::string *outputLine);
 	ze_result_t maxHardwareContexts(devInfo *d, std::string *outputLine);
-	ze_result_t maxMemAllocSize(devInfo *d, std::string *outputLine);
 	ze_result_t memoryFreeSize(devInfo *d, std::string *outputLine);
 	ze_result_t memoryEccState(devInfo *d, std::string *outputLine);
 	ze_result_t kernelVersion(devInfo *d, std::string *outputLine);
@@ -170,8 +166,6 @@ public:
 	ze_result_t amcFirmwareName(devInfo *d, std::string *outputLine);
 	ze_result_t amcFirmwareVersion(devInfo *d, std::string *outputLine);
 	ze_result_t amcSvnStatus(devInfo *d, std::string *outputLine);
-	ze_result_t gfxPscBinFirmwareName(devInfo *d, std::string *outputLine);
-	ze_result_t gfxPscBinFirmwareVersion(devInfo *d, std::string *outputLine);
 	ze_result_t opromCodeFirmwareName(devInfo *d, std::string *outputLine);
 	ze_result_t opromCodeFirmwareVersion(devInfo *d, std::string *outputLine);
 	ze_result_t opromDataFirmwareName(devInfo *d, std::string *outputLine);

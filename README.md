@@ -108,7 +108,6 @@ $ xpu-smi discovery -d 0
 |           | PCIe Max Bandwidth: 15.75 GB/s                                                       |
 |           |                                                                                      |
 |           | Memory Physical Size: 12216.00 MiB                                                   |
-|           | Max Mem Alloc Size: 11605.20 MiB                                                     |
 |           | ECC State: disabled                                                                  |
 |           | Number of Memory Channels: 12                                                        |
 |           | Memory Bus Width: 384                                                                |

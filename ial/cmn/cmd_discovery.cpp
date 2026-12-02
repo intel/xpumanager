@@ -162,28 +162,25 @@ static const std::array<discoveryDumpStruct, TOTAL_DISC_DUMPS> DISC_DUMP_CMDS{{
 	{&cmdDiscovery::physicalEUSimdWidth, "Physical EU SIMD Width"},					 // 30
 	{&cmdDiscovery::maxCommandQueuePriority, "Max Command Queue Priority"},			 // 31
 	{&cmdDiscovery::maxHardwareContexts, "Max Hardware Contexts"},					 // 32
-	{&cmdDiscovery::maxMemAllocSize, "Max Memory Alloc Size"},						 // 33
-	{&cmdDiscovery::memoryFreeSize, "Memory Free Size"},							 // 34
-	{&cmdDiscovery::memoryEccState, "Memory ECC State"},							 // 35
-	{&cmdDiscovery::kernelVersion, "Kernel Version"},								 // 36
-	{&cmdDiscovery::drmDevice, "DRM Device"},										 // 37
-	{&cmdDiscovery::deviceType, "Device Type"},										 // 38
-	{&cmdDiscovery::skuType, "SKU Type"},											 // 39
-	{&cmdDiscovery::pcieMaxBandwidth, "PCIe Max Bandwidth"},						 // 40
-	{&cmdDiscovery::amcFirmwareName, "AMC Firmware Name"},							 // 41
-	{&cmdDiscovery::amcFirmwareVersion, "AMC Firmware Version"},					 // 42
-	{&cmdDiscovery::gfxPscBinFirmwareName, "GFX PSCBIN Firmware Name"},				 // 43
-	{&cmdDiscovery::gfxPscBinFirmwareVersion, "GFX PSCBIN Firmware Version"},		 // 44
-	{&cmdDiscovery::opromCodeFirmwareName, "OPROM Code Firmware Name"},				 // 45
-	{&cmdDiscovery::opromCodeFirmwareVersion, "OPROM Code Firmware Version"},		 // 46
-	{&cmdDiscovery::opromDataFirmwareName, "OPROM Data Firmware Name"},				 // 47
-	{&cmdDiscovery::opromDataFirmwareVersion, "OPROM Data Firmware Version"},		 // 48
-	{&cmdDiscovery::partNumber, "Part Number"},										 // 49
-	{&cmdDiscovery::memoryType, "Memory Type"},										 // 50
-	{&cmdDiscovery::memoryVendor, "Memory Vendor"},									 // 51
-	{&cmdDiscovery::kernelDriverVersion, "KMD Version"},							 // 52
-	{&cmdDiscovery::tdp, "Thermal Design Power"},									 // 53
-	{&cmdDiscovery::amcSvnStatus, "AMC Firmware SVN State"},						 // 54
+	{&cmdDiscovery::memoryFreeSize, "Memory Free Size"},							 // 33
+	{&cmdDiscovery::memoryEccState, "Memory ECC State"},							 // 34
+	{&cmdDiscovery::kernelVersion, "Kernel Version"},								 // 35
+	{&cmdDiscovery::drmDevice, "DRM Device"},										 // 36
+	{&cmdDiscovery::deviceType, "Device Type"},										 // 37
+	{&cmdDiscovery::skuType, "SKU Type"},											 // 38
+	{&cmdDiscovery::pcieMaxBandwidth, "PCIe Max Bandwidth"},						 // 39
+	{&cmdDiscovery::amcFirmwareName, "AMC Firmware Name"},							 // 40
+	{&cmdDiscovery::amcFirmwareVersion, "AMC Firmware Version"},					 // 41
+	{&cmdDiscovery::opromCodeFirmwareName, "OPROM Code Firmware Name"},				 // 42
+	{&cmdDiscovery::opromCodeFirmwareVersion, "OPROM Code Firmware Version"},		 // 43
+	{&cmdDiscovery::opromDataFirmwareName, "OPROM Data Firmware Name"},				 // 44
+	{&cmdDiscovery::opromDataFirmwareVersion, "OPROM Data Firmware Version"},		 // 45
+	{&cmdDiscovery::partNumber, "Part Number"},										 // 46
+	{&cmdDiscovery::memoryType, "Memory Type"},										 // 47
+	{&cmdDiscovery::memoryVendor, "Memory Vendor"},									 // 48
+	{&cmdDiscovery::kernelDriverVersion, "KMD Version"},							 // 49
+	{&cmdDiscovery::tdp, "Thermal Design Power"},									 // 50
+	{&cmdDiscovery::amcSvnStatus, "AMC Firmware SVN State"},						 // 51
 }};
 /**
  * @brief Helper function to convert internal JSON keys to user-friendly display names
@@ -235,7 +232,6 @@ std::string getDisplayName(const std::string &key)
 		{"physical_eu_simd_width", "Physical EU SIMD Width"},
 		{"max_command_queue_priority", "Max Command Queue Priority"},
 		{"max_hardware_contexts", "Max Hardware Contexts"},
-		{"max_mem_alloc_size_byte", "Max Memory Alloc Size (In Bytes)"},
 		{"memory_free_size_byte", "Memory Free Size"},
 		{"memory_ecc_state", "Memory ECC State"},
 		{"kernel_version", "Kernel Version"},
@@ -247,12 +243,10 @@ std::string getDisplayName(const std::string &key)
 		{"amc_firmware_name", "AMC Firmware Name"},
 		{"amc_firmware_version", "AMC Firmware Version"},
 		{"amc_firmware_svn_state", "AMC Firmware SVN State"},
-		{"gfx_pscbin_firmware_name", "GFX PSCBIN Firmware Name"},
-		{"gfx_pscbin_firmware_version", "GFX PSCBIN Firmware Version"},
-		{"oprom_code_firmware_name", "OPROM CODE Firmware Name"},
-		{"oprom_code_firmware_version", "OPROM CODE Firmware Version"},
-		{"oprom_data_firmware_name", "OPROM DATA Firmware Name"},
-		{"oprom_data_firmware_version", "OPROM DATA Firmware Version"},
+		{"oprom_code_firmware_name", "OPROM Code Firmware Name"},
+		{"oprom_code_firmware_version", "OPROM Code Firmware Version"},
+		{"oprom_data_firmware_name", "OPROM Data Firmware Name"},
+		{"oprom_data_firmware_version", "OPROM Data Firmware Version"},
 		{"gfx_firmware_name", "GFX Firmware Name"},
 		{"gfx_data_firmware_name", "GFX Data Firmware Name"},
 		{"tdp", "Thermal Design Power"},
@@ -373,6 +367,7 @@ void DiscoveryTextPrinter::print(nlohmann::ordered_json *jsonObj)
 		addField("device_name", "Device Name");
 		addField("device_state", "Device State");
 		addField("recovery_action", "Recovery Action");
+		addField("pci_vendor_id", "PCI Vendor ID");
 		addField("pci_device_id", "PCI Device ID");
 		addField("vendor_name", "Vendor Name");
 		addField("uuid", "SOC UUID");
@@ -393,14 +388,20 @@ void DiscoveryTextPrinter::print(nlohmann::ordered_json *jsonObj)
 		addField("gfx_firmware_status", "GFX Firmware Status");
 		addField("gfx_data_firmware_name", "GFX Data Firmware Name");
 		addField("gfx_data_firmware_version", "GFX Data Firmware Version");
+		addField("oprom_code_firmware_name", "OPROM Code Firmware Name");
+		addField("oprom_code_firmware_version", "OPROM Code Firmware Version");
+		addField("oprom_data_firmware_name", "OPROM Data Firmware Name");
+		addField("oprom_data_firmware_version", "OPROM Data Firmware Version");
 		table.addRow("", "");
 
 		// Group 3: PCIe Information
 		addField("pci_bdf_address", "PCI BDF Address");
+		addField("drm_device", "DRM Device");
 		if (jsonObj->contains("pci_slot")) {
 			std::string pciSlot = valueToString((*jsonObj)["pci_slot"]);
 			table.addRow("", std::string("PCI Slot: ") + (pciSlot.empty() ? "N/A" : pciSlot));
 		}
+		addField("oam_socket_id", "OAM Socket ID");
 		addField("pcie_generation", "PCIe Generation");
 		addField("pcie_max_link_width", "PCIe Max Link Width");
 		addField("pcie_max_bandwidth", "PCIe Max Bandwidth");
@@ -409,18 +410,9 @@ void DiscoveryTextPrinter::print(nlohmann::ordered_json *jsonObj)
 		// Group 4: Memory Information
 		addField("memory_type", "Memory Type");
 		addField("memory_physical_size", "Memory Physical Size");
+		addField("memory_physical_size_byte", "Memory Physical Size (Bytes)");
+		addField("memory_free_size_byte", "Memory Free Size (Bytes)");
 		addField("memory_vendor", "Memory Vendor");
-		if (jsonObj->contains("max_mem_alloc_size_byte")) {
-			uint64_t maxAllocBytes = 0;
-			std::string bytesStr = valueToString((*jsonObj)["max_mem_alloc_size_byte"]);
-			auto [ptr, ec] = std::from_chars(bytesStr.data(), bytesStr.data() + bytesStr.size(), maxAllocBytes);
-			if (ec == std::errc{}) {
-				double maxAllocMiB = static_cast<double>(maxAllocBytes) / (1024.0 * 1024.0);
-				table.addRow("", xpum::compat::format("Max Mem Alloc Size: {:.2f} MiB", maxAllocMiB));
-			} else if (bytesStr.starts_with("N/A")) {
-				table.addRow("", "Max Mem Alloc Size: " + bytesStr);
-			}
-		}
 		if (jsonObj->contains("memory_ecc_state")) {
 			std::string eccState = valueToString((*jsonObj)["memory_ecc_state"]);
 			table.addRow("", std::string("ECC State: ") + (eccState.empty() ? "disabled" : eccState));
@@ -436,6 +428,7 @@ void DiscoveryTextPrinter::print(nlohmann::ordered_json *jsonObj)
 		addField("number_of_tiles", "Number of Tiles");
 		addField("number_of_slices", "Number of Slices");
 		addField("number_of_sub_slices_per_slice", "Number of Sub Slices per Slice");
+		addField("number_of_eus_per_sub_slice", "Number of EUs per Sub Slice");
 		addField("number_of_threads_per_eu", "Number of Threads per EU");
 		addField("physical_eu_simd_width", "Physical EU SIMD Width");
 		addField("number_of_media_engines", "Number of Media Engines");
@@ -892,25 +885,20 @@ ze_result_t cmdDiscovery::gatherDeviceProperties(devInfo *d, DeviceProperties &p
 	resolveGfxFirmwareStatusForDevice(d, props["gfx_firmware_version"], &outputLine);
 	props["gfx_firmware_status"] = outputLine;
 
-	// OPROM and GFX_PSCBIN are also only on devices with AMC
-	if (d->dev->hasAmc()) {
-		static_cast<void>(readProperty(&cmdDiscovery::gfxPscBinFirmwareName, d, &outputLine));
-		props["gfx_pscbin_firmware_name"] = outputLine;
-
-		static_cast<void>(readProperty(&cmdDiscovery::gfxPscBinFirmwareVersion, d, &outputLine));
-		props["gfx_pscbin_firmware_version"] = outputLine;
-
+	// report each image only when the GSC returns a version for it.
+	// The text output shows only the keys present here, so an empty version is skipped in both forms.
+	static_cast<void>(readProperty(&cmdDiscovery::opromCodeFirmwareVersion, d, &outputLine));
+	if (!outputLine.empty()) {
+		props["oprom_code_firmware_version"] = outputLine;
 		static_cast<void>(readProperty(&cmdDiscovery::opromCodeFirmwareName, d, &outputLine));
 		props["oprom_code_firmware_name"] = outputLine;
+	}
 
-		static_cast<void>(readProperty(&cmdDiscovery::opromCodeFirmwareVersion, d, &outputLine));
-		props["oprom_code_firmware_version"] = outputLine;
-
+	static_cast<void>(readProperty(&cmdDiscovery::opromDataFirmwareVersion, d, &outputLine));
+	if (!outputLine.empty()) {
+		props["oprom_data_firmware_version"] = outputLine;
 		static_cast<void>(readProperty(&cmdDiscovery::opromDataFirmwareName, d, &outputLine));
 		props["oprom_data_firmware_name"] = outputLine;
-
-		static_cast<void>(readProperty(&cmdDiscovery::opromDataFirmwareVersion, d, &outputLine));
-		props["oprom_data_firmware_version"] = outputLine;
 	}
 
 	uint64_t physicalSize = 0;
@@ -957,9 +945,6 @@ ze_result_t cmdDiscovery::gatherDeviceProperties(devInfo *d, DeviceProperties &p
 
 	static_cast<void>(readProperty(&cmdDiscovery::maxHardwareContexts, d, &outputLine));
 	props["max_hardware_contexts"] = outputLine;
-
-	static_cast<void>(readProperty(&cmdDiscovery::maxMemAllocSize, d, &outputLine));
-	props["max_mem_alloc_size_byte"] = outputLine;
 
 	static_cast<void>(readProperty(&cmdDiscovery::memoryFreeSize, d, &outputLine));
 	props["memory_free_size_byte"] = outputLine;
@@ -1520,7 +1505,7 @@ ze_result_t cmdDiscovery::memoryBusWidth(devInfo *d, std::string *outputLine)
 }
 
 /**
- * @brief Prints the memory form/type for a device when user runs discovery --dump 50.
+ * @brief Prints the memory form/type for a device when user runs discovery --dump 47.
  *
  * A device that reports no memory source is not an error for this field: the type
  * is then simply unknown. Returning an error would make dump() abandon the whole
@@ -1551,7 +1536,7 @@ ze_result_t cmdDiscovery::memoryType(devInfo *d, std::string *outputLine)
 }
 
 /**
- * @brief Prints the memory vendor for a device when user runs discovery --dump 51.
+ * @brief Prints the memory vendor for a device when user runs discovery --dump 48.
  *
  * The memory vendor is read from the memory vendor ID sysman extension (an extension to
  * zesMemoryGetProperties). When the vendor name is available it is rendered together with
@@ -1986,26 +1971,6 @@ ze_result_t cmdDiscovery::maxHardwareContexts(devInfo *d, std::string *outputLin
 }
 
 /**
- * @brief Prints the max memory alloc size for a device.
- *
- * @param[in] d Pointer to the device info structure
- * @param[out] outputLine Pointer to the output line string (in bytes)
- *
- * @retval ZE_RESULT_SUCCESS Successfully retrieved max memory alloc size
- * @retval ZE_RESULT_ERROR_* Failed to get device properties
- */
-ze_result_t cmdDiscovery::maxMemAllocSize(devInfo *d, std::string *outputLine)
-{
-	TRACING();
-	auto zeDevProp = ze_device_properties_t{};
-	if (const auto result = computeProps(d, &zeDevProp); result != ZE_RESULT_SUCCESS) {
-		return result;
-	}
-	*outputLine = std::to_string(zeDevProp.maxMemAllocSize);
-	return ZE_RESULT_SUCCESS;
-}
-
-/**
  * @brief Prints the memory free size for a device.
  *
  * @param[in] d Pointer to the device info structure
@@ -2118,7 +2083,7 @@ ze_result_t cmdDiscovery::kernelVersion(UNUSED devInfo *d, std::string *outputLi
 }
 
 /**
- * @brief Prints the kernel-mode driver version for a device when user runs discovery --dump 52.
+ * @brief Prints the kernel-mode driver version for a device when user runs discovery --dump 49.
  *
  * Complements UMD Version (dump 8), which reports the Level Zero user-mode
  * driver. This is the KMD's release version -- the `version` field of
@@ -2311,7 +2276,7 @@ ze_result_t cmdDiscovery::amcFirmwareVersion(devInfo *d, std::string *outputLine
 }
 
 /**
- * @brief Prints the security revision number (SVN) state of the AMC, when user runs discovery --dump 54.
+ * @brief Prints the security revision number (SVN) state of the AMC, when user runs discovery --dump 51.
  *
  * "Pending" means the AMC reports a component whose SVN is not yet at the level of the firmware it runs,
  * so it still accepts older firmware for that component.
@@ -2360,41 +2325,7 @@ ze_result_t cmdDiscovery::amcSvnStatus(devInfo *d, std::string *outputLine)
 }
 
 /**
- * @brief Prints GFX PSCBIN firmware name.
- *
- * @param[in] d Pointer to the device info structure (unused)
- * @param[out] outputLine Pointer to the output line string (always "GFX_PSCBIN")
- *
- * @retval ZE_RESULT_SUCCESS Always succeeds
- */
-ze_result_t cmdDiscovery::gfxPscBinFirmwareName(UNUSED devInfo *d, std::string *outputLine)
-{
-	TRACING();
-	*outputLine = "GFX_PSCBIN";
-	return ZE_RESULT_SUCCESS;
-}
-
-/**
- * @brief Prints GFX PSCBIN firmware version.
- *
- * @param[in] d Pointer to the device info structure
- * @param[out] outputLine Pointer to the output line string (GFX PSCBIN version)
- *
- * @retval ZE_RESULT_SUCCESS Successfully retrieved GFX PSCBIN firmware version
- */
-ze_result_t cmdDiscovery::gfxPscBinFirmwareVersion(devInfo *d, std::string *outputLine)
-{
-	TRACING();
-	char version[MAX_PATH] = {0};
-	pci *p = d->dev->getPCI();
-	firmware *fw = d->dev->getFirmware();
-	fw->getFWversion(fwType::GFX_PSCBIN, p->getBDFStr().c_str(), version, sizeof(version));
-	*outputLine = version;
-	return ZE_RESULT_SUCCESS;
-}
-
-/**
- * @brief Prints OPROM CODE firmware name.
+ * @brief Prints OPROM CODE firmware name when user runs discovery --dump 42.
  *
  * @param[in] d Pointer to the device info structure (unused)
  * @param[out] outputLine Pointer to the output line string (always "OPROM_CODE")
@@ -2409,7 +2340,7 @@ ze_result_t cmdDiscovery::opromCodeFirmwareName(UNUSED devInfo *d, std::string *
 }
 
 /**
- * @brief Prints OPROM CODE firmware version.
+ * @brief Prints OPROM CODE firmware version when user runs discovery --dump 43.
  *
  * @param[in] d Pointer to the device info structure
  * @param[out] outputLine Pointer to the output line string (dot-separated version bytes)
@@ -2445,7 +2376,7 @@ ze_result_t cmdDiscovery::opromCodeFirmwareVersion(devInfo *d, std::string *outp
 }
 
 /**
- * @brief Prints OPROM DATA firmware name.
+ * @brief Prints OPROM DATA firmware name when user runs discovery --dump 44.
  *
  * @param[in] d Pointer to the device info structure (unused)
  * @param[out] outputLine Pointer to the output line string (always "OPROM_DATA")
@@ -2460,7 +2391,7 @@ ze_result_t cmdDiscovery::opromDataFirmwareName(UNUSED devInfo *d, std::string *
 }
 
 /**
- * @brief Prints OPROM DATA firmware version.
+ * @brief Prints OPROM DATA firmware version when user runs discovery --dump 45.
  *
  * @param[in] d Pointer to the device info structure
  * @param[out] outputLine Pointer to the output line string (dot-separated version bytes)
@@ -2496,7 +2427,7 @@ ze_result_t cmdDiscovery::opromDataFirmwareVersion(devInfo *d, std::string *outp
 }
 
 /**
- * @brief Prints Thermal Design Power (TDP) for a device when user runs discovery --dump 53.
+ * @brief Prints Thermal Design Power (TDP) for a device when user runs discovery --dump 50.
  *
  * TDP is read from the AMC FRU OTHER_INFORMATION field per DSP0257.
  *
@@ -2601,7 +2532,7 @@ ze_result_t cmdDiscovery::queryPartNumberFromAMC(devInfo *d, std::string *partNu
 }
 
 /**
- * @brief Prints the FRU part number for a device when user runs discovery --dump 49.
+ * @brief Prints the FRU part number for a device when user runs discovery --dump 46.
  *
  * Only produces output for devices with an AMC. For non-AMC devices outputLine
  * is set to an empty string.
