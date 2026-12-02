@@ -169,15 +169,6 @@ RULE_MAP = [
         "level":  "critical",
     },
     {
-        "name":   "memory temperature",
-        "thkey":  "shutdown_memory",
-        "defkey": "memory_shutdown",
-        "metric": "hw.temperature",
-        "sensor": "memory",
-        "hwtype": "temperature",
-        "level":  "critical",
-    },
-    {
         "name":   "power usage",
         "thkey":  "tdps",
         "defkey": "power_tdp",

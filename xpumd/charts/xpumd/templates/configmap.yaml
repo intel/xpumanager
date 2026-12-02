@@ -67,32 +67,6 @@ data:
                         values: ["56c0", "56c1", "56c2"]
                   # Default core temperature critical threshold for other device IDs
                   - value: 130
-          - name: "Intel GPU memory temperature health critical threshold(s)"
-            source_metric: "hw.temperature"
-            parent_metric: "hw.gpu.info"
-            parent_ref_attribute: "hw.id"
-            parent_filters:
-              - key: "pci.vendor_id"
-                values: ["8086"]
-            component_filters:
-              - key: "hw.sensor_location"
-                values: ["memory"]
-            copy_attributes: ["hw.id", "hw.name", "pci.bdf", "hw.sensor_location", "com.intel.subdevice_id"]
-            add_attributes:
-              hw.type: "temperature"
-            # Ordered list of state rules. The rules should be ordered by increasing severity.
-            # All rules are evaluated, the last matching one will be active.
-            states:
-              # Default state
-              - state_name: "ok"
-              - state_name: "critical"
-                conditions:
-                  - value: 105
-                    parent_filters:
-                      - key: "pci.device_id"
-                        values: ["56c0", "56c1", "56c2"]
-                  # Default memory temperature critical threshold for other device IDs
-                  - value: 100
           - name: "Intel GPU power usage health warning threshold(s)"
             source_metric: "hw.power"
             parent_metric: "hw.gpu.info"

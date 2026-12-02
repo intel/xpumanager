@@ -277,13 +277,6 @@ InitialValues:
         hw_name: temp-2
         hw_sensor_location: gpu
         hw_state: ok
-    - name: hw_status
-      value: 1
-      labels:
-        <<: *temp_status_common_labels
-        hw_name: temp-3
-        hw_sensor_location: memory
-        hw_state: ok
 
     # hw.errors — correctable non-zero counter emitted; uncorrectable always emitted
     - name: hw_errors_total
@@ -650,7 +643,7 @@ UpdatedValues:
         hw_sensor_location: memory
         statistic: max
 
-    # hw.status — temperature warning for both GPU and memory
+    # hw.status — temperature warning for GPU
     - name: hw_status
       value: 1
       labels:
@@ -664,20 +657,6 @@ UpdatedValues:
         <<: *temp_status_common_labels
         hw_name: temp-2
         hw_sensor_location: gpu
-        hw_state: ok
-    - name: hw_status
-      value: 1
-      labels:
-        <<: *temp_status_common_labels
-        hw_name: temp-3
-        hw_sensor_location: memory
-        hw_state: critical
-    - name: hw_status
-      value: 0
-      labels:
-        <<: *temp_status_common_labels
-        hw_name: temp-3
-        hw_sensor_location: memory
         hw_state: ok
 
     # hw.errors — correctable non-zero counter emitted; uncorrectable always emitted

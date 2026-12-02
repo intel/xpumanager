@@ -24,6 +24,8 @@ Contents:
 * XPUMD privileges: GPU info log collection requires running without AppArmor /
   SELinux confinement, as the defaults deny the tracefs writes. The Helm chart
   does that (AppArmor `Unconfined`, SELinux `spc_t`) when `infoLogs.enabled`
+* Helm chart: `intel_xpu_status` memory temperature `critical` threshold rule removed
+  (also from the example config), in sync with `xpu-smi` dropping the memory shutdown threshold
 
 
 ## XPUM 2.4.0
