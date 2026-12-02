@@ -789,7 +789,11 @@ uint8_t pldm::getFile(uint16_t filePdrId, std::vector<uint8_t> &fileData)
 	TRACING();
 
 	DBG("PLDM File Transfer: Initiating file read for file PDR identifier {}\n", filePdrId);
-	uint8_t ret = pfMonCtrlInitialize();
+	constexpr size_t minFilePdrSize = sizeof(struct pldmFileDescriptorPdr) - 1;
+	uint8_t ret = pfMonCtrlInitialize([filePdrId](const PdrRecord &pdr) {
+		return pdr.header.type == PLDM_FILE_DESCRIPTOR_PDR && pdr.data.size() >= minFilePdrSize &&
+			   reinterpret_cast<const struct pldmFileDescriptorPdr *>(pdr.data.data())->fileIdentifier == filePdrId;
+	});
 	if (ret != PLDM_SUCCESS) {
 		ERR("PLDM File Transfer: Failed to initialize platform monitoring\n");
 		return ret;

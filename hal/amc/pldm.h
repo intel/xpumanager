@@ -20,6 +20,7 @@
 #include <i2c_interface.h>
 #include <atomic>
 #include <chrono>
+#include <functional>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -342,7 +343,8 @@ private:
 	void clearFruTableData();
 
 	// PLDM Platform APIs
-	uint8_t pfMonCtrlInitialize(std::optional<uint16_t> stopAtSensorId = std::nullopt);
+	using PdrStopPredicate = std::function<bool(const PdrRecord &)>;
+	uint8_t pfMonCtrlInitialize(const PdrStopPredicate &stopWhen = nullptr);
 	uint8_t pfMonCtrlCmd(uint8_t cmd, uint8_t size);
 	uint8_t processPlatformResponse(uint8_t cmd, uint8_t id);
 	uint8_t pfGetPdrRepositoryInfo();
@@ -350,7 +352,7 @@ private:
 	uint8_t pfPdrRepoRespPayload();
 	uint8_t pfPdrRespPayload();
 	uint8_t pfSensorReadingRespPayload();
-	uint8_t pfGetTotalPdrs(std::optional<uint16_t> stopAtSensorId = std::nullopt);
+	uint8_t pfGetTotalPdrs(const PdrStopPredicate &stopWhen = nullptr);
 	uint8_t pfGetSensorValuesByUnit(sensorUnits unit);
 	uint8_t pfGetSensorValuesById(uint16_t sensorId);
 	uint8_t pfGetSensorValue(const pldmNumericSensorValuePdr *sensor);

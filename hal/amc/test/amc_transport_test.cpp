@@ -8,6 +8,8 @@
 #include "logger.h"
 #include "oem_vrsync.h"
 #include "pldm.h"
+#include "pldm_constants.h"
+#include "pldm_platform.h"
 #include <chrono>
 #include <memory>
 #include <string>
@@ -604,4 +606,80 @@ TEST_CASE("Sensors read by unit still fetch every PDR")
 	REQUIRE(list.size() == 2);
 	CHECK(list[0].sensorId == 3);
 	CHECK(list[1].sensorId == 85);
+}
+
+namespace {
+
+/**
+ * @brief A DSP0248 File Descriptor PDR with an empty file name
+ */
+std::vector<uint8_t> makeFileDescriptorPdr(uint32_t recordHandle, uint16_t fileIdentifier)
+{
+	pldmFileDescriptorPdr pdr = {};
+	pdr.hdr.recordHandle = recordHandle;
+	pdr.hdr.version = 1;
+	pdr.hdr.type = PLDM_FILE_DESCRIPTOR_PDR;
+	pdr.hdr.dataLength = static_cast<uint16_t>(sizeof(pdr) - 1 - sizeof(pdr.hdr));
+	pdr.fileIdentifier = fileIdentifier;
+	pdr.fileMaximumSize = 1024;
+	const auto *p = reinterpret_cast<const uint8_t *>(&pdr);
+	return {p, p + sizeof(pdr) - 1};
+}
+
+/**
+ * @brief A card whose AMC serves one other PDR, file 1, a sensor and file 2
+ */
+struct FileCard : Card
+{
+	FileCard()
+	{
+		amc->setPdrs({makeOtherPdr(1), makeFileDescriptorPdr(2, 1), makeNumericSensorPdr(3, 1, PLDM_UNIT_DEGREES_C),
+					  makeFileDescriptorPdr(4, 2)});
+	}
+};
+
+} // namespace
+
+TEST_CASE("A file read stops fetching PDRs once its own file descriptor PDR has arrived")
+{
+	FileCard c;
+	std::vector<uint8_t> data;
+	c.card.getFile(1, data); // the simulator does not serve file transfers, only how far PDRs were fetched matters
+
+	// File 1 is the second PDR, so the other two are never fetched, and the transfer is started
+	CHECK(c.amc->count(PLDM_OVER_MCTP, PLDM_GET_PDR_REPOSITORY_INFO) == 1);
+	CHECK(c.amc->count(PLDM_OVER_MCTP, PLDM_GET_PDR) == 2);
+	CHECK(c.amc->count(PLDM_OVER_MCTP, PLDM_NEGOTIATE_TRANSFER_PARAMETERS) == 1);
+}
+
+TEST_CASE("A file whose PDR is the last one is found after fetching the whole repository")
+{
+	FileCard c;
+	std::vector<uint8_t> data;
+	c.card.getFile(2, data);
+
+	CHECK(c.amc->count(PLDM_OVER_MCTP, PLDM_GET_PDR) == 4);
+	CHECK(c.amc->count(PLDM_OVER_MCTP, PLDM_NEGOTIATE_TRANSFER_PARAMETERS) == 1);
+}
+
+TEST_CASE("A file identifier with no PDR fails after the whole repository, without starting a transfer")
+{
+	FileCard c;
+	std::vector<uint8_t> data;
+	CHECK(c.card.getFile(9999, data) == PLDM_ERROR);
+
+	CHECK(c.amc->count(PLDM_OVER_MCTP, PLDM_GET_PDR) == 4);
+	CHECK(c.amc->count(PLDM_OVER_MCTP, PLDM_NEGOTIATE_TRANSFER_PARAMETERS) == 0);
+	CHECK(c.amc->problems().empty());
+}
+
+TEST_CASE("A sensor ID equal to a file identifier does not stop a file read early")
+{
+	FileCard c;
+	c.amc->setPdrs({makeNumericSensorPdr(1, 2, PLDM_UNIT_DEGREES_C), makeFileDescriptorPdr(2, 2)});
+	std::vector<uint8_t> data;
+	c.card.getFile(2, data);
+
+	CHECK(c.amc->count(PLDM_OVER_MCTP, PLDM_GET_PDR) == 2);
+	CHECK(c.amc->count(PLDM_OVER_MCTP, PLDM_NEGOTIATE_TRANSFER_PARAMETERS) == 1);
 }
