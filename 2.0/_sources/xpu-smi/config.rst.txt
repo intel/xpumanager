@@ -161,9 +161,18 @@ Options
    .. important::
 
       The device **must** be addressed by PCI BDF address (e.g., ``0000:4d:00.0``),
-      not by device ID. By default, xpu-smi will refuse to cold-reset if other
-      PCI devices share the same PCIe slot. Use ``--force-reset-gpus`` to override
-      this check and reset regardless of other devices on the slot.
+      not by device ID. Cold reset is supported on Linux only. The PCIe root port
+      of the device's slot must have a power controller and support hot-plug
+      (``PwrCtrl+`` and ``HotPlug+`` under ``SltCap`` in ``lspci -vvv``), and the
+      kernel must offer power control for the slot under ``/sys/bus/pci/slots``.
+      Otherwise xpu-smi reports that cold reset is not supported, and no option
+      overrides that.
+
+      By default, xpu-smi will refuse to cold-reset if other PCI devices share the
+      same PCIe slot. Functions of the GPU card itself, such as its audio or
+      security controller, are reset with it and do not count; another GPU or a
+      virtual function does. Use ``--force-reset-gpus`` to override this check and
+      reset regardless of other devices on the slot.
 
 .. option:: --ignore-gpu-user-processes
 

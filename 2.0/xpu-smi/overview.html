@@ -107,6 +107,11 @@ document.addEventListener('DOMContentLoaded', function() {
 <ul class="current">
 <li class="toctree-l1 current"><a class="current reference internal" href="#">Overview</a><ul>
 <li class="toctree-l2"><a class="reference internal" href="#global-options">Global Options</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#level-zero-initialization">Level Zero initialization</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="#the-compute-runtime">The compute runtime</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#privileges">Privileges</a></li>
+</ul>
+</li>
 <li class="toctree-l2"><a class="reference internal" href="#synopsis">Synopsis</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#default-output">Default Output</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#command-categories">Command Categories</a></li>
@@ -254,6 +259,43 @@ card unusable or off the PCI bus. It starts again, with the full timeout, once t
 operation ends.</p>
 </dd></dl>
 
+</section>
+<section id="level-zero-initialization">
+<h2>Level Zero initialization<a class="headerlink" href="#level-zero-initialization" title="Link to this heading"></a></h2>
+<section id="the-compute-runtime">
+<h3>The compute runtime<a class="headerlink" href="#the-compute-runtime" title="Link to this heading"></a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">xpu-smi</span></code> reads the GPUs through Sysman alone, except where a value has no Sysman source. Those
+commands also initialize the Level Zero compute runtime (<code class="docutils literal notranslate"><span class="pre">zeInit</span></code>), in a mode that initializes
+no engine, opens no command queue and submits no work to the GPU:</p>
+<ul class="simple">
+<li><p>the EU metrics (OA metric streams): the EU fields (<code class="docutils literal notranslate"><span class="pre">eu.active</span></code>, <code class="docutils literal notranslate"><span class="pre">eu.stall</span></code>, <code class="docutils literal notranslate"><span class="pre">eu.idle</span></code>) of
+<code class="docutils literal notranslate"><span class="pre">--query-gpu</span></code> and <code class="docutils literal notranslate"><span class="pre">dump</span></code>, <code class="docutils literal notranslate"><span class="pre">stats</span> <span class="pre">--eu</span></code>, and <code class="docutils literal notranslate"><span class="pre">ps</span></code></p></li>
+<li><p>the P2P matrix: <code class="docutils literal notranslate"><span class="pre">topology</span> <span class="pre">--p2p</span></code> (<code class="docutils literal notranslate"><span class="pre">n</span></code>, fabric, comes from Sysman)</p></li>
+<li><p>core device properties: <code class="docutils literal notranslate"><span class="pre">ip_version</span></code>, and in <code class="docutils literal notranslate"><span class="pre">discovery</span></code>, <code class="docutils literal notranslate"><span class="pre">query</span></code>, <code class="docutils literal notranslate"><span class="pre">config</span></code> and the
+default view the number of EUs, the physical EU SIMD width, the maximum memory allocation size,
+the free memory size, the memory type when Sysman cannot name it, and the ECC state when
+Sysman cannot read it</p></li>
+</ul>
+<p><code class="docutils literal notranslate"><span class="pre">xpu-smi</span></code> sets <code class="docutils literal notranslate"><span class="pre">NEO_L0_SYSMAN_NO_CONTEXT_MODE=1</span></code>, so the runtime initializes no engine, and
+refuses the EU stall stream the metrics library opens on every GPU to check IP sampling support;
+this is a workaround for prerelease firmware and drivers. The OA stream itself is unaffected.
+<code class="docutils literal notranslate"><span class="pre">config</span> <span class="pre">--reset</span></code> never initializes the compute runtime on a device it is about to reset.</p>
+<p>On Linux, compute runtimes built before April 2026 ignore <code class="docutils literal notranslate"><span class="pre">NEO_L0_SYSMAN_NO_CONTEXT_MODE</span></code> and
+initialize their engines as usual. If the compute runtime cannot be initialized, values only it
+reports read <code class="docutils literal notranslate"><span class="pre">N/A</span> <span class="pre">(needs</span> <span class="pre">zeInit)</span></code> in text output and plain <code class="docutils literal notranslate"><span class="pre">N/A</span></code> in comma-separated and JSON
+output (<code class="docutils literal notranslate"><span class="pre">null</span></code> in <code class="docutils literal notranslate"><span class="pre">query</span> <span class="pre">--json</span></code>).</p>
+</section>
+<section id="privileges">
+<h3>Privileges<a class="headerlink" href="#privileges" title="Link to this heading"></a></h3>
+<p>Which privilege a read needs depends on the kernel, the kernel driver and the container engine,
+so <code class="docutils literal notranslate"><span class="pre">xpu-smi</span></code> does not predict it: every read is attempted, and the kernel decides. When EU
+metrics or VF engine utilization come back empty, a notice on stderr names the privileges that
+may be missing. Only creating or removing VFs and <code class="docutils literal notranslate"><span class="pre">config</span> <span class="pre">--coldreset</span></code> are refused up front
+without root or membership of the <code class="docutils literal notranslate"><span class="pre">xpum</span></code> group.</p>
+<p>Text reports also name a missing permission where it is certain, e.g.
+<code class="docutils literal notranslate"><span class="pre">N/A</span> <span class="pre">(requires</span> <span class="pre">CAP_SYS_ADMIN)</span></code> for the PCIe link in <code class="docutils literal notranslate"><span class="pre">discovery</span> <span class="pre">-d</span></code>; comma-separated and JSON
+output show plain <code class="docutils literal notranslate"><span class="pre">N/A</span></code>.</p>
+</section>
 </section>
 <section id="synopsis">
 <h2>Synopsis<a class="headerlink" href="#synopsis" title="Link to this heading"></a></h2>
@@ -450,27 +492,31 @@ metric category. Run <code class="docutils literal notranslate"><span class="pre
 <td><p><code class="docutils literal notranslate"><span class="pre">t</span></code></p></td>
 <td><p>PCIe link gen/width (max and current), TX/RX throughput, replay counter</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">EU_ARRAY</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ECC</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">e</span></code></p></td>
+<td><p>ECC mode, corrected/uncorrected error counts, RAS error categories</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">EU_ARRAY</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">x</span></code></p></td>
 <td><p>EU active/stall/idle percentages (Intel Xe only)</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">FAN</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">FAN</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">f</span></code></p></td>
 <td><p>Fan speed (%)</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">COMPUTE</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">COMPUTE</span></code></p></td>
 <td><p>—</p></td>
 <td><p>Scheduler mode</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">PERFORMANCE</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">PERFORMANCE</span></code></p></td>
 <td><p>—</p></td>
 <td><p>Whether each clock throttle reason is active</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">SUPPORTED_CLOCKS</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">SUPPORTED_CLOCKS</span></code></p></td>
 <td><p>—</p></td>
 <td><p>GPU clocks the frequency range can be set to</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ALL</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ALL</span></code></p></td>
 <td><p>—</p></td>
 <td><p>All metrics from all groups</p></td>
 </tr>
@@ -590,238 +636,214 @@ omitted when neither is available, as on Windows</p></td>
 <td><p>C</p></td>
 <td><p>Configured memory temperature at which the clock is throttled</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">temperature.memory.threshold.shutdown</span></code></p></td>
-<td><p>C</p></td>
-<td><p>Configured memory temperature at which the device shuts down</p></td>
-</tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">power.draw</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">power.draw</span></code></p></td>
 <td><p>W</p></td>
 <td><p>Card-domain power draw, averaged over the sampling interval</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">power.draw.gpu</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">power.draw.gpu</span></code></p></td>
 <td><p>W</p></td>
 <td><p>GPU-domain power draw, averaged over the sampling interval: compute engines only,
 excluding memory and other card subsystems. <code class="docutils literal notranslate"><span class="pre">N/A</span></code> on devices that expose no GPU
 power domain</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">power.draw.instant</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">power.draw.instant</span></code></p></td>
 <td><p>W</p></td>
 <td><p>Card-domain power draw at this moment, as the driver reports it; needs a runtime and loader
 that support it, and root on CRI</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">power.limit</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">power.limit</span></code></p></td>
 <td><p>W</p></td>
 <td><p>Current power limit of the card domain: the sustained limit where the domain reports
 one, otherwise the burst limit. N/A when the driver cannot read it or the device has no
 card domain</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">power.limit.default</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">power.limit.default</span></code></p></td>
 <td><p>W</p></td>
 <td><p>Default power limit from device properties</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">power.limit.min</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">power.limit.min</span></code></p></td>
 <td><p>W</p></td>
 <td><p>Lowest power limit that can be set, from device properties</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">power.draw.memory.instant</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">power.draw.memory.instant</span></code></p></td>
 <td><p>W</p></td>
 <td><p>Memory-domain power draw at this moment, on devices with a memory power domain</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">power.limit.burst</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">power.limit.burst</span></code></p></td>
 <td><p>W</p></td>
 <td><p>Burst power limit (PL2), on devices that report one</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">power.limit.peak</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">power.limit.peak</span></code></p></td>
 <td><p>W</p></td>
 <td><p>Peak power limit (PL4), on devices that report one</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">power.max_limit</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">power.max_limit</span></code></p></td>
 <td><p>W</p></td>
 <td><p>Maximum power limit</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">energy.consumed</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">energy.consumed</span></code></p></td>
 <td><p>J</p></td>
 <td><p>Cumulative card-domain energy counter; the energy counterpart of <code class="docutils literal notranslate"><span class="pre">power.draw</span></code></p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">energy.consumed.gpu</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">energy.consumed.gpu</span></code></p></td>
 <td><p>J</p></td>
 <td><p>Cumulative GPU-domain energy counter; the energy counterpart of <code class="docutils literal notranslate"><span class="pre">power.draw.gpu</span></code>.
 <code class="docutils literal notranslate"><span class="pre">N/A</span></code> on devices that expose no GPU power domain</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">utilization.gpu</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">utilization.gpu</span></code></p></td>
 <td><p>%</p></td>
 <td><p>Overall GPU utilization: the busiest engine on the device</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">utilization.compute</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">utilization.compute</span></code></p></td>
 <td><p>%</p></td>
 <td><p>Compute engine utilization</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">utilization.render</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">utilization.render</span></code></p></td>
 <td><p>%</p></td>
 <td><p>Render engine utilization</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">utilization.media</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">utilization.media</span></code></p></td>
 <td><p>%</p></td>
 <td><p>Media engine utilization</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">utilization.video</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">utilization.video</span></code></p></td>
 <td><p>%</p></td>
 <td><p>Busiest video decode/encode engine; one engine class does both on Linux, so they are not
 reported apart</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">utilization.video_enhancement</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">utilization.video_enhancement</span></code></p></td>
 <td><p>%</p></td>
 <td><p>Busiest video enhancement engine (scaling, color conversion)</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">utilization.copy</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">utilization.copy</span></code></p></td>
 <td><p>%</p></td>
 <td><p>Copy engine utilization</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">utilization.memory</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">utilization.memory</span></code></p></td>
 <td><p>%</p></td>
 <td><p>Memory bandwidth utilization</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">memory.total</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">memory.total</span></code></p></td>
 <td><p>MiB</p></td>
 <td><p>Total memory</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">memory.reserved</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">memory.reserved</span></code></p></td>
 <td><p>MiB</p></td>
 <td><p>Memory the driver keeps back: installed size minus <code class="docutils literal notranslate"><span class="pre">memory.total</span></code>; included in
 <code class="docutils literal notranslate"><span class="pre">memory.used</span></code></p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">memory.used</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">memory.used</span></code></p></td>
 <td><p>MiB</p></td>
 <td><p>Used memory</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">memory.free</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">memory.free</span></code></p></td>
 <td><p>MiB</p></td>
 <td><p>Free memory</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">memory.read.bandwidth</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">memory.read.bandwidth</span></code></p></td>
 <td><p>kB/s</p></td>
 <td><p>Memory read bandwidth</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">memory.write.bandwidth</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">memory.write.bandwidth</span></code></p></td>
 <td><p>kB/s</p></td>
 <td><p>Memory write bandwidth</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">memory.bandwidth.utilization</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">memory.bandwidth.utilization</span></code></p></td>
 <td><p>%</p></td>
 <td><p>Memory bandwidth utilization</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">clocks.throttle_time</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">clocks.throttle_time</span></code></p></td>
 <td><p>us</p></td>
 <td><p>Time the GPU clock has been held back by any throttle reason; the Linux runtime does not count it</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">performance.factor.compute</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">performance.factor.compute</span></code></p></td>
 <td><p>—</p></td>
 <td><p>Performance factor (0-100) of the compute engines; 50 is balanced</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">performance.factor.media</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">performance.factor.media</span></code></p></td>
 <td><p>—</p></td>
 <td><p>Performance factor (0-100) of the media engines; 50 is balanced</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">clocks.current.graphics</span></code> (alias: <code class="docutils literal notranslate"><span class="pre">clocks.current.sm</span></code>)</p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">clocks.current.graphics</span></code> (alias: <code class="docutils literal notranslate"><span class="pre">clocks.current.sm</span></code>)</p></td>
 <td><p>MHz</p></td>
 <td><p>Current graphics/SM clock</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">clocks.current.media</span></code> (alias: <code class="docutils literal notranslate"><span class="pre">clocks.current.video</span></code>)</p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">clocks.current.media</span></code> (alias: <code class="docutils literal notranslate"><span class="pre">clocks.current.video</span></code>)</p></td>
 <td><p>MHz</p></td>
 <td><p>Current media/video clock</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">clocks.max.graphics</span></code> (alias: <code class="docutils literal notranslate"><span class="pre">clocks.max.sm</span></code>)</p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">clocks.max.graphics</span></code> (alias: <code class="docutils literal notranslate"><span class="pre">clocks.max.sm</span></code>)</p></td>
 <td><p>MHz</p></td>
 <td><p>Max graphics clock</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">clocks.max.media</span></code> (alias: <code class="docutils literal notranslate"><span class="pre">clocks.max.video</span></code>)</p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">clocks.max.media</span></code> (alias: <code class="docutils literal notranslate"><span class="pre">clocks.max.video</span></code>)</p></td>
 <td><p>MHz</p></td>
 <td><p>Max media clock</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">clocks.supported.graphics</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">clocks.supported.graphics</span></code></p></td>
 <td><p>MHz</p></td>
 <td><p>GPU core clocks the minimum and maximum of <code class="docutils literal notranslate"><span class="pre">config</span> <span class="pre">--frequencyrange</span></code> can be set
 to: <code class="docutils literal notranslate"><span class="pre">low-high</span> <span class="pre">step</span> <span class="pre">N</span></code> when evenly spaced, otherwise a <code class="docutils literal notranslate"><span class="pre">;</span></code> separated list. The GPU
 cannot be pinned to one of them, and there is no list for the memory clock, which
 cannot be set</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">clocks.requested.graphics</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">clocks.requested.graphics</span></code></p></td>
 <td><p>MHz</p></td>
 <td><p>GPU core clock the driver last requested from the hardware</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">clocks.throttle.reason</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">clocks.throttle.reason</span></code></p></td>
 <td><p>—</p></td>
 <td><p>Active clock throttle reason flags</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">clocks.event_reasons.&lt;reason&gt;</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">clocks.event_reasons.&lt;reason&gt;</span></code></p></td>
 <td><p>—</p></td>
 <td><p>Whether one throttle reason is active (<code class="docutils literal notranslate"><span class="pre">Active</span></code> or <code class="docutils literal notranslate"><span class="pre">Not</span> <span class="pre">Active</span></code>). One field per
 reason: <code class="docutils literal notranslate"><span class="pre">thermal_limit</span></code>, <code class="docutils literal notranslate"><span class="pre">average_power_cap</span></code>, <code class="docutils literal notranslate"><span class="pre">burst_power_cap</span></code>, <code class="docutils literal notranslate"><span class="pre">current_limit</span></code>,
 <code class="docutils literal notranslate"><span class="pre">psu_alert</span></code>, <code class="docutils literal notranslate"><span class="pre">sw_range</span></code>, <code class="docutils literal notranslate"><span class="pre">hw_range</span></code>, <code class="docutils literal notranslate"><span class="pre">voltage</span></code>, <code class="docutils literal notranslate"><span class="pre">thermal_alert</span></code>, <code class="docutils literal notranslate"><span class="pre">power_alert</span></code></p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">pcie.link.gen.max</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">pcie.link.gen.max</span></code></p></td>
 <td><p>—</p></td>
 <td><p>Maximum PCIe generation</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">pcie.link.gen.current</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">pcie.link.gen.current</span></code></p></td>
 <td><p>—</p></td>
 <td><p>Current PCIe generation</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">pcie.link.width.max</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">pcie.link.width.max</span></code></p></td>
 <td><p>—</p></td>
 <td><p>Maximum PCIe link width</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">pcie.link.width.current</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">pcie.link.width.current</span></code></p></td>
 <td><p>—</p></td>
 <td><p>Current PCIe link width</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">pci.bar.memory.size</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">pci.bar.memory.size</span></code></p></td>
 <td><p>MiB</p></td>
 <td><p>Size of the device’s largest memory BAR, the window through which the host reaches its local memory</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">pci.bar.memory.cpu_visible</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">pci.bar.memory.cpu_visible</span></code></p></td>
 <td><p>MiB</p></td>
 <td><p>CPU visible (BAR1) size of device local memory, at most the device memory; needs an extensions build and a runtime with the experimental CPU visible memory extension</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">pci.bar.memory.used</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">pci.bar.memory.used</span></code></p></td>
 <td><p>MiB</p></td>
 <td><p>Device local memory in use through the CPU visible (BAR1) window; needs an extensions build and a runtime with the experimental CPU visible memory extension</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">pci.bar.memory.free</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">pci.bar.memory.free</span></code></p></td>
 <td><p>MiB</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">pci.bar.memory.cpu_visible</span></code> minus <code class="docutils literal notranslate"><span class="pre">pci.bar.memory.used</span></code>; same requirements</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">pci.bar.resizable</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">pci.bar.resizable</span></code></p></td>
 <td><p>—</p></td>
 <td><p>Resizable BAR on that BAR: <code class="docutils literal notranslate"><span class="pre">Enabled</span></code> or <code class="docutils literal notranslate"><span class="pre">Disabled</span></code>; reading it needs <code class="docutils literal notranslate"><span class="pre">CAP_SYS_ADMIN</span></code></p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">pcie.link.gen.host_max</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">pcie.link.gen.host_max</span></code></p></td>
 <td><p>—</p></td>
 <td><p>Maximum PCIe generation of the root port the device is under (Linux); a switch in between can limit the link further</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">pcie.link.width.host_max</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">pcie.link.width.host_max</span></code></p></td>
 <td><p>—</p></td>
 <td><p>Maximum PCIe link width of the root port the device is under (Linux)</p></td>
-</tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">pcie.errors.correctable</span></code></p></td>
-<td><p>—</p></td>
-<td><p>PCIe correctable errors since the device was enumerated (AER, Linux)</p></td>
-</tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">pcie.errors.non_fatal</span></code></p></td>
-<td><p>—</p></td>
-<td><p>PCIe uncorrectable non-fatal errors since enumeration (AER, Linux)</p></td>
-</tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">pcie.errors.fatal</span></code></p></td>
-<td><p>—</p></td>
-<td><p>PCIe uncorrectable fatal errors since enumeration (AER, Linux)</p></td>
-</tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">pcie.errors.replay_rollovers</span></code></p></td>
-<td><p>—</p></td>
-<td><p>PCIe REPLAY_NUM rollovers since enumeration (AER, Linux)</p></td>
-</tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">pcie.errors.replay_timeouts</span></code></p></td>
-<td><p>—</p></td>
-<td><p>PCIe replay timer timeouts since enumeration (AER, Linux)</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">pcie.atomic.completer</span></code></p></td>
 <td><p>—</p></td>
@@ -851,32 +873,146 @@ reason: <code class="docutils literal notranslate"><span class="pre">thermal_lim
 <td><p>—</p></td>
 <td><p>PCIe replay error counter</p></td>
 </tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ecc.mode.current</span></code></p></td>
+<td><p>—</p></td>
+<td><p>ECC mode (enabled/disabled)</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ecc.errors.corrected.aggregate.total</span></code></p></td>
+<td><p>—</p></td>
+<td><p>Total corrected ECC errors</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ecc.errors.uncorrected.aggregate.total</span></code></p></td>
+<td><p>—</p></td>
+<td><p>Total uncorrected ECC errors</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ecc.errors.aggregate.total</span></code></p></td>
+<td><p>—</p></td>
+<td><p>Total ECC errors (corrected + uncorrected)</p></td>
+</tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">vf.enabled</span></code></p></td>
 <td><p>—</p></td>
 <td><p>SR-IOV virtual functions enabled on the physical function</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">eu.active</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ecc.mode.pending</span></code></p></td>
+<td><p>—</p></td>
+<td><p>ECC state after the next reset: <code class="docutils literal notranslate"><span class="pre">Enabled</span></code> or <code class="docutils literal notranslate"><span class="pre">Disabled</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">memory.offline_pages</span></code></p></td>
+<td><p>—</p></td>
+<td><p>Device memory pages the driver has taken offline after errors (retired pages); <code class="docutils literal notranslate"><span class="pre">N/A</span></code>
+where the driver has no page-offline support</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">memory.repair_status</span></code></p></td>
+<td><p>—</p></td>
+<td><p>Whether the device has had a repair performed, such as remapping faulty memory:
+<code class="docutils literal notranslate"><span class="pre">Performed</span></code> or <code class="docutils literal notranslate"><span class="pre">Not</span> <span class="pre">Performed</span></code>; <code class="docutils literal notranslate"><span class="pre">N/A</span></code> where the driver does not track repairs</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ras.reset</span></code></p></td>
+<td><p>—</p></td>
+<td><p>RAS reset error counter</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ras.programming.errors</span></code></p></td>
+<td><p>—</p></td>
+<td><p>RAS programming error counter</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ras.driver.errors</span></code></p></td>
+<td><p>—</p></td>
+<td><p>RAS driver error counter</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ras.cache.errors.correctable</span></code></p></td>
+<td><p>—</p></td>
+<td><p>RAS correctable cache error counter</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ras.cache.errors.uncorrectable</span></code></p></td>
+<td><p>—</p></td>
+<td><p>RAS uncorrectable cache error counter</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ras.non_compute.errors.correctable</span></code></p></td>
+<td><p>—</p></td>
+<td><p>RAS correctable non-compute error counter</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ras.non_compute.errors.uncorrectable</span></code></p></td>
+<td><p>—</p></td>
+<td><p>RAS uncorrectable non-compute error counter</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ras.non_compute.errors.total</span></code></p></td>
+<td><p>—</p></td>
+<td><p>RAS non-compute error counter (correctable + uncorrectable)</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ras.memory.errors.correctable</span></code></p></td>
+<td><p>—</p></td>
+<td><p>RAS correctable device memory error counter (xe netlink RAS category)</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ras.memory.errors.uncorrectable</span></code></p></td>
+<td><p>—</p></td>
+<td><p>RAS uncorrectable device memory error counter (xe netlink RAS category)</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ras.pcie.errors.correctable</span></code></p></td>
+<td><p>—</p></td>
+<td><p>RAS correctable PCIe subsystem error counter (xe netlink RAS category)</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ras.pcie.errors.uncorrectable</span></code></p></td>
+<td><p>—</p></td>
+<td><p>RAS uncorrectable PCIe subsystem error counter (xe netlink RAS category)</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ras.soc_internal.errors.correctable</span></code></p></td>
+<td><p>—</p></td>
+<td><p>RAS correctable SoC internal error counter (xe netlink RAS category)</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ras.soc_internal.errors.uncorrectable</span></code></p></td>
+<td><p>—</p></td>
+<td><p>RAS uncorrectable SoC internal error counter (xe netlink RAS category)</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ras.compute.errors.correctable</span></code></p></td>
+<td><p>—</p></td>
+<td><p>RAS correctable compute engine error counter (xe netlink RAS category)</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ras.compute.errors.uncorrectable</span></code></p></td>
+<td><p>—</p></td>
+<td><p>RAS uncorrectable compute engine error counter (xe netlink RAS category)</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ras.fabric.errors.correctable</span></code></p></td>
+<td><p>—</p></td>
+<td><p>RAS correctable fabric interconnect error counter (xe netlink RAS category)</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ras.fabric.errors.uncorrectable</span></code></p></td>
+<td><p>—</p></td>
+<td><p>RAS uncorrectable fabric interconnect error counter (xe netlink RAS category)</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ras.scale.errors.correctable</span></code></p></td>
+<td><p>—</p></td>
+<td><p>RAS correctable scale fabric error counter (xe netlink RAS category)</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ras.scale.errors.uncorrectable</span></code></p></td>
+<td><p>—</p></td>
+<td><p>RAS uncorrectable scale fabric error counter (xe netlink RAS category)</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">eu.active</span></code></p></td>
 <td><p>%</p></td>
 <td><p>EU array active percentage (Intel Xe only)</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">eu.stall</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">eu.stall</span></code></p></td>
 <td><p>%</p></td>
 <td><p>EU array stall percentage (Intel Xe only)</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">eu.idle</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">eu.idle</span></code></p></td>
 <td><p>%</p></td>
 <td><p>EU array idle percentage (Intel Xe only)</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">fan.speed</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">fan.speed</span></code></p></td>
 <td><p>%</p></td>
 <td><p>Fan speed percentage</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">scheduler.mode</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">scheduler.mode</span></code></p></td>
 <td><p>—</p></td>
 <td><p>Scheduler mode: timeout, timeslice or exclusive</p></td>
 </tr>
 </tbody>
 </table>
+<p>The <code class="docutils literal notranslate"><span class="pre">ecc.errors.*</span></code> and <code class="docutils literal notranslate"><span class="pre">ras.*</span></code> error counters read the same RAS categories as <code class="docutils literal notranslate"><span class="pre">stats</span> <span class="pre">-r</span></code>;
+the <code class="docutils literal notranslate"><span class="pre">ecc.errors.*</span></code> totals add up every hardware category, i.e. all but resets, programming and
+driver errors. A counter shows <code class="docutils literal notranslate"><span class="pre">N/A</span></code> when the device reports none of the categories it counts, as
+opposed to <code class="docutils literal notranslate"><span class="pre">0</span></code>, which means no errors were counted.</p>
 </section>
 </section>
 

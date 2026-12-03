@@ -80,6 +80,47 @@ These options are available at the top level (without a subcommand), except
    card unusable or off the PCI bus. It starts again, with the full timeout, once the
    operation ends.
 
+Level Zero initialization
+-------------------------
+
+The compute runtime
+~~~~~~~~~~~~~~~~~~~
+
+``xpu-smi`` reads the GPUs through Sysman alone, except where a value has no Sysman source. Those
+commands also initialize the Level Zero compute runtime (``zeInit``), in a mode that initializes
+no engine, opens no command queue and submits no work to the GPU:
+
+- the EU metrics (OA metric streams): the EU fields (``eu.active``, ``eu.stall``, ``eu.idle``) of
+  ``--query-gpu`` and ``dump``, ``stats --eu``, and ``ps``
+- the P2P matrix: ``topology --p2p`` (``n``, fabric, comes from Sysman)
+- core device properties: ``ip_version``, and in ``discovery``, ``query``, ``config`` and the
+  default view the number of EUs, the physical EU SIMD width, the maximum memory allocation size,
+  the free memory size, the memory type when Sysman cannot name it, and the ECC state when
+  Sysman cannot read it
+
+``xpu-smi`` sets ``NEO_L0_SYSMAN_NO_CONTEXT_MODE=1``, so the runtime initializes no engine, and
+refuses the EU stall stream the metrics library opens on every GPU to check IP sampling support;
+this is a workaround for prerelease firmware and drivers. The OA stream itself is unaffected.
+``config --reset`` never initializes the compute runtime on a device it is about to reset.
+
+On Linux, compute runtimes built before April 2026 ignore ``NEO_L0_SYSMAN_NO_CONTEXT_MODE`` and
+initialize their engines as usual. If the compute runtime cannot be initialized, values only it
+reports read ``N/A (needs zeInit)`` in text output and plain ``N/A`` in comma-separated and JSON
+output (``null`` in ``query --json``).
+
+Privileges
+~~~~~~~~~~
+
+Which privilege a read needs depends on the kernel, the kernel driver and the container engine,
+so ``xpu-smi`` does not predict it: every read is attempted, and the kernel decides. When EU
+metrics or VF engine utilization come back empty, a notice on stderr names the privileges that
+may be missing. Only creating or removing VFs and ``config --coldreset`` are refused up front
+without root or membership of the ``xpum`` group.
+
+Text reports also name a missing permission where it is certain, e.g.
+``N/A (requires CAP_SYS_ADMIN)`` for the PCIe link in ``discovery -d``; comma-separated and JSON
+output show plain ``N/A``.
+
 Synopsis
 --------
 
@@ -250,6 +291,9 @@ metric category. Run ``xpu-smi --query-gpu`` with no argument to print the live 
    * - ``PCI``
      - ``t``
      - PCIe link gen/width (max and current), TX/RX throughput, replay counter
+   * - ``ECC``
+     - ``e``
+     - ECC mode, corrected/uncorrected error counts, RAS error categories
    * - ``EU_ARRAY``
      - ``x``
      - EU active/stall/idle percentages (Intel Xe only)
@@ -355,9 +399,6 @@ Multi-char combos expand character-by-character (e.g. ``pu`` = POWER + TEMPERATU
    * - ``temperature.memory.threshold.throttle``
      - C
      - Configured memory temperature at which the clock is throttled
-   * - ``temperature.memory.threshold.shutdown``
-     - C
-     - Configured memory temperature at which the device shuts down
    * - ``power.draw``
      - W
      - Card-domain power draw, averaged over the sampling interval
@@ -518,21 +559,6 @@ Multi-char combos expand character-by-character (e.g. ``pu`` = POWER + TEMPERATU
    * - ``pcie.link.width.host_max``
      - —
      - Maximum PCIe link width of the root port the device is under (Linux)
-   * - ``pcie.errors.correctable``
-     - —
-     - PCIe correctable errors since the device was enumerated (AER, Linux)
-   * - ``pcie.errors.non_fatal``
-     - —
-     - PCIe uncorrectable non-fatal errors since enumeration (AER, Linux)
-   * - ``pcie.errors.fatal``
-     - —
-     - PCIe uncorrectable fatal errors since enumeration (AER, Linux)
-   * - ``pcie.errors.replay_rollovers``
-     - —
-     - PCIe REPLAY_NUM rollovers since enumeration (AER, Linux)
-   * - ``pcie.errors.replay_timeouts``
-     - —
-     - PCIe replay timer timeouts since enumeration (AER, Linux)
    * - ``pcie.atomic.completer``
      - —
      - PCIe AtomicOp requests the device completes, e.g. ``FETCHADD_32 SWAP_32 CAS_32``; needs root on Linux
@@ -554,9 +580,92 @@ Multi-char combos expand character-by-character (e.g. ``pu`` = POWER + TEMPERATU
    * - ``pcie.replay.counter``
      - —
      - PCIe replay error counter
+   * - ``ecc.mode.current``
+     - —
+     - ECC mode (enabled/disabled)
+   * - ``ecc.errors.corrected.aggregate.total``
+     - —
+     - Total corrected ECC errors
+   * - ``ecc.errors.uncorrected.aggregate.total``
+     - —
+     - Total uncorrected ECC errors
+   * - ``ecc.errors.aggregate.total``
+     - —
+     - Total ECC errors (corrected + uncorrected)
    * - ``vf.enabled``
      - —
      - SR-IOV virtual functions enabled on the physical function
+   * - ``ecc.mode.pending``
+     - —
+     - ECC state after the next reset: ``Enabled`` or ``Disabled``
+   * - ``memory.offline_pages``
+     - —
+     - Device memory pages the driver has taken offline after errors (retired pages); ``N/A``
+       where the driver has no page-offline support
+   * - ``memory.repair_status``
+     - —
+     - Whether the device has had a repair performed, such as remapping faulty memory:
+       ``Performed`` or ``Not Performed``; ``N/A`` where the driver does not track repairs
+   * - ``ras.reset``
+     - —
+     - RAS reset error counter
+   * - ``ras.programming.errors``
+     - —
+     - RAS programming error counter
+   * - ``ras.driver.errors``
+     - —
+     - RAS driver error counter
+   * - ``ras.cache.errors.correctable``
+     - —
+     - RAS correctable cache error counter
+   * - ``ras.cache.errors.uncorrectable``
+     - —
+     - RAS uncorrectable cache error counter
+   * - ``ras.non_compute.errors.correctable``
+     - —
+     - RAS correctable non-compute error counter
+   * - ``ras.non_compute.errors.uncorrectable``
+     - —
+     - RAS uncorrectable non-compute error counter
+   * - ``ras.non_compute.errors.total``
+     - —
+     - RAS non-compute error counter (correctable + uncorrectable)
+   * - ``ras.memory.errors.correctable``
+     - —
+     - RAS correctable device memory error counter (xe netlink RAS category)
+   * - ``ras.memory.errors.uncorrectable``
+     - —
+     - RAS uncorrectable device memory error counter (xe netlink RAS category)
+   * - ``ras.pcie.errors.correctable``
+     - —
+     - RAS correctable PCIe subsystem error counter (xe netlink RAS category)
+   * - ``ras.pcie.errors.uncorrectable``
+     - —
+     - RAS uncorrectable PCIe subsystem error counter (xe netlink RAS category)
+   * - ``ras.soc_internal.errors.correctable``
+     - —
+     - RAS correctable SoC internal error counter (xe netlink RAS category)
+   * - ``ras.soc_internal.errors.uncorrectable``
+     - —
+     - RAS uncorrectable SoC internal error counter (xe netlink RAS category)
+   * - ``ras.compute.errors.correctable``
+     - —
+     - RAS correctable compute engine error counter (xe netlink RAS category)
+   * - ``ras.compute.errors.uncorrectable``
+     - —
+     - RAS uncorrectable compute engine error counter (xe netlink RAS category)
+   * - ``ras.fabric.errors.correctable``
+     - —
+     - RAS correctable fabric interconnect error counter (xe netlink RAS category)
+   * - ``ras.fabric.errors.uncorrectable``
+     - —
+     - RAS uncorrectable fabric interconnect error counter (xe netlink RAS category)
+   * - ``ras.scale.errors.correctable``
+     - —
+     - RAS correctable scale fabric error counter (xe netlink RAS category)
+   * - ``ras.scale.errors.uncorrectable``
+     - —
+     - RAS uncorrectable scale fabric error counter (xe netlink RAS category)
    * - ``eu.active``
      - %
      - EU array active percentage (Intel Xe only)
@@ -572,3 +681,8 @@ Multi-char combos expand character-by-character (e.g. ``pu`` = POWER + TEMPERATU
    * - ``scheduler.mode``
      - —
      - Scheduler mode: timeout, timeslice or exclusive
+
+The ``ecc.errors.*`` and ``ras.*`` error counters read the same RAS categories as ``stats -r``;
+the ``ecc.errors.*`` totals add up every hardware category, i.e. all but resets, programming and
+driver errors. A counter shows ``N/A`` when the device reports none of the categories it counts, as
+opposed to ``0``, which means no errors were counted.

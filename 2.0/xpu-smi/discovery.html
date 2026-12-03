@@ -314,67 +314,61 @@ of property IDs. Use <code class="docutils literal notranslate"><span class="pre
 <td><p>Max Hardware Contexts</p></td>
 </tr>
 <tr class="row-even"><td><p>33</p></td>
-<td><p>Max Memory Alloc Size</p></td>
-</tr>
-<tr class="row-odd"><td><p>34</p></td>
 <td><p>Memory Free Size</p></td>
 </tr>
-<tr class="row-even"><td><p>35</p></td>
+<tr class="row-odd"><td><p>34</p></td>
 <td><p>Memory ECC State</p></td>
 </tr>
-<tr class="row-odd"><td><p>36</p></td>
+<tr class="row-even"><td><p>35</p></td>
 <td><p>Kernel Version</p></td>
 </tr>
-<tr class="row-even"><td><p>37</p></td>
+<tr class="row-odd"><td><p>36</p></td>
 <td><p>DRM Device</p></td>
 </tr>
-<tr class="row-odd"><td><p>38</p></td>
+<tr class="row-even"><td><p>37</p></td>
 <td><p>Device Type</p></td>
 </tr>
-<tr class="row-even"><td><p>39</p></td>
+<tr class="row-odd"><td><p>38</p></td>
 <td><p>SKU Type</p></td>
 </tr>
-<tr class="row-odd"><td><p>40</p></td>
+<tr class="row-even"><td><p>39</p></td>
 <td><p>PCIe Max Bandwidth</p></td>
 </tr>
-<tr class="row-even"><td><p>41</p></td>
+<tr class="row-odd"><td><p>40</p></td>
 <td><p>AMC Firmware Name</p></td>
 </tr>
-<tr class="row-odd"><td><p>42</p></td>
+<tr class="row-even"><td><p>41</p></td>
 <td><p>AMC Firmware Version</p></td>
 </tr>
-<tr class="row-even"><td><p>43</p></td>
-<td><p>GFX PSCBIN Firmware Name</p></td>
-</tr>
-<tr class="row-odd"><td><p>44</p></td>
-<td><p>GFX PSCBIN Firmware Version</p></td>
-</tr>
-<tr class="row-even"><td><p>45</p></td>
+<tr class="row-odd"><td><p>42</p></td>
 <td><p>OPROM Code Firmware Name</p></td>
 </tr>
-<tr class="row-odd"><td><p>46</p></td>
+<tr class="row-even"><td><p>43</p></td>
 <td><p>OPROM Code Firmware Version</p></td>
 </tr>
-<tr class="row-even"><td><p>47</p></td>
+<tr class="row-odd"><td><p>44</p></td>
 <td><p>OPROM Data Firmware Name</p></td>
 </tr>
-<tr class="row-odd"><td><p>48</p></td>
+<tr class="row-even"><td><p>45</p></td>
 <td><p>OPROM Data Firmware Version</p></td>
 </tr>
-<tr class="row-even"><td><p>49</p></td>
+<tr class="row-odd"><td><p>46</p></td>
 <td><p>Part Number</p></td>
 </tr>
-<tr class="row-odd"><td><p>50</p></td>
+<tr class="row-even"><td><p>47</p></td>
 <td><p>Memory Type</p></td>
 </tr>
-<tr class="row-even"><td><p>51</p></td>
+<tr class="row-odd"><td><p>48</p></td>
 <td><p>Memory Vendor</p></td>
 </tr>
-<tr class="row-odd"><td><p>52</p></td>
+<tr class="row-even"><td><p>49</p></td>
 <td><p>KMD Version</p></td>
 </tr>
-<tr class="row-even"><td><p>53</p></td>
+<tr class="row-odd"><td><p>50</p></td>
 <td><p>Thermal Design Power</p></td>
+</tr>
+<tr class="row-even"><td><p>51</p></td>
+<td><p>AMC Firmware SVN State</p></td>
 </tr>
 </tbody>
 </table>
@@ -403,37 +397,56 @@ grouped and ordered as follows:</p>
 </thead>
 <tbody>
 <tr class="row-even"><td><p>Basic Device Information</p></td>
-<td><p>Device Type, Device Name, Device State, Recovery Action, PCI Device ID,
-Vendor Name, SOC UUID, Serial Number, Part Number, Core Clock Rate,
-Stepping, SKU Type</p></td>
+<td><p>Device Type, Device Name, Device State, Recovery Action, PCI Vendor ID,
+PCI Device ID, Vendor Name, SOC UUID, Serial Number, Part Number, Core Clock Rate,
+Thermal Design Power, Stepping, SKU Type</p></td>
 </tr>
 <tr class="row-odd"><td><p>Driver and Firmware</p></td>
 <td><p>UMD Version, KMD Version, Kernel Version, GFX Firmware Name,
 GFX Firmware Version, GFX Firmware Status, GFX Data Firmware Name,
-GFX Data Firmware Version</p></td>
+GFX Data Firmware Version, OPROM Code Firmware Name,
+OPROM Code Firmware Version, OPROM Data Firmware Name,
+OPROM Data Firmware Version (each OPROM image only when the device
+supports it)</p></td>
 </tr>
 <tr class="row-even"><td><p>PCIe Information</p></td>
-<td><p>PCI BDF Address, PCI Slot, PCIe Generation, PCIe Max Link Width,
-PCIe Max Bandwidth</p></td>
+<td><p>PCI BDF Address, DRM Device, PCI Slot, OAM Socket ID, PCIe Generation,
+PCIe Max Link Width, PCIe Max Bandwidth</p></td>
 </tr>
 <tr class="row-odd"><td><p>Memory Information</p></td>
-<td><p>Memory Type, Memory Physical Size, Memory Vendor, Max Mem Alloc Size,
+<td><p>Memory Type, Memory Physical Size, Memory Physical Size (Bytes),
+Memory Free Size (Bytes), Memory Vendor,
 ECC State, Number of Memory Channels, Memory Bus Width,
 Max Hardware Contexts, Max Command Queue Priority</p></td>
 </tr>
 <tr class="row-even"><td><p>EU and Architecture Information</p></td>
 <td><p>Number of EUs, Number of Tiles, Number of Slices,
-Number of Sub Slices per Slice, Number of Threads per EU,
+Number of Sub Slices per Slice, Number of EUs per Sub Slice,
+Number of Threads per EU,
 Physical EU SIMD Width, Number of Media Engines,
 Number of Media Enhancement Engines</p></td>
 </tr>
 <tr class="row-odd"><td><p>AMC Firmware Information</p></td>
-<td><p>AMC Firmware Name, AMC Firmware Version</p></td>
+<td><p>AMC Firmware Name, AMC Firmware Version, AMC Firmware SVN State</p></td>
 </tr>
 </tbody>
 </table>
 <p>Properties that the platform does not report are shown as <code class="docutils literal notranslate"><span class="pre">N/A</span></code>, <code class="docutils literal notranslate"><span class="pre">unknown</span></code>, or
 are omitted.</p>
+<p><strong>AMC Firmware SVN State</strong> (JSON key <code class="docutils literal notranslate"><span class="pre">amc_firmware_svn_state</span></code>) tells whether
+the AMC’s security revision number (SVN), the lowest security revision of
+firmware it accepts, is at the level of the firmware it runs:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">Pending</span></code>: the AMC reports a component whose SVN is not yet at that level,
+so the AMC still accepts older firmware for it.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">Up</span> <span class="pre">to</span> <span class="pre">date</span></code>: nothing is pending.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">Not</span> <span class="pre">supported</span></code>: the AMC does not support SVN update requests.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">Unknown</span></code>: the AMC’s firmware parameters could not be read in full, so a
+pending SVN cannot be ruled out.</p></li>
+</ul>
+<p>It is read from the AMC each time, from the same GetFirmwareParameters response as
+the AMC firmware version, and only by <code class="docutils literal notranslate"><span class="pre">--device</span></code> and <code class="docutils literal notranslate"><span class="pre">--dump</span></code>, not by the
+device list.</p>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
 <p><strong>UMD Version</strong> and <strong>KMD Version</strong> name different components. UMD Version is
@@ -458,7 +471,7 @@ reported as <code class="docutils literal notranslate"><span class="pre">5.14.0-
 both drivers, the dashboard banner shows the out-of-tree release.</p>
 <p>Windows exposes no KMD version. KMD Version is then omitted from the text
 output, the JSON key <code class="docutils literal notranslate"><span class="pre">kernel_driver_version</span></code> is left out, and the dashboard
-banner drops the field. <code class="docutils literal notranslate"><span class="pre">--dump</span> <span class="pre">52</span></code> asks for the column explicitly, so it
+banner drops the field. <code class="docutils literal notranslate"><span class="pre">--dump</span> <span class="pre">49</span></code> asks for the column explicitly, so it
 is spelled <code class="docutils literal notranslate"><span class="pre">N/A</span></code> there instead of disappearing.</p>
 <p><strong>GFX Firmware Version</strong> and <strong>GFX Data Firmware Version</strong> come from Level Zero
 sysman, which reads them through the IGSC library it loads (<code class="docutils literal notranslate"><span class="pre">libigsc</span></code> on
