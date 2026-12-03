@@ -8,10 +8,10 @@ Helper script to output XPUMD config file with its "intel_xpu_status" section
 rules & conditions overwritten by ones taken from "xpu-smi" metric thresholds JSON file.
 
 Usage:
-	{name} <config.yaml> <thresholds.json>
+        {name} <config.yaml> <thresholds.json>
 
 Example:
-	{path} config-example.yaml ../resources/config/device_thresholds.json > new.yaml
+        {path} config-example.yaml ../resources/config/device_thresholds.json > new.yaml
 """
 
 import json
@@ -33,6 +33,7 @@ def error_exit(msg: str) -> Never:
 
 SECTION_ID = "intel_xpu_status:"
 
+
 def conf_has_section(path: str) -> bool:
     "check that given config includes required section heading"
     with open(path, "r", encoding="utf-8") as conf:
@@ -40,6 +41,7 @@ def conf_has_section(path: str) -> bool:
             if line.strip() == SECTION_ID:
                 return True
     return False
+
 
 # output conf until section, skip the current section and return next section start
 def output_until_section(f: TextIO, note: str) -> (int, str):
@@ -61,12 +63,13 @@ def output_until_section(f: TextIO, note: str) -> (int, str):
         print(line, end="")
         if stripped == SECTION_ID:
             indent = line.index(SECTION_ID)
-            print_indented(indent+RULE_LIST_INDENT, "rules:")
-            print_indented(indent+RULE_INDENT, note)
+            print_indented(indent + RULE_LIST_INDENT, "rules:")
+            print_indented(indent + RULE_INDENT, note)
             found = True
     if found:
         return indent, ""
     error_exit("config file is missing required section '{SECTION_ID}'")
+
 
 # output rest of conf after the section replacement is output
 def output_after_section(f: TextIO, headline: str) -> None:
@@ -78,6 +81,7 @@ def output_after_section(f: TextIO, headline: str) -> None:
 
 # --- check arg files & load JSON file ---
 
+
 def check_duplicate_keys(pairs: dict) -> dict:
     # JSON loading silently overrides dict content with later key values
     "hook function for JSON loading that exits with error if it duplicates keys"
@@ -87,6 +91,7 @@ def check_duplicate_keys(pairs: dict) -> dict:
             error_exit(f"duplicate JSON key: {key}")
         result_dict[key] = val
     return result_dict
+
 
 def parse_args(args: list[str]) -> (str, str, dict, dict):
     "parse CLI args and return: generator note + config path + thresholds + their defaults"
@@ -121,6 +126,7 @@ def parse_args(args: list[str]) -> (str, str, dict, dict):
 # --- check / get relevant thresholds from JSON file ---
 
 DEFAULTS = "default_thresholds"
+
 
 def parse_thresholds(loaded: dict, path: str) -> (dict, dict):
     "parse loaded xpu-smi JSON content thresholds and their defaults"
@@ -178,7 +184,8 @@ RULE_MAP = [
         "hwtype": "gpu",
         "level":  "warning",
     }
-]
+]  # fmt: off
+
 
 def is_same_metric(prev: dict, current: dict) -> bool:
     "return true if metric infos match between given previous and current rules + do few checks"
@@ -193,6 +200,7 @@ def is_same_metric(prev: dict, current: dict) -> bool:
     if not same_name:
         error_exit(f"internal rule mismatch, same metric but different name:\n{prev}\n{current}")
     return True
+
 
 # --- output templates for those thresholds ---
 
@@ -249,14 +257,17 @@ COND_DEFAULT_TEMPLATE = """\
 - value: {value}\
 """
 
+
 def print_indented(count: int, template: str) -> None:
     "print lines in given (template) string with specified indentation"
-    spaces = ' '*count
-    #sys.stderr.write(f"{spaces}{count}\n")
+    spaces = " " * count
+    # sys.stderr.write(f"{spaces}{count}\n")
     for line in template.splitlines():
         print(f"{spaces}{line}")
 
+
 # --- output conf with replacement status rules, their states and conditions ---
+
 
 def output_rules(section_indent: int, thresholds: dict, defaults: dict):
     "output given thresholds & defaults based 'intelxpustatus' config section"
@@ -281,18 +292,23 @@ def output_rules(section_indent: int, thresholds: dict, defaults: dict):
                 rule["filters"] = AGGREGATE_TEMPLATE.format_map(rule)
             else:
                 rule["filters"] = FILTERS_TEMPLATE.format_map(rule)
-            print_indented(section_indent+RULE_INDENT, RULE_TEMPLATE.format_map(rule))
+            print_indented(section_indent + RULE_INDENT, RULE_TEMPLATE.format_map(rule))
             prev_rule = rule
-        print_indented(section_indent+STATE_INDENT, STATE_TEMPLATE % rule["level"])
+        print_indented(section_indent + STATE_INDENT, STATE_TEMPLATE % rule["level"])
         # JSON items are key'd by device ID so there cannot be overlapping ones,
         # but order conditions from largest to smallest value for clarity
         for value, devids in sorted(values.items(), reverse=True):
-            condvars = {"value": value, "devids": ', '.join(devids.keys())}
-            print_indented(section_indent+COND_INDENT, COND_TEMPLATE.format_map(condvars))
+            condvars = {"value": value, "devids": ", ".join(devids.keys())}
+            print_indented(section_indent + COND_INDENT, COND_TEMPLATE.format_map(condvars))
         defkey = rule["defkey"]
         if defkey in defaults:
-            values = {"name": rule["name"], "level": rule["level"], "value": defaults[defkey]}
-            print_indented(section_indent+COND_INDENT, COND_DEFAULT_TEMPLATE.format_map(values))
+            values = {
+                "name":  rule["name"],
+                "level": rule["level"],
+                "value": defaults[defkey],
+            }  # fmt: off
+            print_indented(section_indent + COND_INDENT, COND_DEFAULT_TEMPLATE.format_map(values))
+
 
 def main() -> Never:
     "parse args and JSON thresholds file specified in them"
@@ -303,6 +319,7 @@ def main() -> Never:
         section_indent, nextline = output_until_section(old_conf, note)
         output_rules(section_indent, thresholds, defaults)
         output_after_section(old_conf, nextline)
+
 
 if __name__ == "__main__":
     main()

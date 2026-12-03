@@ -27,12 +27,14 @@ def error_exit(msg: str) -> Never:
     sys.stderr.write(f"ERROR: {msg}!")
     sys.exit(1)
 
+
 def create_translation() -> dict:
     "create translation table for removing special chars from GitHub doc links"
     to_remove = {}
     for char in "?!:@.,;()[]\"'/\\*_~|$+=<>":
         to_remove[ord(char)] = None
     return to_remove
+
 
 def output_index(mdfile: TextIO, skip: int) -> Never:
     "output index for given Markdown file"
@@ -48,7 +50,7 @@ def output_index(mdfile: TextIO, skip: int) -> Never:
         if not line.startswith("#"):
             continue
         # handle title
-        depth = line.index(' ')
+        depth = line.index(" ")
         title = line[depth:].strip()
         link = title.lower().replace(" ", "-")
         if link.find("--") >= 0:
@@ -62,7 +64,8 @@ def output_index(mdfile: TextIO, skip: int) -> Never:
         # further anchors with same name?
         if count:
             link = f"{link}-{count}"
-        print(f"{' '*2*(depth-skip-1)}* [{title}](#{link})")
+        print(f"{' ' * 2 * (depth - skip - 1)}* [{title}](#{link})")
+
 
 def main() -> Never:
     "check args & call index generation"
@@ -81,6 +84,7 @@ def main() -> Never:
         skip = 0
     with open(path, encoding="utf-8") as mdfile:
         output_index(mdfile, skip)
+
 
 if __name__ == "__main__":
     main()

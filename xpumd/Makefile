@@ -292,6 +292,12 @@ ruff:
 	@echo -e "\nruff: linting Python files...\n"
 	git ls-files -z '*.py' | xargs -0 ruff check
 
+.PHONY: ruff-fmt
+# Format Python files (requires: <apt|dnf> install ruff)
+ruff-fmt:
+	@echo -e "\nruff: formatting Python files...\n"
+	git ls-files -z '*.py' | xargs -0 ruff format
+
 .PHONY: shellcheck
 # Lint shell scripts (requires: <apt|dnf> install shellcheck)
 shellcheck:
