@@ -362,7 +362,7 @@ constexpr auto LAYOUT_TAIL = std::to_array<Spec>({
 	sectionOf(0, "GPU Power Readings", "gpu_power_readings"),
 		fieldOf(1, "Average Power Draw", "average_power_draw", "power.draw"),
 		optionalFieldOf(1, "Instantaneous Power Draw", "instantaneous_power_draw", "power.draw.instant"),
-		optionalFieldOf(1, "GPU Domain Power Draw", "gpu_domain_power_draw", "power.draw.gpu"),
+		optionalFieldOf(1, "Package Power Draw", "package_power_draw", "power.draw.gpu"),
 		fieldOf(1, "Current Power Limit", "current_power_limit", "power.limit"),
 		optionalFieldOf(1, "Burst Power Limit", "burst_power_limit", "power.limit.burst"),
 		optionalFieldOf(1, "Peak Power Limit", "peak_power_limit", "power.limit.peak"),

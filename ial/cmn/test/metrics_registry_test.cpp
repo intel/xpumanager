@@ -1244,16 +1244,16 @@ TEST_CASE_FIXTURE(ZeroDeviceFixture, "energy.consumed.gpu getter: converts µJ t
 	CHECK(out == "2.50");
 }
 
-// The reason both fields exist: a device that enumerates a card power domain but no GPU domain
-// (xe exposing energy1_label:card and energy2_label:pkg with no compute channel) reports the card
-// counter and N/A for the GPU counter, rather than one name meaning either domain (XPUM-1516).
+// The reason both fields exist: a device that enumerates a card power domain but no package
+// domain reports the card counter and N/A for the package counter, rather than one name meaning
+// either domain.
 TEST_CASE_FIXTURE(ZeroDeviceFixture,
-				  "energy.consumed reads while energy.consumed.gpu is UNSUPPORTED without a GPU domain")
+				  "energy.consumed reads while energy.consumed.gpu is UNSUPPORTED without a package domain")
 {
 	MetricValue out;
 	MetricCache c;
 	c.cardPowerAfter = {.energy = 128'706'060'607ULL, .ts = 1};
-	// gpuPowerAfter left zeroed: power::getEnergy() found no ZES_POWER_DOMAIN_GPU handle.
+	// gpuPowerAfter left zeroed: power::getEnergy() found no ZES_POWER_DOMAIN_PACKAGE handle.
 	CHECK(findMetric("energy.consumed").value().getter(di, out, c) == ZE_RESULT_SUCCESS);
 	CHECK(out == "128706.06");
 	CHECK(findMetric("energy.consumed.gpu").value().getter(di, out, c) == ZE_RESULT_ERROR_UNSUPPORTED_FEATURE);
@@ -1593,7 +1593,7 @@ TEST_CASE("MetricCache default values are zero and all flags false")
 	CHECK(cache.pcieAfter.rx == 0);
 	CHECK(cache.pcieAfter.timeUs == 0);
 	CHECK(cache.pcieReplay == 0);
-	// Power snapshots (whole-card and GPU domains)
+	// Power snapshots (whole-card and package domains)
 	CHECK(cache.cardPowerBefore.energy == 0);
 	CHECK(cache.cardPowerBefore.ts == 0);
 	CHECK(cache.cardPowerAfter.energy == 0);

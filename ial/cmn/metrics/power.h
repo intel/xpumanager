@@ -2,7 +2,7 @@
  * Copyright (C) 2026 Intel Corporation
  * SPDX-License-Identifier: MIT
  *
- * Power metrics: instantaneous draw (card and GPU domain), accumulated energy, and power limits.
+ * Power metrics: instantaneous draw (card and package domain), accumulated energy, and power limits.
  */
 
 #pragma once

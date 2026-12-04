@@ -2,22 +2,22 @@
  * Copyright (C) 2026 Intel Corporation
  * SPDX-License-Identifier: MIT
  *
- * Power metrics: instantaneous draw (card and GPU domain), accumulated energy, and power limits.
- * CARD_DRAW, CARD_DRAW_GPU, ENERGY_CONSUMED, and ENERGY_CONSUMED_GPU are Live metrics read from
- * MetricCache. power.limit and power.max_limit are Static metrics that query the power HAL directly
- * at getter time.
+ * Power metrics: instantaneous draw (card and package domain), accumulated energy, and power limits.
+ * CARD_DRAW, CARD_DRAW_GPU (package domain), ENERGY_CONSUMED, and ENERGY_CONSUMED_GPU are Live
+ * metrics read from MetricCache. power.limit and power.max_limit are Static metrics that query the
+ * power HAL directly at getter time.
  *
  * Each domain is reported under its own name, so the two are never conflated: power.draw and
- * energy.consumed are card-domain, power.draw.gpu and energy.consumed.gpu are GPU-domain. A device
- * that enumerates several power domains but no ZES_POWER_DOMAIN_GPU handle reports N/A for both
- * .gpu fields while the card-domain fields still read; see power::getEnergy(), which logs the
- * missing domain.
+ * energy.consumed are card-domain, power.draw.gpu and energy.consumed.gpu are package-domain
+ * (ZES_POWER_DOMAIN_PACKAGE). The .gpu fields keep their names for --query-gpu compatibility.
+ * A device that enumerates several power domains but no package handle reports N/A for both .gpu
+ * fields while the card-domain fields still read; they never fall back to ZES_POWER_DOMAIN_GPU.
+ * See power::getEnergy(), which logs the missing domain.
  *
- * One case does conflate them, and both .gpu descriptions say so: on a device whose only power
- * domain is ZES_POWER_DOMAIN_PACKAGE, power::getEnergy() serves that single handle to the card and
- * the GPU request alike, so all four fields report package figures rather than the .gpu pair
- * reading N/A. Package energy is the only thing such a device measures, so there is no
- * compute-only number to report and nothing gained by blanking the .gpu fields.
+ * On a device whose only power domain is ZES_POWER_DOMAIN_PACKAGE, power::getEnergy() serves that
+ * single handle to the card request as well, so all four fields report package figures. Package
+ * energy is the only thing such a device measures, so there is nothing gained by blanking the
+ * card-domain fields.
  */
 
 #include "power.h"
@@ -221,9 +221,9 @@ constexpr auto CARD_DRAW_GPU =
 	QueryMetric{// NOLINT(readability-identifier-naming)
 				.name = "power.draw.gpu",
 				.unit = "W",
-				.description = "GPU-domain power draw averaged over the sampling interval; covers compute engines "
-							   "only, excluding memory and other card subsystems. On a device whose only power "
-							   "domain is package, this reports package power instead",
+				.description = "Package-domain power draw averaged over the sampling interval; computed from "
+							   "package energy counter deltas between cache snapshots. N/A on a device with no "
+							   "package power domain",
 				.source = MetricSource::Live,
 				.groups = MetricGroup::POWER,
 				.inputs = MetricInput::POWER,
@@ -248,9 +248,9 @@ constexpr auto ENERGY_CONSUMED_GPU = QueryMetric{
 	// NOLINT(readability-identifier-naming)
 	.name = "energy.consumed.gpu",
 	.unit = "J",
-	.description = "Cumulative GPU-domain energy consumed since the last counter reset; covers compute "
-				   "engines only, excluding memory and other card subsystems. On a device whose only power domain "
-				   "is package, this reports package energy instead. Counterpart of power.draw.gpu",
+	.description = "Cumulative package-domain energy consumed since the last counter reset; monotonically "
+				   "increasing until counter wrap. N/A on a device with no package power domain. Counterpart of "
+				   "power.draw.gpu",
 	.source = MetricSource::Live,
 	.groups = MetricGroup::POWER,
 	.inputs = MetricInput::POWER,
@@ -376,9 +376,9 @@ constexpr auto ALL =
  *
  * Exposes the following metrics, all belonging to @c MetricGroup::POWER:
  * - @c power.draw           (Live)   — card-domain instantaneous draw in watts
- * - @c power.draw.gpu       (Live)   — GPU-domain instantaneous draw in watts
+ * - @c power.draw.gpu       (Live)   — package-domain draw in watts
  * - @c energy.consumed      (Live)   — cumulative card-domain energy in joules
- * - @c energy.consumed.gpu  (Live)   — cumulative GPU-domain energy in joules
+ * - @c energy.consumed.gpu  (Live)   — cumulative package-domain energy in joules
  * - @c power.draw.instant   (Live)   — card-domain draw at this moment in watts
  * - @c power.limit          (Static) — current enforced power limit in watts
  * - @c power.limit.burst    (Static) — burst power limit in watts

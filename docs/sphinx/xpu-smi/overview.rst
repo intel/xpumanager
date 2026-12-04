@@ -284,7 +284,7 @@ metric category. Run ``xpu-smi --query-gpu`` with no argument to print the live 
      - GPU core, memory and composite temperatures, configured throttle/shutdown thresholds. Shortcut ``p`` also enables POWER.
    * - ``POWER``
      - ``p``
-     - Card- and GPU-domain power draw, energy counters, power limits. Shortcut ``p`` also enables TEMPERATURE.
+     - Card- and package-domain power draw, energy counters, power limits. Shortcut ``p`` also enables TEMPERATURE.
    * - ``CLOCK``
      - ``c``
      - Current and max graphics/media clock frequencies, throttle reason
@@ -404,9 +404,8 @@ Multi-char combos expand character-by-character (e.g. ``pu`` = POWER + TEMPERATU
      - Card-domain power draw, averaged over the sampling interval
    * - ``power.draw.gpu``
      - W
-     - GPU-domain power draw, averaged over the sampling interval: compute engines only,
-       excluding memory and other card subsystems. ``N/A`` on devices that expose no GPU
-       power domain
+     - Package-domain power draw, averaged over the sampling interval. ``N/A`` on devices
+       that expose no package power domain
    * - ``power.draw.instant``
      - W
      - Card-domain power draw at this moment, as the driver reports it; needs a runtime and loader
@@ -439,8 +438,8 @@ Multi-char combos expand character-by-character (e.g. ``pu`` = POWER + TEMPERATU
      - Cumulative card-domain energy counter; the energy counterpart of ``power.draw``
    * - ``energy.consumed.gpu``
      - J
-     - Cumulative GPU-domain energy counter; the energy counterpart of ``power.draw.gpu``.
-       ``N/A`` on devices that expose no GPU power domain
+     - Cumulative package-domain energy counter; the energy counterpart of ``power.draw.gpu``.
+       ``N/A`` on devices that expose no package power domain
    * - ``utilization.gpu``
      - %
      - Overall GPU utilization: the busiest engine on the device

@@ -226,8 +226,8 @@ struct MetricCache
 	EngineCache engines{};
 	/** One busyness counter reading per engine group the device exposes, per tile. */
 	std::vector<EngineActivitySample> engineSamplesBefore{}, engineSamplesAfter{};
-	EnergySnapshot cardPowerBefore{}, cardPowerAfter{}; /**< whole-card energy domain (forGPU=false) */
-	EnergySnapshot gpuPowerBefore{}, gpuPowerAfter{};	/**< GPU energy domain (forGPU=true) */
+	EnergySnapshot cardPowerBefore{}, cardPowerAfter{}; /**< whole-card energy domain (forPackage=false) */
+	EnergySnapshot gpuPowerBefore{}, gpuPowerAfter{};	/**< package energy domain (forPackage=true) */
 	PcieSnapshot pcieBefore{}, pcieAfter{};				/**< PCIe Rx/Tx byte counters + µs timestamp */
 	uint64_t pcieReplay = 0;
 	bool pcieAvail = false;

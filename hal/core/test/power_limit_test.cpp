@@ -2,9 +2,11 @@
  * Copyright (C) 2026 Intel Corporation
  * SPDX-License-Identifier: MIT
  *
- * Tests for the retry of Sysman calls that return ZE_RESULT_NOT_READY and for the choice of the
- * power limit xpu-smi reports, and for the milliwatt power the power health check compares.
+ * Tests for the retry of Sysman calls that return ZE_RESULT_NOT_READY, for the choice of the
+ * power limit xpu-smi reports, for the power domain energy is read from, and for the milliwatt
+ * power the power health check compares.
  */
+
 
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest/doctest.h>
@@ -135,6 +137,26 @@ TEST_CASE("a limit of a given level comes from the card domain only")
 }
 
 TEST_CASE("no limits give no reported limit") { CHECK(power::findReportedLimit({}, std::nullopt) == nullptr); }
+
+TEST_CASE("package energy is read from the package domain only")
+{
+	CHECK(power::energyDomainMatches(ZES_POWER_DOMAIN_PACKAGE, true, 3));
+	CHECK(power::energyDomainMatches(ZES_POWER_DOMAIN_PACKAGE, true, 1));
+	// power.draw.gpu reports N/A rather than falling back to another domain.
+	CHECK_FALSE(power::energyDomainMatches(ZES_POWER_DOMAIN_GPU, true, 3));
+	CHECK_FALSE(power::energyDomainMatches(ZES_POWER_DOMAIN_GPU, true, 1));
+	CHECK_FALSE(power::energyDomainMatches(ZES_POWER_DOMAIN_CARD, true, 3));
+	CHECK_FALSE(power::energyDomainMatches(ZES_POWER_DOMAIN_CARD, true, 1));
+}
+
+TEST_CASE("card energy is read from the card domain, or from a lone package domain")
+{
+	CHECK(power::energyDomainMatches(ZES_POWER_DOMAIN_CARD, false, 3));
+	CHECK(power::energyDomainMatches(ZES_POWER_DOMAIN_PACKAGE, false, 1));
+	CHECK_FALSE(power::energyDomainMatches(ZES_POWER_DOMAIN_PACKAGE, false, 2));
+	CHECK_FALSE(power::energyDomainMatches(ZES_POWER_DOMAIN_GPU, false, 3));
+	CHECK_FALSE(power::energyDomainMatches(ZES_POWER_DOMAIN_GPU, false, 1));
+}
 
 TEST_CASE("power is measured in milliwatts, rounded down")
 {

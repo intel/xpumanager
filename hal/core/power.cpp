@@ -669,42 +669,49 @@ ze_result_t power::setPowerLimit(double powerLimit)
 	return result;
 }
 
+bool power::energyDomainMatches(zes_power_domain_t handleDomain, bool forPackage, uint32_t powerCount) noexcept
+{
+	if (forPackage) {
+		return handleDomain == ZES_POWER_DOMAIN_PACKAGE;
+	}
+	return handleDomain == ZES_POWER_DOMAIN_CARD || (powerCount == 1 && handleDomain == ZES_POWER_DOMAIN_PACKAGE);
+}
+
 /**
  * @brief Gets energy consumption data for specific power domains
  *
- * This function retrieves energy consumption information from either GPU or
- * card-level power domains, providing accumulated energy usage and timestamp
- * data for power analysis and monitoring purposes.
+ * This function retrieves energy consumption information from either the package or the
+ * card-level power domain, providing accumulated energy usage and timestamp data for power
+ * analysis and monitoring purposes.
  *
- * A device need not expose every domain: the xe driver on some cards exposes only card and
- * package energy channels and no compute-domain channel, so there is nothing for sysman to map to
- * ZES_POWER_DOMAIN_GPU. That case returns ZE_RESULT_ERROR_UNSUPPORTED_FEATURE (leaving @p pwr and
- * @p timeStamp untouched) and logs the domains the device did enumerate, once per domain per
- * object, so the resulting N/A in the CLI can be traced to the missing channel rather than to a
- * failed read.
+ * A device need not expose every domain. A device that enumerates no handle for the requested
+ * domain returns ZE_RESULT_ERROR_UNSUPPORTED_FEATURE (leaving @p pwr and @p timeStamp untouched)
+ * and logs the domains it did enumerate, once per domain per object, so the resulting N/A in the
+ * CLI can be traced to the missing channel rather than to a failed read. In particular a package
+ * request never falls back to the GPU domain.
  *
- * The exception is a device that enumerates exactly one power handle: if that handle is
- * ZES_POWER_DOMAIN_PACKAGE it satisfies both the card and the GPU request, because package energy
- * is the only thing the device reports. This long-standing fallback keeps such cards reporting
- * power instead of N/A, and being restricted to powerCount == 1 it cannot mask a genuinely absent
- * compute domain on a card that enumerates several handles.
+ * The exception is a card request on a device that enumerates exactly one power handle: if that
+ * handle is ZES_POWER_DOMAIN_PACKAGE it satisfies the card request too, because package energy is
+ * the only thing the device reports. This long-standing fallback keeps such cards reporting power
+ * instead of N/A, and being restricted to powerCount == 1 it cannot mask a genuinely absent card
+ * domain on a device that enumerates several handles.
  *
  * @param pwr Pointer to store the energy consumption value (in microjoules)
  * @param timeStamp Pointer to store the timestamp of the energy reading (in microseconds)
- * @param forGPU Flag indicating whether to get GPU domain (true) or card domain (false) energy
+ * @param forPackage Flag indicating whether to get package domain (true) or card domain (false) energy
  * @retval ZE_RESULT_SUCCESS                    Energy was read for the requested domain.
  * @retval ZE_RESULT_ERROR_UNSUPPORTED_FEATURE  The device enumerates no matching power domain and
  *                                              the single-handle package fallback does not apply.
  * @retval other                                Propagated from zesPowerGetProperties /
  *                                              zesPowerGetEnergyCounter.
  */
-ze_result_t power::getEnergy(uint64_t *pwr, uint64_t *timeStamp, bool forGPU)
+ze_result_t power::getEnergy(uint64_t *pwr, uint64_t *timeStamp, bool forPackage)
 {
 	ze_result_t result = ZE_RESULT_SUCCESS;
 	zes_power_energy_counter_t energyCounter = {};
 	zes_power_properties_t properties;
 	zes_power_ext_properties_t extProps;
-	zes_power_domain_t domain = forGPU ? ZES_POWER_DOMAIN_GPU : ZES_POWER_DOMAIN_CARD;
+	zes_power_domain_t domain = forPackage ? ZES_POWER_DOMAIN_PACKAGE : ZES_POWER_DOMAIN_CARD;
 
 	if (pwr == nullptr || timeStamp == nullptr) {
 		ERR("Power or timestamp pointer is null.\n");
@@ -715,7 +722,7 @@ ze_result_t power::getEnergy(uint64_t *pwr, uint64_t *timeStamp, bool forGPU)
 	std::string enumeratedDomains; // Only used by the not-found notice below.
 	for (uint32_t i = 0; i < powerCount; ++i) {
 		// First we are supposed to get the properties of the power domain. This is so that we can check if the domain
-		// matches the one we are looking for (GPU or CARD).
+		// matches the one we are looking for (PACKAGE or CARD).
 		result = getProperties(powerHandles[i], &properties, &extProps);
 		if (result != ZE_RESULT_SUCCESS) {
 			return result;
@@ -727,8 +734,8 @@ ze_result_t power::getEnergy(uint64_t *pwr, uint64_t *timeStamp, bool forGPU)
 		enumeratedDomains += power::domainName(extProps.domain);
 
 		// Skip anything but the requested domain, except that a lone package handle (as is the case in some GPUs)
-		// answers both the card and the GPU request: it is the only energy the device reports.
-		if (extProps.domain != domain && (powerCount != 1 || extProps.domain != ZES_POWER_DOMAIN_PACKAGE)) {
+		// answers the card request too: it is the only energy the device reports.
+		if (!energyDomainMatches(extProps.domain, forPackage, powerCount)) {
 			continue;
 		}
 
@@ -757,7 +764,7 @@ ze_result_t power::getEnergy(uint64_t *pwr, uint64_t *timeStamp, bool forGPU)
 	if (!found) {
 		// Emitted once per domain per object: a dump loop calls this twice per tick, and the
 		// answer cannot change for the lifetime of the enumeration.
-		bool &logged = energyDomainMissingLogged.at(forGPU ? 1 : 0);
+		bool &logged = energyDomainMissingLogged.at(forPackage ? 1 : 0);
 		if (!logged) {
 			logged = true;
 			INFO("Device exposes no {} power domain (enumerated: {}); {}-domain power and energy report N/A.\n",
@@ -806,7 +813,8 @@ ze_result_t powerGetInstantUsage(zes_pwr_handle_t handle, uint32_t *milliwatts)
 /**
  * @brief Reads the instantaneous power of the card or the GPU domain.
  *
- * Picks the domain as getEnergy() does: the requested one, or a lone package handle for either.
+ * Picks the requested domain, or a lone package handle for either. Unlike getEnergy(), a GPU request
+ * reads the GPU domain, not the package domain.
  *
  * @param[out] milliwatts Receives the instantaneous power in milliwatts.
  * @param[in]  forGPU     The GPU domain when true, the card domain when false.

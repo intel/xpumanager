@@ -133,7 +133,7 @@ PCI part of the report, and memory utilization appears under both ``MEMORY`` and
 Sample Output
 -------------
 
-From an Intel Arc B580 run by a non-root user.
+From an Intel Arc B580.
 
 .. code-block:: text
 
@@ -237,7 +237,7 @@ From an Intel Arc B580 run by a non-root user.
        GPU Power Readings
            Average Power Draw                : 59.34 W
            Instantaneous Power Draw          : 68.62 W
-           GPU Domain Power Draw             : 0.06 W
+           Package Power Draw                : 32.48 W
            Current Power Limit               : 380.00 W
            Peak Power Limit                  : 380.00 W
            Memory Power Draw                 : 8.38 W
@@ -1261,15 +1261,15 @@ Power and clocks
 
        Source: ``power.draw.instant``
      - Card power at one moment, as the driver reports it (``zesPowerGetUsage``). Needs a runtime and loader that support it; on CRI it comes from telemetry, which needs root.
-   * - GPU Power Readings > GPU Domain Power Draw
+   * - GPU Power Readings > Package Power Draw
 
-       ``gpu_power_readings.gpu_domain_power_draw``
+       ``gpu_power_readings.package_power_draw``
      - Section: ``POWER``
 
        Unit: W
 
        Source: ``power.draw.gpu``
-     - The GPU power domain's share, averaged over the sampling window.
+     - Package-domain power, averaged over the sampling window. Not printed on a device with no package power domain.
    * - GPU Power Readings > Current Power Limit
 
        ``gpu_power_readings.current_power_limit``
@@ -1470,7 +1470,7 @@ Reading the Report
   Zero calls that many drivers do not implement; CRI's driver supplies none of them. They are
   printed where the driver supplies a value, and with ``--verbose`` otherwise.
 - GPU Power Readings: Average Power Draw is the card's draw over the window, Instantaneous Power
-  Draw the driver's reading at one moment, and GPU Domain Power Draw the GPU domain's share.
+  Draw the driver's reading at one moment, and Package Power Draw the package domain's draw.
   Current Power Limit is the sustained limit, or the burst or peak limit on a device without
   one; the burst and peak limits are listed on devices that report them.
 - BAR Memory is the device's largest memory BAR, through which the host reaches device memory.

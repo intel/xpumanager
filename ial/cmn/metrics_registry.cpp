@@ -215,15 +215,15 @@ namespace {
  * Make a reader for @ref sampleEnergy that takes one reading of an energy domain and stamps it
  * with the host steady-clock time.
  *
- * @param pw      Power HAL of the device; must not be null and must outlive the reader.
- * @param forGPU  @c true for the GPU domain, @c false for the card domain.
- * @return        The reader; it yields @c std::nullopt when power::getEnergy() fails.
+ * @param pw          Power HAL of the device; must not be null and must outlive the reader.
+ * @param forPackage  @c true for the package domain, @c false for the card domain.
+ * @return            The reader; it yields @c std::nullopt when power::getEnergy() fails.
  */
-std::function<std::optional<EnergySnapshot>()> energyReader(::power *pw, bool forGPU)
+std::function<std::optional<EnergySnapshot>()> energyReader(::power *pw, bool forPackage)
 {
-	return [pw, forGPU]() -> std::optional<EnergySnapshot> {
+	return [pw, forPackage]() -> std::optional<EnergySnapshot> {
 		EnergySnapshot s;
-		if (pw->getEnergy(&s.energy, &s.ts, forGPU) != ZE_RESULT_SUCCESS) {
+		if (pw->getEnergy(&s.energy, &s.ts, forPackage) != ZE_RESULT_SUCCESS) {
 			return std::nullopt;
 		}
 		s.hostUs = static_cast<uint64_t>(
@@ -236,13 +236,13 @@ std::function<std::optional<EnergySnapshot>()> energyReader(::power *pw, bool fo
 /**
  * Take the reading that opens an energy measurement window.
  *
- * @param pw      Power HAL of the device; must not be null.
- * @param forGPU  @c true for the GPU domain, @c false for the card domain.
- * @return        The reading, or a zeroed snapshot when none is usable.
+ * @param pw          Power HAL of the device; must not be null.
+ * @param forPackage  @c true for the package domain, @c false for the card domain.
+ * @return            The reading, or a zeroed snapshot when none is usable.
  */
-EnergySnapshot openEnergyWindow(::power *pw, bool forGPU)
+EnergySnapshot openEnergyWindow(::power *pw, bool forPackage)
 {
-	const auto sample = sampleEnergy(energyReader(pw, forGPU), {});
+	const auto sample = sampleEnergy(energyReader(pw, forPackage), {});
 	return sample.status == EnergySampleStatus::ACCEPTED ? sample.reading : EnergySnapshot{};
 }
 
@@ -251,15 +251,15 @@ EnergySnapshot openEnergyWindow(::power *pw, bool forGPU)
  * the getters report N/A for it and populateMetricCacheContinuous() keeps @p before as the next
  * window's opening. @p before is zeroed when the reading shows it to be the corrupt one.
  *
- * @param pw      Power HAL of the device; must not be null.
- * @param forGPU  @c true for the GPU domain, @c false for the card domain.
- * @param before  In/out. The reading that opened the window.
- * @param after   Out. The reading that closes it; zeroed unless trusted.
+ * @param pw          Power HAL of the device; must not be null.
+ * @param forPackage  @c true for the package domain, @c false for the card domain.
+ * @param before      In/out. The reading that opened the window.
+ * @param after       Out. The reading that closes it; zeroed unless trusted.
  * @return Whether [before, after] is a valid measurement window.
  */
-bool closeEnergyWindow(::power *pw, bool forGPU, EnergySnapshot &before, EnergySnapshot &after)
+bool closeEnergyWindow(::power *pw, bool forPackage, EnergySnapshot &before, EnergySnapshot &after)
 {
-	const auto sample = sampleEnergy(energyReader(pw, forGPU), before);
+	const auto sample = sampleEnergy(energyReader(pw, forPackage), before);
 	switch (sample.status) {
 	case EnergySampleStatus::ACCEPTED:
 		after = sample.reading;

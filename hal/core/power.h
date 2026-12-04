@@ -118,7 +118,7 @@ private:
 	device *deviceHandle;
 	std::unique_ptr<PowerThresholds> thresholds;
 	uint64_t defaultThrottlePower;
-	/** One flag per getEnergy() domain — index 0 card, index 1 GPU — set once its
+	/** One flag per getEnergy() domain — index 0 card, index 1 package — set once its
 	 *  "domain not exposed" notice has been logged, so a dump loop reports it once. */
 	std::array<bool, 2> energyDomainMissingLogged;
 	/** Same, for the getEnergyPerTile() notice, which a stats run repeats per sample. */
@@ -152,7 +152,7 @@ public:
 	ze_result_t getEnergyCounter(zes_pwr_handle_t powerHandle, zes_power_energy_counter_t *energyCounter);
 	ze_result_t getEnergyThreshold(zes_pwr_handle_t powerHandle);
 	ze_result_t getPowerLimits(zes_pwr_handle_t powerHandle);
-	ze_result_t getEnergy(uint64_t *power, uint64_t *timeStamp, bool forGPU);
+	ze_result_t getEnergy(uint64_t *power, uint64_t *timeStamp, bool forPackage);
 	[[nodiscard]] ze_result_t getInstantPower(uint32_t *milliwatts, bool forGPU);
 	[[nodiscard]] ze_result_t getMemoryInstantPower(uint32_t *milliwatts);
 
@@ -190,6 +190,19 @@ public:
 	 */
 	static const PowerLimitExt *findReportedLimit(std::span<const PowerLimitExt> limits,
 												  std::optional<zes_power_level_t> level) noexcept;
+	/**
+	 * @brief Whether a handle of @p handleDomain answers a getEnergy() request.
+	 *
+	 * A handle answers when it is of the requested domain. A card request is also answered by
+	 * the device's only handle when that handle is the package domain. A package request is
+	 * never answered by the GPU domain.
+	 *
+	 * @param[in] handleDomain The domain of the handle.
+	 * @param[in] forPackage   The package domain when true, the card domain when false.
+	 * @param[in] powerCount   The number of power handles the device enumerates.
+	 * @return true when the handle serves the request, false when it is skipped.
+	 */
+	static bool energyDomainMatches(zes_power_domain_t handleDomain, bool forPackage, uint32_t powerCount) noexcept;
 	ze_result_t getReportedLimit(std::optional<zes_power_level_t> level, PowerLimitExt &limit);
 	ze_result_t setLimitsExt(int32_t tile_id, zes_power_level_t level, uint32_t limit_mw);
 	ze_result_t getDomainLimits(std::map<zes_power_domain_t, std::map<zes_power_level_t, int32_t>> &domainLimits);

@@ -177,13 +177,13 @@ never a zero and never an error: the remaining columns on the same row are still
 readings. The usual causes are:
 
 - **The hardware does not expose the underlying channel.** Power and energy are read per
-  Level Zero power domain, and a device only reports the domains its driver exposes. A card
-  whose ``xe`` hwmon interface exposes only ``card`` and ``pkg`` energy channels has no
-  compute-domain channel for sysman to map to ``ZES_POWER_DOMAIN_GPU``, so ``power.draw.gpu``
-  and ``energy.consumed.gpu`` read ``N/A`` while ``power.draw`` and ``energy.consumed``
-  (card domain) read normally. A missing power domain is reported once per run on stderr,
-  naming the domains the device did enumerate, e.g. ``Device exposes no GPU power domain
-  (enumerated: Card, Package)``.
+  Level Zero power domain, and a device only reports the domains its driver exposes.
+  ``power.draw.gpu`` and ``energy.consumed.gpu`` read the package domain
+  (``ZES_POWER_DOMAIN_PACKAGE``), so on a device that enumerates several power domains but no
+  package domain they read ``N/A`` while ``power.draw`` and ``energy.consumed`` (card domain)
+  read normally; they do not fall back to ``ZES_POWER_DOMAIN_GPU``. A missing power domain is
+  reported once per run on stderr, naming the domains the device did enumerate, e.g.
+  ``Device exposes no Package power domain (enumerated: Card, GPU)``.
 - **The counter needs privileges the process does not have.** Engine busyness needs
   ``CAP_PERFMON``; without it utilization reads ``N/A`` rather than ``0``. On some devices
   the driver reads the temperature sensors only for root, so ``temperature.gpu`` and
