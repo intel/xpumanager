@@ -8,9 +8,13 @@ package intelxpuinfo
 import (
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
 	"github.com/stretchr/testify/assert"
 	"go.opentelemetry.io/collector/pdata/plog"
+	"go.uber.org/zap"
+	"google.golang.org/protobuf/testing/protocmp"
 
+	"github.com/intel/xpumanager/xpumd/common"
 	pb "github.com/intel/xpumanager/xpumd/exporter/intelxpuinfo/api/deviceinfo/v1alpha2"
 )
 
@@ -41,4 +45,54 @@ func TestOtelSevToProto(t *testing.T) {
 			assert.Equal(t, tt.expected, otelSevToProto(tt.severity))
 		})
 	}
+}
+
+func TestTranslateEvents(t *testing.T) {
+	ld := plog.NewLogs()
+	rl := ld.ResourceLogs().AppendEmpty()
+	records := rl.ScopeLogs().AppendEmpty().LogRecords()
+
+	// Not an event
+	records.AppendEmpty().Body().SetStr("plain log")
+
+	// Event without hw.id
+	lr := records.AppendEmpty()
+	lr.SetEventName(common.EventNamePrefix + "DEVICE_ATTACH")
+
+	lr = records.AppendEmpty()
+	lr.SetEventName(common.EventNamePrefix + "DEVICE_DETACH")
+	lr.SetSeverityNumber(plog.SeverityNumberError)
+	lr.Body().SetStr("DEVICE_DETACH")
+	attrs := lr.Attributes()
+	attrs.PutStr(hwIDAttribute, "uuid-0")
+	attrs.PutStr(hwModelAttribute, "Super 3000")
+	attrs.PutStr(pciBDFAttribute, "0000:05:00.0")
+	attrs.PutStr(pciDeviceIDAttribute, "0bd5")
+	attrs.PutStr(pciVendorIDAttribute, "8086")
+
+	lr = records.AppendEmpty()
+	lr.SetEventName(common.EventNamePrefix + "INFO_LOG.CPER")
+	lr.Body().SetEmptyBytes().FromRaw([]byte("CPER"))
+	lr.Attributes().PutStr(hwIDAttribute, "uuid-1")
+
+	want := []*pb.DeviceEventResponse{
+		{
+			Device: &pb.DeviceIdentification{
+				Uuid:  "uuid-0",
+				Model: "Super 3000",
+				Pci:   &pb.PciInfo{Bdf: "0000:05:00.0", DeviceId: "0bd5", VendorId: "8086"},
+			},
+			Reason:   "device_detach",
+			Message:  "DEVICE_DETACH",
+			Severity: pb.EventSeverityLevel_EVENT_SEVERITY_LEVEL_ERROR,
+		},
+		{
+			Device:   &pb.DeviceIdentification{Uuid: "uuid-1", Pci: &pb.PciInfo{}},
+			Reason:   "info_log.cper",
+			Message:  "binary record, 4 bytes",
+			Severity: pb.EventSeverityLevel_EVENT_SEVERITY_LEVEL_UNSPECIFIED,
+		},
+	}
+	got := translateEvents(ld, zap.NewNop().Sugar())
+	assert.Empty(t, cmp.Diff(want, got, protocmp.Transform()))
 }

@@ -137,12 +137,38 @@ func TestConfigValidate(t *testing.T) {
 	}
 }
 
-func TestConfigValidateTransport(t *testing.T) {
-	cfg, ok := defaultConfig().(*Config)
-	require.True(t, ok)
-	cfg.NetAddr.Transport = confignet.TransportTypeTCP
+func TestConfigValidateServer(t *testing.T) {
+	tests := []struct {
+		name      string
+		conf      map[string]any
+		expectErr string
+	}{
+		{
+			name:      "tcp transport",
+			conf:      map[string]any{"transport": string(confignet.TransportTypeTCP)},
+			expectErr: "unsupported transport type",
+		},
+		{
+			name:      "auth",
+			conf:      map[string]any{"auth": map[string]any{"authenticator": "foo"}},
+			expectErr: "auth is not supported",
+		},
+		{
+			name:      "middlewares",
+			conf:      map[string]any{"middlewares": []any{map[string]any{"id": "foo"}}},
+			expectErr: "middlewares are not supported",
+		},
+	}
 
-	assert.ErrorContains(t, confmap.Validate(cfg), "unsupported transport type")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg, ok := defaultConfig().(*Config)
+			require.True(t, ok)
+			require.NoError(t, confmap.NewFromStringMap(tt.conf).Unmarshal(cfg))
+
+			assert.ErrorContains(t, confmap.Validate(cfg), tt.expectErr)
+		})
+	}
 }
 
 func TestHealthStatusFor(t *testing.T) {
