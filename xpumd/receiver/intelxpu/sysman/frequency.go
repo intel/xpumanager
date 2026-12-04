@@ -19,9 +19,9 @@ import (
 
 func init() {
 	registerSubsystem("frequency", enumFrequency,
-		onScrape((*frequency).scrapeRange, func(c *metadata.MetricsConfig) bool {
+		onScrape((*frequency).scrapeLimits, func(c *metadata.MetricsConfig) bool {
 			return c.HwFrequencyLimit.Enabled
-		}).withInit((*frequency).initRange),
+		}),
 		onScrape((*frequency).scrapeState, func(c *metadata.MetricsConfig) bool {
 			return c.HwFrequencyRequest.Enabled || needThrottleReasons(c)
 		}),
@@ -112,25 +112,17 @@ func newFrequency(name string, freq *l0sysman.Frequency, device *device) (*frequ
 	}, nil
 }
 
-func (f *frequency) initRange() bool {
-	if _, err := f.GetRange(); err != nil {
-		f.logger.Infow("Frequency GetRange() failed: limit metrics not available", zap.Error(err), "attributes", f.attributes)
-		return false
-	}
-	return true
-}
-
 // initSamples allocates the aggregated metrics.
 func (f *frequency) initSamples() bool {
 	f.state.actual = newAggregatedMetric[float64](f.samplesBufferSize, maxAggregatedMetricsReaders)
 	return true
 }
 
-// scrapeRange handles frequency limits.
-func (f *frequency) scrapeRange(mb *metadata.MetricsBuilder, ts pcommon.Timestamp) bool {
+// scrapeLimits handles frequency limits.
+func (f *frequency) scrapeLimits(mb *metadata.MetricsBuilder, ts pcommon.Timestamp) bool {
 	rang, err := f.GetRange()
 	if err != nil {
-		f.logger.Errorw("Frequency GetRange() failed: limit metric disabled", zap.Error(err), "attributes", f.attributes)
+		f.logger.Errorw("Frequency GetRange() failed: freq limit metrics unavailable / disabled", zap.Error(err), "attributes", f.attributes)
 		return false
 	}
 	if rang.Min >= 0 {

@@ -28,7 +28,7 @@ func init() {
 		}).withInit((*power).initEnergy),
 		onScrape((*power).scrapeLimits, func(c *metadata.MetricsConfig) bool {
 			return c.HwPowerLimit.Enabled
-		}).withInit((*power).initLimits),
+		}),
 	)
 }
 
@@ -114,14 +114,6 @@ func (power *power) initEnergy() bool {
 	return true
 }
 
-func (power *power) initLimits() bool {
-	if _, err := power.GetLimitsExt(); err != nil {
-		power.logger.Infow("Power GetLimitsExt() failed: power limits not available", zap.Error(err), "attributes", power.attributes)
-		return false
-	}
-	return true
-}
-
 // scrapeEnergy converts energy counter value to OTel metric:
 //   - OTel timestamps are in nanoseconds and values are in base units (Joules)
 //     https://github.com/open-telemetry/opentelemetry-collector/tree/main/pdata#singular-fields
@@ -188,7 +180,7 @@ func (power *power) scrapeLimits(mb *metadata.MetricsBuilder, ts pcommon.Timesta
 	// https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/extensions/power.html
 	limits, err := power.GetLimitsExt()
 	if err != nil {
-		power.logger.Errorw("Power GetLimitsExt() failed: power limit metrics disabled", zap.Error(err), "attributes", power.attributes)
+		power.logger.Errorw("Power GetLimitsExt() failed: power limit metrics unavailable / disabled", zap.Error(err), "attributes", power.attributes)
 		return false
 	}
 
