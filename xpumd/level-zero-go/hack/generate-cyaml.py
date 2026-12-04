@@ -72,26 +72,20 @@ class Annotations:
         for directive in (d.strip() for d in m.group(1).split(",")):
             name, eq, value = directive.partition("=")
             if name in values:
-                raise GenError(
-                    f"repeated gen annotation {name!r} in line: {line.strip()}"
-                )
+                raise GenError(f"repeated gen annotation {name!r} in line: {line.strip()}")
             if name in ("ignore", "flatten") and not eq:
                 values[name] = True
             elif name in ("count", "key") and re.fullmatch(r"[\w.]+", value):
                 values[name] = value
             else:
-                raise GenError(
-                    f"unknown gen annotation {directive!r} in line: {line.strip()}"
-                )
+                raise GenError(f"unknown gen annotation {directive!r} in line: {line.strip()}")
         return cls(**values)
 
     def check(self, context: str) -> None:
         """Reject annotations that cannot be combined."""
         for name in ("ignore", "flatten"):
             if getattr(self, name) and self != Annotations(**{name: True}):
-                raise GenError(
-                    f"{context}: '{name}' cannot be combined with other annotations"
-                )
+                raise GenError(f"{context}: '{name}' cannot be combined with other annotations")
 
 
 # Annotations for upstream headers we cannot modify.
@@ -182,18 +176,12 @@ def _parse_members(struct: str, body: str) -> tuple[list[Member], list[str]]:
             unparsed.append(code)
             continue
         annotations = Annotations.parse(line)
-        if (
-            override := MEMBER_ANNOTATION_OVERRIDES.get((struct, m["name"]))
-        ) is not None:
+        if (override := MEMBER_ANNOTATION_OVERRIDES.get((struct, m["name"]))) is not None:
             if annotations != Annotations():
-                raise GenError(
-                    f"{struct}.{m['name']}: both a // gen: annotation and an override"
-                )
+                raise GenError(f"{struct}.{m['name']}: both a // gen: annotation and an override")
             annotations = override
         annotations.check(f"{struct}.{m['name']}")
-        members.append(
-            Member(m["type"], m["name"], bool(m["ptr"]), m["size"] or "", annotations)
-        )
+        members.append(Member(m["type"], m["name"], bool(m["ptr"]), m["size"] or "", annotations))
     return members, unparsed
 
 
@@ -208,9 +196,7 @@ def _parse_enum_table(name: str, body: str) -> list[tuple[str, str]]:
             raise GenError(f"{name}: cannot parse enumerator: {line}")
         ann = Annotations.parse(line)
         if ann != Annotations(key=ann.key):
-            raise GenError(
-                f"{name}.{m.group(0)}: only 'key' is allowed on an enumerator"
-            )
+            raise GenError(f"{name}.{m.group(0)}: only 'key' is allowed on an enumerator")
         table.append((ann.key or m.group(0), m.group(0)))
     strings = [string for string, _ in table]
     if dups := sorted({s for s in strings if strings.count(s) > 1}):
@@ -274,26 +260,16 @@ class Headers:
                 if gen and gen.group(1).strip() != "enum":
                     raise GenError(f"{m.group(2)}: only 'enum' is allowed on an enum")
                 if gen:
-                    h.enum_tables[m.group(2)] = _parse_enum_table(
-                        m.group(2), m.group(1)
-                    )
+                    h.enum_tables[m.group(2)] = _parse_enum_table(m.group(2), m.group(1))
                 elif re.search(r"//\s*gen:", m.group(1)):
-                    raise GenError(
-                        f"{m.group(2)}: enumerator annotations require // gen: enum"
-                    )
-            h.aliases.update(
-                (alias, base)
-                for base, alias in _ALIAS_RE.findall(text)
-                if alias != base
-            )
+                    raise GenError(f"{m.group(2)}: enumerator annotations require // gen: enum")
+            h.aliases.update((alias, base) for base, alias in _ALIAS_RE.findall(text) if alias != base)
 
         for struct, member in sorted(MEMBER_ANNOTATION_OVERRIDES):
             if struct not in h.structs:
                 raise GenError(f"MEMBER_ANNOTATION_OVERRIDES: no such struct: {struct}")
             if all(m.name != member for m in h.structs[struct].members):
-                raise GenError(
-                    f"MEMBER_ANNOTATION_OVERRIDES: {struct} has no member {member}"
-                )
+                raise GenError(f"MEMBER_ANNOTATION_OVERRIDES: {struct} has no member {member}")
         return h
 
     def resolve(self, name: str, context: str) -> tuple[Kind, str]:
@@ -429,9 +405,7 @@ class ModelBuilder:
             if name in self.mappings:
                 return
             if name in stack:
-                raise GenError(
-                    f"struct dependency cycle: {' -> '.join([*stack, name])}"
-                )
+                raise GenError(f"struct dependency cycle: {' -> '.join([*stack, name])}")
             stack.append(name)
             mapping = self._build_mapping(self.headers.structs[name])
             for f in mapping.fields:
@@ -451,9 +425,7 @@ class ModelBuilder:
         keys: dict[str, str] = {}
         for f in fields:
             if (clash := keys.setdefault(f.key, f.path)) != f.path:
-                raise GenError(
-                    f"{decl.name}: duplicate YAML key {f.key} for members {clash} and {f.path}"
-                )
+                raise GenError(f"{decl.name}: duplicate YAML key {f.key} for members {clash} and {f.path}")
         return MappingType(decl.name, tuple(fields))
 
     def _build_return_values(self, decl: StructDecl) -> MappingType:
@@ -462,9 +434,7 @@ class ModelBuilder:
         fields = []
         for m in decl.members:
             if m.annotations != Annotations():
-                raise GenError(
-                    f"{decl.name}.{m.name}: annotations are unsupported on return values"
-                )
+                raise GenError(f"{decl.name}.{m.name}: annotations are unsupported on return values")
             kind, ctype = self.headers.resolve(m.type, f"{decl.name}.{m.name}")
             if kind not in SCALAR_KINDS or m.is_ptr or m.array_size:
                 raise GenError(f"{decl.name}.{m.name}: a return value must be a scalar")
@@ -475,11 +445,7 @@ class ModelBuilder:
         _check_parsed(scope.decl)
         fields: list[Field] = []
         for m in scope.decl.members:
-            if (
-                m.name in SKIP_MEMBERS
-                or m.name in scope.pairs.values()
-                or m.annotations.ignore
-            ):
+            if m.name in SKIP_MEMBERS or m.name in scope.pairs.values() or m.annotations.ignore:
                 continue
             kind, ctype = self.headers.resolve(m.type, scope.where(m))
             if m.annotations.flatten:
@@ -488,26 +454,15 @@ class ModelBuilder:
                 fields.append(self._build_field(scope, m, kind, ctype))
         return fields
 
-    def _build_flattened(
-        self, scope: _Scope, m: Member, kind: Kind, ctype: str
-    ) -> list[Field]:
+    def _build_flattened(self, scope: _Scope, m: Member, kind: Kind, ctype: str) -> list[Field]:
         context = scope.where(m)
-        if (
-            kind is not Kind.MAPPING
-            or m.is_ptr
-            or m.array_size
-            or is_return_values(ctype)
-        ):
-            raise GenError(
-                f"{context}: 'flatten' can only be specified on struct members"
-            )
+        if kind is not Kind.MAPPING or m.is_ptr or m.array_size or is_return_values(ctype):
+            raise GenError(f"{context}: 'flatten' can only be specified on struct members")
         if ctype in scope.flatten_chain:
             raise GenError(f"{context}: flatten recursion cycle on type {ctype}")
         inner = self.headers.structs[ctype]
         prefix = f"{scope.prefix}{m.name}."
-        return self._build_fields(
-            _Scope(scope.container, inner, prefix, (*scope.flatten_chain, ctype))
-        )
+        return self._build_fields(_Scope(scope.container, inner, prefix, (*scope.flatten_chain, ctype)))
 
     def _check_count_member(self, scope: _Scope, m: Member) -> None:
         context, name = scope.where(m), m.annotations.count
@@ -520,9 +475,7 @@ class ModelBuilder:
         if kind not in (Kind.INT, Kind.UINT) or c.is_ptr or c.array_size:
             raise GenError(f"{context}: count member {name} must be an integer")
         if any(o is not m and o.annotations.count == name for o in scope.decl.members):
-            raise GenError(
-                f"{context}: unsupported: count member {name} shared by several arrays"
-            )
+            raise GenError(f"{context}: unsupported: count member {name} shared by several arrays")
 
     def _build_field(self, scope: _Scope, m: Member, kind: Kind, ctype: str) -> Field:
         context, ann = scope.where(m), m.annotations
@@ -533,9 +486,7 @@ class ModelBuilder:
             size = m.array_size
             if kind is Kind.CHAR:
                 if ann.count:
-                    raise GenError(
-                        f"{context}: 'count' cannot be specified on a char array"
-                    )
+                    raise GenError(f"{context}: 'count' cannot be specified on a char array")
                 storage = Storage.INLINE
             elif ann.count:
                 self._check_count_member(scope, m)
@@ -548,11 +499,7 @@ class ModelBuilder:
             storage, count = Storage.SEQ_DYNAMIC, scope.prefix + scope.pairs[m.name]
         else:
             storage = Storage.POINTER if m.is_ptr else Storage.INLINE
-        if (
-            kind is Kind.ENUM
-            and ctype in self.headers.enum_tables
-            and storage in SEQ_STORAGES
-        ):
+        if kind is Kind.ENUM and ctype in self.headers.enum_tables and storage in SEQ_STORAGES:
             kind = Kind.ENUM_NAME  # elsewhere a number
             self.enum_tables[ctype] = self.headers.enum_tables[ctype]
 
@@ -580,9 +527,7 @@ def _check_field(f: Field, context: str) -> None:
         raise GenError(f"{context}: a single char is not supported")
     if f.storage is Storage.POINTER and f.kind in (Kind.CHAR, Kind.BOOL):
         raise GenError(f"{context}: a pointer to {f.type} is not supported")
-    has_elem_schema = (
-        f.kind in (Kind.MAPPING, Kind.ENUM_NAME) or f.type in SCALAR_ELEM_TYPES
-    )
+    has_elem_schema = f.kind in (Kind.MAPPING, Kind.ENUM_NAME) or f.type in SCALAR_ELEM_TYPES
     if f.storage in SEQ_STORAGES and not has_elem_schema:
         raise GenError(f"{context}: no schema for element type {f.type}")
 
@@ -617,9 +562,7 @@ def schema_var(ctype: str) -> str:
 NULLABLE = "SYSMAN_NULLABLE_PTR_FLAGS"
 
 # A NULL pointer saves as an absent key. An empty or null value loads as NULL.
-NULLABLE_DEFINE = (
-    f"#define {NULLABLE} (CYAML_FLAG_OPTIONAL | CYAML_FLAG_POINTER_NULL_STR)"
-)
+NULLABLE_DEFINE = f"#define {NULLABLE} (CYAML_FLAG_OPTIONAL | CYAML_FLAG_POINTER_NULL_STR)"
 
 _CYAML_SCALAR = {
     Kind.BOOL: "BOOL",
@@ -644,9 +587,7 @@ def cyaml_field(f: Field, container: str) -> str:  # pylint: disable=too-many-re
         case Storage.POINTER, Kind.MAPPING:
             return f"CYAML_FIELD_MAPPING_PTR({key}, {NULLABLE}, {target}, {fields_var(f.type)})"
         case Storage.POINTER, _:
-            return (
-                f"CYAML_FIELD_{_CYAML_SCALAR[f.kind]}_PTR({key}, {NULLABLE}, {target})"
-            )
+            return f"CYAML_FIELD_{_CYAML_SCALAR[f.kind]}_PTR({key}, {NULLABLE}, {target})"
         case Storage.SEQ_FIXED, _:
             return f"CYAML_FIELD_SEQUENCE_FIXED({key}, CYAML_FLAG_OPTIONAL, {target}, {elem}, {f.size})"
         case Storage.SEQ_BOUNDED, _:
@@ -666,24 +607,17 @@ def render_schemas(
     A value schema is defined for a sequence element or the root. The root's
     value schema is a pointer one, so that cyaml allocates the document on load.
     """
-    refs = {f.type for m in mappings for f in m.fields if f.storage in SEQ_STORAGES} | {
-        root
-    }
+    refs = {f.type for m in mappings for f in m.fields if f.storage in SEQ_STORAGES} | {root}
 
     out = []
     for ctype, macro in SCALAR_ELEM_TYPES.items():
         if ctype in refs:
             value = f"{macro}(CYAML_FLAG_DEFAULT, {ctype})"
-            out.append(
-                f"static const cyaml_schema_value_t {schema_var(ctype)} = {{{value}}};"
-            )
+            out.append(f"static const cyaml_schema_value_t {schema_var(ctype)} = {{{value}}};")
     for enum in sorted(enum_tables):
         strvals = var_name(enum, "_strvals")
         out.append(f"static const cyaml_strval_t {strvals}[] = {{")
-        out += [
-            f'\t{{"{string}", {enumerator}}},'
-            for string, enumerator in enum_tables[enum]
-        ]
+        out += [f'\t{{"{string}", {enumerator}}},' for string, enumerator in enum_tables[enum]]
         out.append("};")
         out.append(
             f"static const cyaml_schema_value_t {schema_var(enum)} = {{CYAML_VALUE_ENUM(CYAML_FLAG_DEFAULT, {enum},"
@@ -719,12 +653,7 @@ def _c_banner() -> str:
 
 def _join(*blocks: str | Iterable[str]) -> str:
     """Join blocks of text, or of lines, into a file."""
-    return (
-        "\n".join(b if isinstance(b, str) else "\n".join(b) for b in blocks).rstrip(
-            "\n"
-        )
-        + "\n"
-    )
+    return "\n".join(b if isinstance(b, str) else "\n".join(b) for b in blocks).rstrip("\n") + "\n"
 
 
 def render_state_schemas(model: Model) -> str:
