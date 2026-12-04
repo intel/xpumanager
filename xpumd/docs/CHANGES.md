@@ -34,14 +34,23 @@ Changes are listed in the following order:
 ## XPUM 2.x.x
 
 * OTel metric updates:
-  * Disabling metrics skips also the GPU driver queries needed only by them,
-    and the frequency sampling when no enabled metric needs it
-* GPU event log records include `hw.serial_number` attribute, for more reliable device identification (when available)
-* XPUMD privileges: GPU info log collection requires running without AppArmor /
-  SELinux confinement, as the defaults deny the tracefs writes. The Helm chart
-  does that (AppArmor `Unconfined`, SELinux `spc_t`) when `infoLogs.enabled`
-* Helm chart: `intel_xpu_status` memory temperature `critical` threshold rule removed
-  (also from the example config), in sync with `xpu-smi` dropping the memory shutdown threshold
+  * Disabling metrics skips also the GPU driver queries needed only by them
+* OTel log updates:
+  * GPU event log records include `hw.serial_number` attribute (when available)
+* Fixes:
+  * Skip derived metrics for decreasing (e.g. wrapped / reset) counter values
+  * Log other events even if some event type listen fails due to insufficient permissions
+* Default configuration:
+  * Memory temperature `critical` threshold rules removed for `intel_xpu_status` processor
+    (sync with `xpu-smi` dropping the memory shutdown threshold)
+* XPUMD privileges:
+  * GPU info log collection requires running without AppArmor /
+    SELinux confinement, as those deny tracefs changes. The Helm chart
+    does that (AppArmor `Unconfined`, SELinux `spc_t`) with `infoLogs.enabled`
+* Dashboard:
+  * Node GPU selector and fan metrics panel added
+* XPUMD image:
+  * L0 driver stack update to 26.44.40734.8
 
 
 ## XPUM 2.4.0
