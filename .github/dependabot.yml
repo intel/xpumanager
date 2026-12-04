@@ -42,7 +42,8 @@ updates:
   - package-ecosystem: "docker"
     directory: "/xpumd"
     schedule:
-      interval: "weekly"
+      # Daily schedule avoids dependabot cooldown skipping Go image updates due to their weekly schedules aligning too closely.
+      interval: "daily"
     ignore:
       # Go minor version (i.e. 1.X to 1.X+1) bumped manually
       - dependency-name: "golang"
