@@ -412,6 +412,29 @@ ze_result_t device::getMemAccessProps(ze_device_handle_t dev, ze_device_memory_a
 }
 
 /**
+ * @brief Reads the memory access capabilities from the compute runtime, without logging them.
+ *
+ * Sysman has no counterpart, so without the compute runtime there is nothing to read.
+ *
+ * @param[in]  dev              The compute device handle; null when the compute runtime is not initialized.
+ * @param[out] zeMemAccessProps Receives the capabilities. Its stype is set here.
+ *
+ * @retval ZE_RESULT_SUCCESS                           The compute runtime answered.
+ * @retval ZE_RESULT_ERROR_UNINITIALIZED               @p dev is null: the run has no compute runtime for this device.
+ * @retval ZE_RESULT_ERROR_SURVIVABILITY_MODE_DETECTED The device is in survivability mode.
+ * @retval ZE_RESULT_ERROR_*                           zeDeviceGetMemoryAccessProperties() failed.
+ */
+ze_result_t device::getComputeMemAccessProps(ze_device_handle_t dev,
+											 ze_device_memory_access_properties_t &zeMemAccessProps)
+{
+	if (dev == nullptr) {
+		return isInSurvMode() ? ZE_RESULT_ERROR_SURVIVABILITY_MODE_DETECTED : ZE_RESULT_ERROR_UNINITIALIZED;
+	}
+	zeMemAccessProps.stype = ZE_STRUCTURE_TYPE_DEVICE_MEMORY_ACCESS_PROPERTIES;
+	return zeDeviceGetMemoryAccessProperties(dev, &zeMemAccessProps);
+}
+
+/**
  * @brief Retrieves and prints Level Zero image properties of a device.
  *
  * This function retrieves the image properties of a Level Zero device and prints them to the debug output.

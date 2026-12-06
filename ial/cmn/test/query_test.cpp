@@ -494,6 +494,7 @@ TEST_SUITE("query layout")
 												"Platform Info",
 												"Device State",
 												"Persistence Mode",
+												"Addressing Mode",
 												"GPU Virtualization Mode",
 												"GPU Recovery Action",
 												"PCI",

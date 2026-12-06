@@ -2,12 +2,14 @@
  * Copyright (C) 2026 Intel Corporation
  * SPDX-License-Identifier: MIT
  *
- * Mode metrics: how the device is configured to schedule work and whether it may enter standby.
+ * Mode metrics: how the device is configured to schedule work, whether it may enter standby, and how
+ * it addresses system memory.
  */
 
 #pragma once
 
 #include "metrics_registry.h"
+#include "ze_api.h"
 #include "zes_api.h"
 #include <span>
 #include <string_view>
@@ -56,6 +58,25 @@ namespace metrics::mode {
 	default:
 		return "unknown";
 	}
+}
+
+/**
+ * @brief Name the addressing mode the shared system allocation capabilities stand for.
+ *
+ * A device that can access memory from the system allocator (malloc, new, mmap) at all shares the
+ * host's address space through heterogeneous memory management (HMM). Bits outside the four
+ * capability flags the spec defines do not count.
+ *
+ * @param[in] sharedSystemCaps ze_device_memory_access_properties_t::sharedSystemAllocCapabilities.
+ *
+ * @return "HMM" when any of RW, ATOMIC, CONCURRENT or CONCURRENT_ATOMIC is set; "None" otherwise.
+ */
+[[nodiscard]] constexpr std::string_view addressingModeName(ze_memory_access_cap_flags_t sharedSystemCaps) noexcept
+{
+	constexpr ze_memory_access_cap_flags_t HMM_CAPS = ZE_MEMORY_ACCESS_CAP_FLAG_RW | ZE_MEMORY_ACCESS_CAP_FLAG_ATOMIC |
+													  ZE_MEMORY_ACCESS_CAP_FLAG_CONCURRENT |
+													  ZE_MEMORY_ACCESS_CAP_FLAG_CONCURRENT_ATOMIC;
+	return (sharedSystemCaps & HMM_CAPS) != 0 ? "HMM" : "None";
 }
 
 [[nodiscard]] std::span<const QueryMetric> getModeMetrics() noexcept;

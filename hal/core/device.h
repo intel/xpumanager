@@ -124,6 +124,8 @@ public:
 	ze_result_t getComputeProps(ze_device_handle_t dev, ze_device_compute_properties_t *zeComputeProps);
 	ze_result_t getModuleProps(ze_device_handle_t dev, ze_device_module_properties_t *zeModuleProps);
 	ze_result_t getMemAccessProps(ze_device_handle_t dev, ze_device_memory_access_properties_t *zeMemAccessProps);
+	[[nodiscard]] ze_result_t getComputeMemAccessProps(ze_device_handle_t dev,
+													   ze_device_memory_access_properties_t &zeMemAccessProps);
 	ze_result_t getImageProps(ze_device_handle_t dev, ze_device_image_properties_t *zeImageProps);
 	ze_result_t getExtMemProps(ze_device_handle_t dev, ze_device_external_memory_properties_t *zeExternalMemoryProps);
 

@@ -2184,6 +2184,43 @@ TEST_CASE_FIXTURE(ZeroDeviceFixture, "persistence.mode: a device with no standby
 	CHECK(out == "untouched");
 }
 
+// -- addressing mode field, mapped from the shared system allocation capabilities ----------
+
+TEST_CASE("addressingModeName: any shared system access capability is HMM, none is None")
+{
+	using metrics::mode::addressingModeName;
+	CHECK(addressingModeName(0) == "None");
+	for (const ze_memory_access_cap_flags_t cap :
+		 {ZE_MEMORY_ACCESS_CAP_FLAG_RW, ZE_MEMORY_ACCESS_CAP_FLAG_ATOMIC, ZE_MEMORY_ACCESS_CAP_FLAG_CONCURRENT,
+		  ZE_MEMORY_ACCESS_CAP_FLAG_CONCURRENT_ATOMIC}) {
+		CHECK_MESSAGE(addressingModeName(cap) == "HMM", cap);
+	}
+	CHECK(addressingModeName(ZE_MEMORY_ACCESS_CAP_FLAG_RW | ZE_MEMORY_ACCESS_CAP_FLAG_CONCURRENT_ATOMIC) == "HMM");
+	// A bit past the four the spec defines is no capability.
+	constexpr ze_memory_access_cap_flags_t UNLISTED_CAP = ZE_MEMORY_ACCESS_CAP_FLAG_CONCURRENT_ATOMIC << 1U;
+	CHECK(addressingModeName(UNLISTED_CAP) == "None");
+}
+
+TEST_CASE("addressing.mode is the Static IDENTITY field read from the core API")
+{
+	const auto field = findMetric("addressing.mode");
+	REQUIRE(field.has_value());
+	CHECK(field->groups == MetricGroup::IDENTITY);
+	CHECK(field->source == MetricSource::Static);
+	CHECK(field->inputs == MetricInput::NONE);
+	CHECK(field->readsCoreApi);
+}
+
+TEST_CASE_FIXTURE(ZeroDeviceFixture, "addressing.mode: a device without the compute runtime reports it uninitialized")
+{
+	const MetricCache cache;
+	const auto field = findMetric("addressing.mode");
+	REQUIRE(field.has_value());
+	MetricValue out = "untouched";
+	CHECK(field->getter(di, out, cache) == ZE_RESULT_ERROR_UNINITIALIZED);
+	CHECK(out == "untouched");
+}
+
 // -- temperature threshold fields added for the full device report ------------------------
 
 TEST_CASE("temperature thresholds are registered Static TEMPERATURE fields in degrees Celsius")

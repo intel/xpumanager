@@ -2,7 +2,8 @@
  * Copyright (C) 2026 Intel Corporation
  * SPDX-License-Identifier: MIT
  *
- * Mode metrics: the scheduler and persistence modes, queried from the HAL at getter time with no MetricCache.
+ * Mode metrics: the scheduler, persistence and addressing modes, queried from the HAL at getter time with no
+ * MetricCache.
  */
 
 #include "mode.h"
@@ -68,6 +69,26 @@ ze_result_t persistenceModeGetter(devInfo &d, MetricValue &out, const MetricCach
 	return ZE_RESULT_SUCCESS;
 }
 
+/**
+ * @brief Reads whether the device can access system allocator memory, from the compute runtime.
+ *
+ * @param[in]  d   Device to query.
+ * @param[out] out Set to the addressing mode name. Unchanged on failure.
+ *
+ * @retval ZE_RESULT_SUCCESS             The mode was read.
+ * @retval ZE_RESULT_ERROR_UNINITIALIZED The run has no compute runtime for this device.
+ * @retval Other                         Any error from zeDeviceGetMemoryAccessProperties().
+ */
+ze_result_t addressingModeGetter(devInfo &d, MetricValue &out, const MetricCache &)
+{
+	ze_device_memory_access_properties_t props{};
+	if (auto const result = d.dev->getComputeMemAccessProps(d.deviceHdl, props); result != ZE_RESULT_SUCCESS) {
+		return result;
+	}
+	out = std::string{addressingModeName(props.sharedSystemAllocCapabilities)};
+	return ZE_RESULT_SUCCESS;
+}
+
 constexpr auto MODE_METRICS = std::to_array<QueryMetric>({
 	{
 		.name = "scheduler.mode",
@@ -84,6 +105,16 @@ constexpr auto MODE_METRICS = std::to_array<QueryMetric>({
 		.source = MetricSource::Static,
 		.groups = MetricGroup::IDENTITY,
 		.getter = persistenceModeGetter,
+	},
+	{
+		.name = "addressing.mode",
+		.unit = "",
+		.description = "How the device addresses system memory: HMM when it can access system allocator memory, "
+					   "None otherwise",
+		.source = MetricSource::Static,
+		.groups = MetricGroup::IDENTITY,
+		.readsCoreApi = true,
+		.getter = addressingModeGetter,
 	},
 });
 

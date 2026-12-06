@@ -678,6 +678,9 @@ Multi-char combos expand character-by-character (e.g. ``pu`` = POWER + TEMPERATU
    * - ``fan.speed``
      - %
      - Fan speed percentage
+   * - ``addressing.mode``
+     - —
+     - Addressing mode: HMM when the device can access system allocator memory, None otherwise
    * - ``scheduler.mode``
      - —
      - Scheduler mode: timeout, timeslice or exclusive

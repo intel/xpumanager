@@ -89,7 +89,7 @@ PCI part of the report, and memory utilization appears under both ``MEMORY`` and
      - Report content
    * - ``IDENTITY``
      - Product name and brand, stepping, index, DRM minor number, serial number, UUID, GFX
-       firmware version, board part number, device state, persistence mode, whether the device is a physical or
+       firmware version, board part number, device state, persistence mode, addressing mode, whether the device is a physical or
        an SR-IOV virtual function, the recovery action it needs, and the PCI address
    * - ``MEMORY``
      - Memory total, used and free, memory type, number of channels and bus width, and memory
@@ -160,6 +160,7 @@ From an Intel Arc B580 run by a non-root user.
            Peer Type                         : Direct Connected
        Device State                          : normal
        Persistence Mode                      : Disabled
+       Addressing Mode                       : HMM
        GPU Virtualization Mode
            Virtualization Mode               : physical
            Enabled VFs                       : 0
@@ -425,6 +426,17 @@ Identity
        or ``dump``) sets the standby mode to ``never`` while it runs, then restores the earlier
        mode on exit. While such a command runs, another ``xpu-smi`` process reports ``Enabled``,
        and a standby mode changed in the meantime is overwritten when the command exits.
+   * - Addressing Mode
+
+       ``addressing_mode``
+     - Section: ``IDENTITY``
+
+       Source: ``addressing.mode``
+     - How the device addresses system memory, from the ``sharedSystemAllocCapabilities`` that the
+       Level Zero ``zeDeviceGetMemoryAccessProperties()`` reports. ``HMM`` when any of the ``RW``,
+       ``ATOMIC``, ``CONCURRENT`` or ``CONCURRENT_ATOMIC`` capabilities is set: the device can access
+       memory from the system allocator (``malloc``, ``new``, ``mmap``) through heterogeneous memory
+       management. ``None`` when none is set.
    * - GPU Virtualization Mode > Virtualization Mode
 
        ``gpu_virtualization_mode.virtualization_mode``
