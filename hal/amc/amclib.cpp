@@ -327,6 +327,9 @@ bool amclib::lockBus(uint32_t cardNum, pldm *card)
  *
  * @return Status of firmware flash operation
  * @retval AMC_SUCCESS Firmware flash completed successfully
+ * @retval AMC_UP_TO_DATE compIdFilter names a component the AMC already has at the same or a newer
+ *         version, and forceUpdate is not set;
+ *         nothing was flashed
  * @retval AMC_ERROR Firmware flash failed
  *
  * @note The card must be previously enumerated and initialized
@@ -340,6 +343,9 @@ int amclib::amcFirmwareFlash(uint32_t cardNum, const char *pkgFilePath, uint16_t
 		return AMC_ERROR;
 	}
 	int ret = card->fwupd(pkgFilePath, compIdFilter, forceUpdate);
+	if (ret == FWU_COMP_UP_TO_DATE) {
+		return AMC_UP_TO_DATE;
+	}
 	return (ret == PLDM_SUCCESS) ? AMC_SUCCESS : AMC_ERROR;
 }
 

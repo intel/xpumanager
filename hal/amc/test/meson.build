@@ -63,6 +63,23 @@ amc_svn_test = executable(
 
 test('amc_svn_test', amc_svn_test, timeout: 60)
 
+# UpdateComponent response handling (DSP0267 Table 31): a component the AMC already has is skipped when the update
+# is limited to it, against the same scripted AMC, on package files built by pldm_test_package.h. Uses mkstemp().
+if is_linux
+  amc_update_component_test = executable(
+    'amc_update_component_test',
+    'amc_update_component_test.cpp',
+    include_directories: [global_inc, amc_inc, oal_inc_dirs, include_directories('../../core', '../../fwupd'), logger_inc],
+    link_with: amc_lib,
+    dependencies: [doctest_dep, levelzero_dep, oal_dep, igsc_dep, nlohmann_json_dep, compat_dep],
+    link_args: ['-pie'],
+    build_by_default: true,
+    install: false,
+  )
+
+  test('amc_update_component_test', amc_update_component_test, timeout: 120)
+endif
+
 # SIGINT/SIGTERM handling around AMC firmware updates. Uses fork(), so Linux only.
 if is_linux
   amc_update_interrupt_test = executable(

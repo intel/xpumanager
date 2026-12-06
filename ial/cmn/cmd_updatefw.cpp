@@ -132,7 +132,88 @@ struct deviceUpdateResult
 	std::string bdf;
 	const char *what; // what the pass flashed, as shown in the summary
 	bool success;
+	std::vector<componentOutcome> components; // composite update only: how each component it took up ended
 };
+
+/**
+ * @brief Names how a component of a composite package ended
+ *
+ * @param [in] status How it ended
+ * @return const char* The text shown in the summary
+ */
+static const char *componentStatusText(componentStatus status)
+{
+	switch (status) {
+	case componentStatus::Updated:
+		return "Updated";
+	case componentStatus::Skipped:
+		return "Skipped (same or newer version installed)";
+	case componentStatus::Failed:
+		return "Failed";
+	case componentStatus::NotAttempted:
+		return "Not updated (an earlier component failed)";
+	}
+	return "Unknown";
+}
+
+/**
+ * @brief Print how each component of a composite package ended on each device
+ *
+ * A device has a result from the GPU pass and, when it is the one that stands for its AMC card, one from
+ * the AMC pass; they are listed together under the device. A pass that took up no component is left out
+ * when it succeeded, and shown as failed otherwise, e.g. for a device that refused the update.
+ *
+ * @param [in] results The result of every update pass, in the order they ran
+ */
+static void printCompositeSummary(const std::vector<deviceUpdateResult> &results)
+{
+	size_t updated = 0;
+	size_t skipped = 0;
+	size_t failed = 0;
+	std::vector<uint32_t> devices; // in the order they first appear
+	for (const auto &r : results) {
+		if (std::ranges::find(devices, r.deviceIndex) == devices.end()) {
+			devices.push_back(r.deviceIndex);
+		}
+		for (const auto &c : r.components) {
+			if (c.status == componentStatus::Updated) {
+				updated++;
+			} else if (c.status == componentStatus::Skipped) {
+				skipped++;
+			} else {
+				failed++;
+			}
+		}
+	}
+
+	PRINT("Composite firmware update summary: {} updated, {} skipped, {} not updated\n", updated, skipped, failed);
+	for (const uint32_t device : devices) {
+		bool header = false;
+		for (const auto &r : results) {
+			if (r.deviceIndex != device || (r.success && r.components.empty())) {
+				continue;
+			}
+			if (!header) {
+				PRINT("  Device {} ({}):\n", r.deviceIndex, r.bdf);
+				header = true;
+			}
+			if (r.components.empty()) {
+				PRINT("    {}: Failed\n", r.what);
+			}
+			for (const auto &c : r.components) {
+				PRINT("    {:<18} {}\n", c.name + ":", componentStatusText(c.status));
+			}
+		}
+		if (!header) {
+			for (const auto &r : results) {
+				if (r.deviceIndex == device) {
+					PRINT("  Device {} ({}): no component applies\n", r.deviceIndex, r.bdf);
+					break;
+				}
+			}
+		}
+	}
+}
 
 /**
  * @brief Print which devices were updated and which were not
@@ -300,6 +381,10 @@ void cmdUpdateFW::help(HELP helpType)
 	helpList.push_back(helpCmd(HEADING, "%s", typeHelp.c_str()));
 	helpList.push_back(helpCmd(HEADING, "                            COMPOSITE takes a PLDM firmware update package "
 										"and applies every component it carries that this device accepts"));
+	helpList.push_back(helpCmd(HEADING, "                            COMPOSITE flashes a component only when it is "
+										"newer than the device; one at the same or an older version is skipped and "
+										"counts as passed. With --force, GFX, AMC and VR_CONFIG are flashed as given, "
+										"while GFX_DATA is still skipped unless it is newer"));
 	helpList.push_back(helpCmd(HEADING, "-f,--file                   The firmware image file path on this server"));
 	helpList.push_back(helpCmd(
 		HEADING, "-y,--assumeyes              Assume that the answer to any question which would be asked is yes"));
@@ -329,6 +414,8 @@ int cmdUpdateFW::run(arg_struct *args)
 	std::atomic<ze_result_t> firstError{ZE_RESULT_SUCCESS};
 	// Components of a composite package flashed across both update passes and all devices
 	std::atomic<uint32_t> componentsApplied{0};
+	// Components of a composite package skipped because the device already has them; they count as passed
+	std::atomic<uint32_t> componentsUpToDate{0};
 	std::vector<std::thread> workers;
 	// Filled by the workers, one slot each, so they need no lock
 	std::vector<deviceUpdateResult> results;
@@ -510,7 +597,7 @@ int cmdUpdateFW::run(arg_struct *args)
 	const std::string passName = isComposite ? "GPU components" : fwInfo.firmwareType;
 	for (devInfo *target : targets) {
 		totalThreads++;
-		results.push_back({target->index, target->dev->getPCI()->getBDFStr(), passName.c_str(), false});
+		results.push_back({target->index, target->dev->getPCI()->getBDFStr(), passName.c_str(), false, {}});
 	}
 
 	// Killing a flash mid-write can leave the card unusable, and a flash can legitimately take
@@ -552,6 +639,7 @@ int cmdUpdateFW::run(arg_struct *args)
 			}
 			if (fw->updateFW(&localInfo) != ZE_RESULT_SUCCESS) {
 				ERR("Error: Failed to update firmware for device {}.\n", devPtr->index);
+				outcome->components = localInfo.componentResults;
 				// A composite update that failed part way may already have flashed GPU firmware on this device.
 				*flashed = (isComposite && localInfo.componentsApplied > 0) ? 1 : 0;
 				ze_result_t expected = ZE_RESULT_SUCCESS;
@@ -559,9 +647,11 @@ int cmdUpdateFW::run(arg_struct *args)
 				return;
 			}
 			outcome->success = true;
+			outcome->components = localInfo.componentResults;
 			// A composite pass that skipped every component of this device flashed nothing on it.
 			*flashed = (!isComposite || localInfo.componentsApplied > 0) ? 1 : 0;
 			componentsApplied.fetch_add(localInfo.componentsApplied, std::memory_order_relaxed);
+			componentsUpToDate.fetch_add(localInfo.componentsUpToDate, std::memory_order_relaxed);
 		});
 	}
 
@@ -599,15 +689,15 @@ int cmdUpdateFW::run(arg_struct *args)
 			firmware *fw = amcDevices[i]->dev->getFirmware();
 			if (fw == nullptr) {
 				results.push_back(
-					{amcDevices[i]->index, amcDevices[i]->dev->getPCI()->getBDFStr(), "AMC components", false});
+					{amcDevices[i]->index, amcDevices[i]->dev->getPCI()->getBDFStr(), "AMC components", false, {}});
 				ERR("Error: Firmware pointer not found (device {}).\n", amcDevices[i]->index);
 				ze_result_t expected = ZE_RESULT_SUCCESS;
 				firstError.compare_exchange_strong(expected, ZE_RESULT_ERROR_UNKNOWN);
 				continue;
 			}
 			const bool success = fw->updateFW(&localInfo) == ZE_RESULT_SUCCESS;
-			results.push_back(
-				{amcDevices[i]->index, amcDevices[i]->dev->getPCI()->getBDFStr(), "AMC components", success});
+			results.push_back({amcDevices[i]->index, amcDevices[i]->dev->getPCI()->getBDFStr(), "AMC components",
+							   success, localInfo.componentResults});
 			if (!success) {
 				ERR("Error: Failed to update AMC firmware for device {}.\n", amcDevices[i]->index);
 				ze_result_t expected = ZE_RESULT_SUCCESS;
@@ -615,6 +705,7 @@ int cmdUpdateFW::run(arg_struct *args)
 				continue;
 			}
 			componentsApplied.fetch_add(localInfo.componentsApplied, std::memory_order_relaxed);
+			componentsUpToDate.fetch_add(localInfo.componentsUpToDate, std::memory_order_relaxed);
 		}
 	}
 
@@ -625,11 +716,14 @@ int cmdUpdateFW::run(arg_struct *args)
 
 	// Devices refused before the update started go after the ones the update ran on
 	for (const devInfo *device : blocked) {
-		results.push_back({device->index, device->dev->getPCI()->getBDFStr(), fwInfo.firmwareType.c_str(), false});
+		results.push_back({device->index, device->dev->getPCI()->getBDFStr(), fwInfo.firmwareType.c_str(), false, {}});
 	}
 
-	// With more than one update their errors interleave, so say per device how each one ended.
-	if (results.size() > 1) {
+	// A composite update lists how each component ended. With more than one update of another type their
+	// errors interleave, so say per device how each one ended.
+	if (isComposite) {
+		printCompositeSummary(results);
+	} else if (results.size() > 1) {
 		printUpdateSummary(results);
 	}
 
@@ -655,8 +749,8 @@ int cmdUpdateFW::run(arg_struct *args)
 	}
 
 	// Each pass skips the components it does not own, so a pass that flashed nothing is not an
-	// error on its own; only a composite update in which no pass flashed anything is.
-	if (isComposite && componentsApplied.load() == 0) {
+	// error on its own; only a composite update in which no pass flashed or found up to date anything is.
+	if (isComposite && componentsApplied.load() == 0 && componentsUpToDate.load() == 0) {
 		ERR("Error: Package '{}' carries no component that applies to the selected device(s){}. Nothing was "
 			"updated. Run with XPU_SMI_LOG_LEVEL=DBG to see why each component was skipped.\n",
 			fwInfo.filePath.c_str(), fwInfo.fdoOnly ? " with --fdo" : "");

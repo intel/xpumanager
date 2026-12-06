@@ -27,6 +27,12 @@
 
 #define COMPONENTCLASSIFICATIONINDEX 0x00
 
+// Status of pldm::fwupd() and fwUpdInitialize(), next to PLDM_SUCCESS and PLDM_ERROR, for an update limited to
+// one component (mCompIdFilter) that the FD refused because it already has the same or a newer version:
+// nothing was flashed.
+// Not a PLDM completion code; it never goes on the wire.
+#define FWU_COMP_UP_TO_DATE 0x7F
+
 // DSP0267 Table 2 timing, in milliseconds
 #define FWU_UA_T1_MS 1000	// Retry interval to send next cancel command: 500 ms to 5 s
 #define FWU_UA_T2_MS 60000	// Request firmware data idle timeout: 60 s to 90 s

@@ -7,6 +7,7 @@
 #include "fwupd.h"
 #include "utility/compat/format.h"
 #include "utility/scope_exit.h"
+#include <cstring>
 #include <fstream>
 #include <string_view>
 #include <sys/stat.h>
@@ -269,20 +270,26 @@ static std::string fwDataRejectReason(uint8_t cmp, const igsc_fwdata_version2 &i
  * data version is not higher (version format 1) or not different (format 2) than the installed one, and Level
  * Zero reports such a refusal only as ZE_RESULT_ERROR_UNKNOWN, so the reason has to be worked out beforehand.
  *
+ * It also tells whether the image is newer than the device at all, which a composite update uses to skip
+ * a GFX_DATA image the device already has: the OEM manufacturing data version of the image is the same as or
+ * lower than the device's, or its ARB SVN is lower.
+ *
  * An image that cannot be judged is never refused: when the image cannot be parsed or the device version
  * cannot be read, which includes an empty meiPath, the result is empty and the flash decides as before.
  *
  * @param [in] meiPath IGSC device path of the GPU, see pci::getMeiDevicePath()
  * @param [in] image   GFX_DATA image to check
- * @return std::string Why the device would refuse the image; empty when IGSC accepts it, when the image only
- *         has an older VCN than the device, or when either version cannot be read
+ * @return fwDataImageCheck Why the device would refuse the image, empty when IGSC accepts it, when the image
+ *         only has an older VCN than the device, or when either version cannot be read; and whether the image
+ *         is not newer than the device
  */
-std::string fwupd::checkFwDataImage(const std::string &meiPath, const std::vector<char> &image)
+fwDataImageCheck fwupd::inspectFwDataImage(const std::string &meiPath, const std::vector<char> &image)
 {
+	fwDataImageCheck check;
 	// IGSC refuses larger images anyway, and the bound keeps the length below lossless as a uint32_t
 	if (image.empty() || image.size() > static_cast<size_t>(IGSC_MAX_IMAGE_SIZE)) {
 		DBG("GFX_DATA version check skipped: the image size {} is outside what IGSC accepts.\n", image.size());
-		return {};
+		return check;
 	}
 
 	igsc_fwdata_image *fwDataImage = nullptr;
@@ -290,7 +297,7 @@ std::string fwupd::checkFwDataImage(const std::string &meiPath, const std::vecto
 									 static_cast<uint32_t>(image.size()));
 	if (ret != IGSC_SUCCESS) {
 		DBG("GFX_DATA version check skipped: IGSC cannot parse the image ({}).\n", ret);
-		return {};
+		return check;
 	}
 	ScopeExit releaseImage{[fwDataImage] { igsc_image_fwdata_release(fwDataImage); }};
 
@@ -298,14 +305,14 @@ std::string fwupd::checkFwDataImage(const std::string &meiPath, const std::vecto
 	ret = igsc_image_fwdata_version2(fwDataImage, &imageVersion);
 	if (ret != IGSC_SUCCESS) {
 		DBG("GFX_DATA version check skipped: cannot read the image version ({}).\n", ret);
-		return {};
+		return check;
 	}
 
 	igsc_device_handle handle{};
 	ret = igsc_device_init_by_device(&handle, meiPath.c_str());
 	if (ret != IGSC_SUCCESS) {
 		DBG("GFX_DATA version check skipped: cannot open IGSC device '{}' ({}).\n", meiPath.c_str(), ret);
-		return {};
+		return check;
 	}
 	ScopeExit closeDevice{[&handle] { igsc_device_close(&handle); }};
 
@@ -314,7 +321,7 @@ std::string fwupd::checkFwDataImage(const std::string &meiPath, const std::vecto
 	if (ret != IGSC_SUCCESS) {
 		DBG("GFX_DATA version check skipped: cannot read the installed version from '{}' ({}).\n", meiPath.c_str(),
 			ret);
-		return {};
+		return check;
 	}
 
 	DBG("GFX_DATA image: format {}, major {}, OEM {}, VCN {}, ARB SVN {}; device: format {}, major {}, OEM {}, VCN {}, "
@@ -324,7 +331,39 @@ std::string fwupd::checkFwDataImage(const std::string &meiPath, const std::vecto
 		deviceVersion.oem_manuf_data_version, deviceVersion.major_vcn, deviceVersion.data_arb_svn, deviceVersion.flags,
 		deviceVersion.oem_manuf_data_version_fitb, deviceVersion.data_arb_svn_fitb);
 
-	return fwDataRejectReason(igsc_fwdata_version_compare2(&imageVersion, &deviceVersion), imageVersion, deviceVersion);
+	const uint8_t cmp = igsc_fwdata_version_compare2(&imageVersion, &deviceVersion);
+	check.reason = fwDataRejectReason(cmp, imageVersion, deviceVersion);
+
+	// IGSC compares with the values of an unfinished GFX_DATA update when the device records one
+	const bool fitbValid = (deviceVersion.flags & IGSC_FWDATA_FITB_VALID_MASK) != 0;
+	const uint32_t deviceOem =
+		fitbValid ? deviceVersion.oem_manuf_data_version_fitb : deviceVersion.oem_manuf_data_version;
+	const uint32_t deviceSvn = fitbValid ? deviceVersion.data_arb_svn_fitb : deviceVersion.data_arb_svn;
+	check.versions =
+		xpum::compat::format("image OEM manufacturing data version {}, ARB SVN {}; device {}, ARB SVN {}",
+							 imageVersion.oem_manuf_data_version, imageVersion.data_arb_svn, deviceOem, deviceSvn);
+	// A version format 2 device accepts a lower OEM manufacturing data version, which is still not an update.
+	// A refusal for another reason (other product, VCN, version format) says nothing about which is newer.
+	const bool comparable = cmp == IGSC_FWDATA_VERSION_ACCEPT || cmp == IGSC_FWDATA_VERSION_OLDER_VCN ||
+							cmp == IGSC_FWDATA_VERSION_REJECT_OEM_MANUF_DATA_VERSION ||
+							cmp == IGSC_FWDATA_VERSION_REJECT_ARB_SVN;
+	check.notNewer = cmp == IGSC_FWDATA_VERSION_REJECT_OEM_MANUF_DATA_VERSION ||
+					 cmp == IGSC_FWDATA_VERSION_REJECT_ARB_SVN ||
+					 (comparable && imageVersion.oem_manuf_data_version <= deviceOem);
+	return check;
+}
+
+/**
+ * @brief Tells why the device would refuse a GFX_DATA image, see inspectFwDataImage()
+ *
+ * @param [in] meiPath IGSC device path of the GPU, see pci::getMeiDevicePath()
+ * @param [in] image   GFX_DATA image to check
+ * @return std::string Why the device would refuse the image; empty when IGSC accepts it, when the image only
+ *         has an older VCN than the device, or when either version cannot be read
+ */
+std::string fwupd::checkFwDataImage(const std::string &meiPath, const std::vector<char> &image)
+{
+	return inspectFwDataImage(meiPath, image).reason;
 }
 
 /**
@@ -350,13 +389,130 @@ ze_result_t fwupd::updateGfxData(firmwareInfo *fwInfo)
 	}
 
 	if (fwInfo->dev != nullptr && !fwInfo->buffer.empty()) {
-		const std::string reason = checkFwDataImage(fwInfo->dev->getPCI()->getMeiDevicePath(), fwInfo->buffer);
-		if (!reason.empty()) {
+		const fwDataImageCheck check = inspectFwDataImage(fwInfo->dev->getPCI()->getMeiDevicePath(), fwInfo->buffer);
+		// A composite package is applied to devices at various levels, so a GFX_DATA image that is not newer
+		// than the device is skipped rather than failed, with or without --force
+		if (fwInfo->scope != COMPOSITE_SCOPE_NONE && check.notNewer) {
+			DBG("Skipping {} on device {}: the device already has the same or a newer GFX_DATA version ({}).\n",
+				flashTarget(fwInfo).c_str(), fwInfo->deviceIndex, check.versions.c_str());
+			fwInfo->upToDate = true;
+			return ZE_RESULT_SUCCESS;
+		}
+		if (!check.reason.empty()) {
 			ERR("Firmware image {} was not flashed to device {}: {}.\n", flashTarget(fwInfo).c_str(),
-				fwInfo->deviceIndex, reason.c_str());
+				fwInfo->deviceIndex, check.reason.c_str());
 			return ZE_RESULT_ERROR_UNSUPPORTED_VERSION;
 		}
 	}
 
 	return updateFW(fwInfo);
+}
+
+/**
+ * @brief Formats a GFX firmware version as discovery shows it, e.g. "DG02_1.3000"
+ *
+ * @param [in] version The version
+ * @return std::string The version
+ */
+static std::string formatGfxVersion(const igsc_fw_version &version)
+{
+	const std::string_view project(version.project, strnlen(version.project, sizeof(version.project)));
+	return xpum::compat::format("{}_{}.{}", project, version.hotfix, version.build);
+}
+
+/**
+ * @brief Compares a GFX code image with the GFX firmware of the device, by igsc_fw_version_compare()
+ *
+ * @param [in] meiPath IGSC device path of the GPU, see pci::getMeiDevicePath()
+ * @param [in] image   GFX code image
+ * @return gfxImageCheck Whether the image is newer, the same, older or for another platform, and both
+ *         versions; Unknown when the image or device version cannot be read, which includes an empty meiPath
+ */
+gfxImageCheck fwupd::checkGfxImage(const std::string &meiPath, const std::vector<char> &image)
+{
+	gfxImageCheck check;
+	if (image.empty() || image.size() > static_cast<size_t>(IGSC_MAX_IMAGE_SIZE)) {
+		DBG("GFX version check skipped: the image size {} is outside what IGSC accepts.\n", image.size());
+		return check;
+	}
+
+	igsc_fw_version imageVersion{};
+	int ret = igsc_image_fw_version(reinterpret_cast<const uint8_t *>(image.data()),
+									static_cast<uint32_t>(image.size()), &imageVersion);
+	if (ret != IGSC_SUCCESS) {
+		DBG("GFX version check skipped: cannot read the image version ({}).\n", ret);
+		return check;
+	}
+	check.imageVersion = formatGfxVersion(imageVersion);
+
+	igsc_device_handle handle{};
+	ret = igsc_device_init_by_device(&handle, meiPath.c_str());
+	if (ret != IGSC_SUCCESS) {
+		DBG("GFX version check skipped: cannot open IGSC device '{}' ({}).\n", meiPath.c_str(), ret);
+		return check;
+	}
+	ScopeExit closeDevice{[&handle] { igsc_device_close(&handle); }};
+
+	igsc_fw_version deviceVersion{};
+	ret = igsc_device_fw_version(&handle, &deviceVersion);
+	if (ret != IGSC_SUCCESS) {
+		DBG("GFX version check skipped: cannot read the installed version from '{}' ({}).\n", meiPath.c_str(), ret);
+		return check;
+	}
+	check.deviceVersion = formatGfxVersion(deviceVersion);
+
+	switch (igsc_fw_version_compare(&imageVersion, &deviceVersion)) {
+	case IGSC_VERSION_NEWER:
+		check.result = gfxImageCheck::verdict::Newer;
+		break;
+	case IGSC_VERSION_EQUAL:
+		check.result = gfxImageCheck::verdict::Same;
+		break;
+	case IGSC_VERSION_OLDER:
+		check.result = gfxImageCheck::verdict::Older;
+		break;
+	case IGSC_VERSION_NOT_COMPATIBLE:
+		check.result = gfxImageCheck::verdict::NotCompatible;
+		break;
+	default:
+		break;
+	}
+	DBG("GFX image version {}, device version {}.\n", check.imageVersion.c_str(), check.deviceVersion.c_str());
+	return check;
+}
+
+/**
+ * @brief Updates GFX code firmware through Level Zero Sysman
+ *
+ * The GFX code component of a composite package is flashed only when it is newer than the device, unless
+ * --force is given: the same or an older version is skipped and counts as passed. Images whose version cannot
+ * be compared are flashed, and the device decides. Every other GFX update flashes as given.
+ *
+ * @param [in,out] fwInfo Pointer to firmware information structure containing update details; upToDate is set
+ *                 when the component is skipped
+ * @return ze_result_t ZE_RESULT_SUCCESS when the component is skipped, otherwise the result of updateFW()
+ */
+ze_result_t fwupd::updateGfx(firmwareInfo *fwInfo)
+{
+	if (fwInfo->scope == COMPOSITE_SCOPE_NONE || fwInfo->forceUpdate || fwInfo->dev == nullptr) {
+		return updateFW(fwInfo);
+	}
+
+	if (!fwInfo->imagePreloaded) {
+		fwInfo->buffer = readImageContent(fwInfo->filePath.c_str());
+		fwInfo->imagePreloaded = true;
+	}
+
+	const gfxImageCheck check = checkGfxImage(fwInfo->dev->getPCI()->getMeiDevicePath(), fwInfo->buffer);
+	switch (check.result) {
+	case gfxImageCheck::verdict::Same:
+	case gfxImageCheck::verdict::Older:
+		DBG("Skipping {} on device {}: the device already has the same or a newer GFX firmware version (image {}, "
+			"device {}).\n",
+			flashTarget(fwInfo).c_str(), fwInfo->deviceIndex, check.imageVersion.c_str(), check.deviceVersion.c_str());
+		fwInfo->upToDate = true;
+		return ZE_RESULT_SUCCESS;
+	default:
+		return updateFW(fwInfo);
+	}
 }

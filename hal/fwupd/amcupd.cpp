@@ -392,26 +392,35 @@ ze_result_t amcupd::updateAMC(firmwareInfo *fwInfo)
 		return ZE_RESULT_ERROR_UNKNOWN;
 	}
 
+	// Names the component on the progress line, e.g. "VR_CONFIG 2/2", so that the AMC components of a composite
+	// package can be told apart; -t AMC has no label and draws the plain bar.
+	const char *progressLabel = fwInfo->imageLabel.empty() ? nullptr : fwInfo->imageLabel.c_str();
+
 	// Shared state for thread coordination
 	std::atomic<bool> flashCompleted{false};
 	std::atomic<bool> flashSuccess{false};
+	std::atomic<bool> flashUpToDate{false};
 	std::atomic<bool> stopProgress{false};
 
 	// Create a thread to flash firmware
 	const bool forceUpdate = fwInfo->forceUpdate;
-	std::thread flashThread([amc, amcIndex, filePath, compIdFilter, forceUpdate, &flashCompleted, &flashSuccess]() {
-		int result = amc->amcFirmwareFlash(amcIndex, filePath.c_str(), compIdFilter, forceUpdate);
-		flashSuccess.store(result == AMC_SUCCESS);
-		flashCompleted.store(true);
+	std::thread flashThread(
+		[amc, amcIndex, filePath, compIdFilter, forceUpdate, &flashCompleted, &flashSuccess, &flashUpToDate]() {
+			int result = amc->amcFirmwareFlash(amcIndex, filePath.c_str(), compIdFilter, forceUpdate);
+			flashSuccess.store(result == AMC_SUCCESS);
+			flashUpToDate.store(result == AMC_UP_TO_DATE);
+			flashCompleted.store(true);
 
-		if (result != AMC_SUCCESS) {
-			ERR("Failed to flash AMC firmware of GPU {}\n", amc->amcGetGpuBdf(amcIndex));
-		} else {
-			DBG("AMC firmware flash of GPU {} completed successfully\n", amc->amcGetGpuBdf(amcIndex));
-		}
-	});
+			if (result == AMC_UP_TO_DATE) {
+				DBG("AMC of GPU {} already has component 0x{:04X}\n", amc->amcGetGpuBdf(amcIndex), compIdFilter);
+			} else if (result != AMC_SUCCESS) {
+				ERR("Failed to flash AMC firmware of GPU {}\n", amc->amcGetGpuBdf(amcIndex));
+			} else {
+				DBG("AMC firmware flash of GPU {} completed successfully\n", amc->amcGetGpuBdf(amcIndex));
+			}
+		});
 	// Create a thread to monitor firmware flash progress
-	std::thread progressThread([amc, amcIndex, fwInfo, &flashCompleted, &stopProgress]() {
+	std::thread progressThread([amc, amcIndex, fwInfo, progressLabel, &flashCompleted, &stopProgress]() {
 		// The transfer reaching 100% is not the end of the update: verify, apply and activation follow and
 		// can still fail. So the bar stops at 99% while the flash runs; its final state is drawn once both
 		// threads have finished.
@@ -423,7 +432,8 @@ ze_result_t amcupd::updateAMC(firmwareInfo *fwInfo)
 				break;
 			}
 
-			SETPROGRESS(fwInfo->deviceIndex, fwInfo->curThread, fwInfo->totalThreads, std::min(progress, 99));
+			SETPROGRESSLABEL(fwInfo->deviceIndex, fwInfo->curThread, fwInfo->totalThreads, std::min(progress, 99),
+							 progressLabel);
 
 			// Add small delay to prevent excessive polling
 			MSLEEP(100);
@@ -445,7 +455,18 @@ ze_result_t amcupd::updateAMC(firmwareInfo *fwInfo)
 	// Drawn here rather than by the progress thread, which may stop before seeing the flash end. A failed
 	// flash keeps the progress it had reached.
 	if (flashSuccess.load()) {
-		SETPROGRESS(fwInfo->deviceIndex, fwInfo->curThread, fwInfo->totalThreads, 100);
+		SETPROGRESSLABEL(fwInfo->deviceIndex, fwInfo->curThread, fwInfo->totalThreads, 100, progressLabel);
+	}
+
+	// A component of a composite package that the AMC already has, at the same or a newer version, is skipped
+	// and counts as passed. Without --force the AMC refuses such an image; with it, it flashes it anyway.
+	if (flashUpToDate.load()) {
+		const std::string label = fwInfo->imageLabel.empty() ? "the component" : fwInfo->imageLabel;
+		DBG("Skipping {} from '{}' on the AMC of device {}: the AMC already has the same or a newer version.\n",
+			label.c_str(), filePath.c_str(), fwInfo->deviceIndex);
+		fwInfo->upToDate = true;
+		SETPROGRESSLABEL(fwInfo->deviceIndex, fwInfo->curThread, fwInfo->totalThreads, 100, progressLabel);
+		return ZE_RESULT_SUCCESS;
 	}
 
 	// Return appropriate result based on flash operation success

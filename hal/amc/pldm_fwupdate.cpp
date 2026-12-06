@@ -453,7 +453,9 @@ uint8_t pldm::fwUpdComponent(uint8_t comp)
 		mProgPercent = 0;
 		DBG(">>> Send UpdateComponent for component {}\n", comp + 1);
 		if (fwUpdCmd(UPDATE_COMPONENT) != PLDM_SUCCESS) {
-			ERR("FWU : UpdateComponent Failed!!! \n");
+			if (!(mFwuCompUpToDate && mCompIdFilter != 0)) {
+				ERR("FWU : UpdateComponent Failed!!! \n");
+			}
 			return PLDM_ERROR;
 		}
 		DBG("<<< UpdateComponent Success...\n");
@@ -503,6 +505,9 @@ uint8_t pldm::fwUpdComponent(uint8_t comp)
  *
  * @return uint8_t Status of the firmware update initialization
  * @retval PLDM_SUCCESS All firmware update operations completed successfully
+ * @retval FWU_COMP_UP_TO_DATE The update is limited to one component (mCompIdFilter) and the FD already has
+ *         it at the same or a newer version; CancelUpdate took the FD out of update mode and nothing was
+ *         flashed. When CancelUpdate fails, PLDM_ERROR is returned instead
  * @retval PLDM_ERROR File access error, parsing failure, or command execution error
  *
  * @note This function performs the complete firmware update workflow
@@ -523,6 +528,7 @@ uint8_t pldm::fwUpdInitialize(const char *pkgFilePath)
 	mPassCompTable = {};
 	mUpdComp = {};
 	mLastFwuCompletionCode = PLDM_SUCCESS;
+	mFwuCompUpToDate = false;
 	mFwuLastAnswered = {};
 	mSvnDelayComps.clear();
 
@@ -687,6 +693,14 @@ uint8_t pldm::fwUpdInitialize(const char *pkgFilePath)
 			return cleanupAndReturn(PLDM_ERROR);
 		}
 		if (fwUpdComponent(n) != PLDM_SUCCESS) {
+			// The one component asked for is already installed: the session is cancelled, nothing is flashed
+			if (mFwuCompUpToDate && mCompIdFilter != 0) {
+				// The skip counts as passed only once the FD has left update mode; otherwise the AMC may stay
+				// in update mode, which is a failure. cleanupAndReturn() must not cancel a second time.
+				const uint8_t cancelResult = fwUpdCancel();
+				updateStarted = false;
+				return cleanupAndReturn(cancelResult == PLDM_SUCCESS ? FWU_COMP_UP_TO_DATE : PLDM_ERROR);
+			}
 			return cleanupAndReturn(PLDM_ERROR);
 		}
 	}

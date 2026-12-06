@@ -11,6 +11,7 @@
 #endif
 
 #include "device.h"
+#include "pldm_test_package.h"
 #include "firmware.h"
 #include "utility/scope_exit.h"
 #include <algorithm>
@@ -52,6 +53,13 @@ struct MockState
 	ze_result_t stateResult = ZE_RESULT_SUCCESS; // result of zesDeviceGetState
 	zes_device_state_ext_flags_t stateFlags = 0; // extended device state flags zesDeviceGetState reports
 	int stateQueries = 0;						 // calls of zesDeviceGetState
+	// Result of each zesFirmwareFlash call in turn; once they run out, or when there are none, the flash fails
+	std::vector<ze_result_t> flashResults;
+	std::string flashedImages;					// first byte of each image zesFirmwareFlash was given, in order
+	igsc_fw_version gfxDeviceVersion{};			// GFX firmware version of the device
+	igsc_fw_version gfxImageVersion{};			// GFX firmware version of any GFX code image
+	igsc_fwdata_version2 fwDataDeviceVersion{}; // GFX_DATA version of the device
+	igsc_fwdata_version2 fwDataImageVersion{};	// GFX_DATA version of any GFX_DATA image
 };
 
 MockState mock;
@@ -178,13 +186,29 @@ extern "C" ze_result_t __wrap_zesFirmwareGetProperties(zes_firmware_handle_t hFi
 }
 
 /**
- * @brief Mock: Level Zero firmware flash, which no test may reach
+ * @brief Mock: Level Zero firmware flash, recording the first byte of each image
  *
- * @return ze_result_t Always an error, after counting the call
+ * @param [in] image The image
+ * @param [in] size Its size
+ * @return ze_result_t The next of mock.flashResults; an error once they run out, so a test that does not
+ *         expect a flash fails
  */
-extern "C" ze_result_t __wrap_zesFirmwareFlash(zes_firmware_handle_t, void *, uint32_t)
+extern "C" ze_result_t __wrap_zesFirmwareFlash(zes_firmware_handle_t, void *image, uint32_t size)
 {
-	++mock.flashCalls;
+	const auto call = static_cast<size_t>(mock.flashCalls++);
+	if (size > 0) {
+		mock.flashedImages += *static_cast<const char *>(image);
+	}
+	return call < mock.flashResults.size() ? mock.flashResults[call] : ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
+}
+
+/**
+ * @brief Mock: Level Zero flash progress; the error ends the progress thread of fwupd::updateFW() at once
+ *
+ * @return ze_result_t Always ZE_RESULT_ERROR_UNSUPPORTED_FEATURE
+ */
+extern "C" ze_result_t __wrap_zesFirmwareGetFlashProgress(zes_firmware_handle_t, uint32_t *)
+{
 	return ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
 }
 
@@ -291,12 +315,71 @@ extern "C" int __wrap_igsc_device_init_by_device(igsc_device_handle *handle, con
 /**
  * @brief Mock: IGSC GFX firmware version query, the first request that reaches the GSC
  *
+ * @param [out] version mock.gfxDeviceVersion, written only on success as IGSC does
  * @return int mock.gscVersionResult
  */
-extern "C" int __wrap_igsc_device_fw_version(igsc_device_handle *, igsc_fw_version *)
+extern "C" int __wrap_igsc_device_fw_version(igsc_device_handle *, igsc_fw_version *version)
 {
 	++mock.gscQueries;
+	if (mock.gscVersionResult == IGSC_SUCCESS) {
+		*version = mock.gfxDeviceVersion;
+	}
 	return mock.gscVersionResult;
+}
+
+/**
+ * @brief Mock: GFX firmware version of a GFX code image
+ *
+ * @param [out] version mock.gfxImageVersion
+ * @return int Always IGSC_SUCCESS
+ */
+extern "C" int __wrap_igsc_image_fw_version(const uint8_t *, uint32_t, igsc_fw_version *version)
+{
+	*version = mock.gfxImageVersion;
+	return IGSC_SUCCESS;
+}
+
+/**
+ * @brief Mock: parses a GFX_DATA image
+ *
+ * @param [out] img A fake parsed image
+ * @return int Always IGSC_SUCCESS
+ */
+extern "C" int __wrap_igsc_image_fwdata_init(igsc_fwdata_image **img, const uint8_t *, uint32_t)
+{
+	*img = reinterpret_cast<igsc_fwdata_image *>(&contextStorage);
+	return IGSC_SUCCESS;
+}
+
+/**
+ * @brief Mock: GFX_DATA version of a parsed image
+ *
+ * @param [out] version mock.fwDataImageVersion
+ * @return int Always IGSC_SUCCESS
+ */
+extern "C" int __wrap_igsc_image_fwdata_version2(igsc_fwdata_image *, igsc_fwdata_version2 *version)
+{
+	*version = mock.fwDataImageVersion;
+	return IGSC_SUCCESS;
+}
+
+/**
+ * @brief Mock: releases a parsed GFX_DATA image, nothing to release
+ *
+ * @return int Always IGSC_SUCCESS
+ */
+extern "C" int __wrap_igsc_image_fwdata_release(igsc_fwdata_image *) { return IGSC_SUCCESS; }
+
+/**
+ * @brief Mock: GFX_DATA version of the device
+ *
+ * @param [out] version mock.fwDataDeviceVersion
+ * @return int Always IGSC_SUCCESS
+ */
+extern "C" int __wrap_igsc_device_fwdata_version2(igsc_device_handle *, igsc_fwdata_version2 *version)
+{
+	*version = mock.fwDataDeviceVersion;
+	return IGSC_SUCCESS;
 }
 
 /**
@@ -801,4 +884,263 @@ TEST_CASE("pci::init calls inside a MeiDeviceListScope share one MEI device list
 	device later;
 	REQUIRE(later.getPCI()->init(deviceHandle) == ZE_RESULT_SUCCESS);
 	CHECK(mock.meiListings == 2);
+}
+
+namespace {
+
+// Image bytes of the components of the composite test package, so the flash mock can tell them apart
+constexpr uint8_t GFX_CODE_BYTE = 'C';
+constexpr uint8_t GFX_DATA_BYTE = 'D';
+
+/**
+ * @brief A GFX firmware version as IGSC reports it, of project "DG02"
+ *
+ * @param [in] build Build number
+ * @return igsc_fw_version The version DG02_1.<build>
+ */
+igsc_fw_version gfxVersion(uint16_t build)
+{
+	igsc_fw_version version{};
+	std::string_view("DG02").copy(version.project, sizeof(version.project));
+	version.hotfix = 1;
+	version.build = build;
+	return version;
+}
+
+/**
+ * @brief A GFX_DATA version as IGSC reports it, in version format 2, for major version 208
+ *
+ * @param [in] oem OEM manufacturing data version
+ * @param [in] major Major version, the product the data is for
+ * @return igsc_fwdata_version2 The version, with ARB SVN 1 and major VCN 0
+ */
+igsc_fwdata_version2 fwDataVersion(uint32_t oem, uint16_t major = 208)
+{
+	igsc_fwdata_version2 version{};
+	version.format_version = IGSC_FWDATA_FORMAT_VERSION_2;
+	version.oem_manuf_data_version = oem;
+	version.major_version = major;
+	version.data_arb_svn = 1;
+	return version;
+}
+
+/**
+ * @brief A composite package as built for a family of boards
+ *
+ * The GPU update pass takes GFX_CODE and GFX_DATA from it; VR_CONFIG goes to the AMC pass and recovery images are
+ * never flashed, so neither is among the results of the GPU pass.
+ */
+pldm_test::PackageFile compositePackage()
+{
+	return pldm_test::PackageFile(pldm_test::makePackage({
+		{PLDM_COMPONENT_ID_GFX_CODE, "1.3001", std::vector<uint8_t>(64, GFX_CODE_BYTE)},
+		{PLDM_COMPONENT_ID_VR_CONFIG, "3.0"},
+		{PLDM_COMPONENT_ID_GFX_CODE_RECOVERY, "1.3001"},
+		{PLDM_COMPONENT_ID_GFX_DATA, "16", std::vector<uint8_t>(64, GFX_DATA_BYTE)},
+	}));
+}
+
+/** @brief The device the composite tests start from: GFX DG02_1.3000 and GFX_DATA OEM version 15 installed */
+void installedFirmware()
+{
+	mock = {};
+	mock.names = {"GFX", "GFX_DATA"};
+	mock.gfxDeviceVersion = gfxVersion(3000);
+	mock.fwDataDeviceVersion = fwDataVersion(15);
+}
+
+/** @brief What a COMPOSITE update pass returned and left in its firmwareInfo */
+struct CompositeRun
+{
+	ze_result_t result = ZE_RESULT_SUCCESS;
+	std::vector<componentOutcome> components;
+	uint32_t applied = 0;
+	uint32_t upToDate = 0;
+};
+
+/**
+ * @brief Runs the GPU pass of a COMPOSITE update of the package on the mocked device, as updatefw does
+ *
+ * @param [in] packagePath The package file
+ * @param [in] force --force was given
+ * @param [in] runs How many times the same firmwareInfo is passed to updateFW()
+ * @return CompositeRun The outcome of the last run
+ */
+CompositeRun runComposite(const std::string &packagePath, bool force = false, int runs = 1)
+{
+	const auto deviceHandle = reinterpret_cast<zes_device_handle_t>(&deviceStorage);
+	device dev;
+	REQUIRE(dev.getPCI()->init(deviceHandle) == ZE_RESULT_SUCCESS);
+	firmware fw;
+	REQUIRE(fw.init(deviceHandle) == ZE_RESULT_SUCCESS);
+	fw.setZesDriver(reinterpret_cast<zes_driver_handle_t>(&driverStorage));
+
+	firmwareInfo info{};
+	info.firmwareType = "COMPOSITE";
+	info.filePath = packagePath;
+	info.deviceIndex = DEVICE_INDEX;
+	info.dev = &dev;
+	info.scope = COMPOSITE_SCOPE_GPU;
+	info.forceUpdate = force;
+	CompositeRun run;
+	for (int i = 0; i < runs; i++) {
+		run.result = fw.updateFW(&info);
+	}
+	run.components = info.componentResults;
+	run.applied = info.componentsApplied;
+	run.upToDate = info.componentsUpToDate;
+	return run;
+}
+
+/** @brief The component names and statuses of a pass, for comparison */
+std::vector<std::pair<std::string, componentStatus>> outcomes(const CompositeRun &run)
+{
+	std::vector<std::pair<std::string, componentStatus>> out;
+	for (const auto &c : run.components) {
+		out.emplace_back(c.name, c.status);
+	}
+	return out;
+}
+
+using Outcomes = std::vector<std::pair<std::string, componentStatus>>;
+
+} // namespace
+
+TEST_CASE("Composite: each component of the pass is reported, in package order, with how it ended")
+{
+	const pldm_test::PackageFile pkg = compositePackage();
+	REQUIRE_FALSE(pkg.path.empty());
+	installedFirmware();
+
+	SUBCASE("both newer: both flashed")
+	{
+		mock.gfxImageVersion = gfxVersion(3001);
+		mock.fwDataImageVersion = fwDataVersion(16);
+		mock.flashResults = {ZE_RESULT_SUCCESS, ZE_RESULT_SUCCESS};
+		const CompositeRun run = runComposite(pkg.path);
+		CHECK(run.result == ZE_RESULT_SUCCESS);
+		CHECK(outcomes(run) ==
+			  Outcomes{{"GFX_CODE", componentStatus::Updated}, {"GFX_DATA", componentStatus::Updated}});
+		CHECK(run.applied == 2);
+		CHECK(run.upToDate == 0);
+		CHECK(mock.flashedImages == "CD");
+	}
+	SUBCASE("GFX code already installed: skipped, GFX_DATA still flashed")
+	{
+		mock.gfxImageVersion = gfxVersion(3000);
+		mock.fwDataImageVersion = fwDataVersion(16);
+		mock.flashResults = {ZE_RESULT_SUCCESS};
+		const CompositeRun run = runComposite(pkg.path);
+		CHECK(run.result == ZE_RESULT_SUCCESS);
+		CHECK(outcomes(run) ==
+			  Outcomes{{"GFX_CODE", componentStatus::Skipped}, {"GFX_DATA", componentStatus::Updated}});
+		CHECK(run.applied == 1);
+		CHECK(run.upToDate == 1);
+		CHECK(mock.flashedImages == "D");
+	}
+	SUBCASE("device newer than the whole package: nothing flashed, and the pass still succeeds")
+	{
+		mock.gfxImageVersion = gfxVersion(2999);
+		mock.fwDataImageVersion = fwDataVersion(14);
+		const CompositeRun run = runComposite(pkg.path);
+		CHECK(run.result == ZE_RESULT_SUCCESS);
+		CHECK(outcomes(run) ==
+			  Outcomes{{"GFX_CODE", componentStatus::Skipped}, {"GFX_DATA", componentStatus::Skipped}});
+		CHECK(run.applied == 0);
+		CHECK(run.upToDate == 2);
+		CHECK(mock.flashCalls == 0);
+	}
+	SUBCASE("--force flashes the installed GFX code, but GFX_DATA the device already has is still skipped")
+	{
+		mock.gfxImageVersion = gfxVersion(3000);
+		mock.fwDataImageVersion = fwDataVersion(15);
+		mock.flashResults = {ZE_RESULT_SUCCESS};
+		const CompositeRun run = runComposite(pkg.path, true);
+		CHECK(run.result == ZE_RESULT_SUCCESS);
+		CHECK(outcomes(run) ==
+			  Outcomes{{"GFX_CODE", componentStatus::Updated}, {"GFX_DATA", componentStatus::Skipped}});
+		CHECK(run.applied == 1);
+		CHECK(run.upToDate == 1);
+		CHECK(mock.flashedImages == "C");
+	}
+}
+
+TEST_CASE("Composite: a failed component is reported, and those after it are not attempted")
+{
+	const pldm_test::PackageFile pkg = compositePackage();
+	REQUIRE_FALSE(pkg.path.empty());
+	installedFirmware();
+	mock.gfxImageVersion = gfxVersion(3001);
+	mock.fwDataImageVersion = fwDataVersion(16);
+
+	SUBCASE("the first component fails to flash")
+	{
+		mock.flashResults = {ZE_RESULT_ERROR_UNKNOWN};
+		const CompositeRun run = runComposite(pkg.path);
+		CHECK(run.result == ZE_RESULT_ERROR_UNKNOWN);
+		CHECK(outcomes(run) ==
+			  Outcomes{{"GFX_CODE", componentStatus::Failed}, {"GFX_DATA", componentStatus::NotAttempted}});
+		CHECK(run.applied == 0);
+		CHECK(run.upToDate == 0);
+		CHECK(mock.flashCalls == 1);
+	}
+	SUBCASE("the last component fails to flash: what was flashed before it is still counted")
+	{
+		mock.flashResults = {ZE_RESULT_SUCCESS, ZE_RESULT_ERROR_UNKNOWN};
+		const CompositeRun run = runComposite(pkg.path);
+		CHECK(run.result == ZE_RESULT_ERROR_UNKNOWN);
+		CHECK(outcomes(run) == Outcomes{{"GFX_CODE", componentStatus::Updated}, {"GFX_DATA", componentStatus::Failed}});
+		CHECK(run.applied == 1);
+		CHECK(run.upToDate == 0);
+	}
+	SUBCASE("a skipped component counts as passed when a later one is refused")
+	{
+		mock.gfxImageVersion = gfxVersion(3000);
+		mock.fwDataImageVersion = fwDataVersion(16, 203); // GFX_DATA for another product
+		const CompositeRun run = runComposite(pkg.path);
+		CHECK(run.result == ZE_RESULT_ERROR_UNSUPPORTED_VERSION);
+		CHECK(outcomes(run) == Outcomes{{"GFX_CODE", componentStatus::Skipped}, {"GFX_DATA", componentStatus::Failed}});
+		CHECK(run.applied == 0);
+		CHECK(run.upToDate == 1);
+		CHECK(mock.flashCalls == 0);
+	}
+}
+
+TEST_CASE("Composite: only the components the device has firmware for are in its results")
+{
+	const pldm_test::PackageFile pkg = compositePackage();
+	REQUIRE_FALSE(pkg.path.empty());
+	installedFirmware();
+	mock.names = {"GFX"}; // no GFX_DATA firmware on this board
+	mock.gfxImageVersion = gfxVersion(3001);
+	mock.flashResults = {ZE_RESULT_SUCCESS};
+
+	const CompositeRun run = runComposite(pkg.path);
+	CHECK(run.result == ZE_RESULT_SUCCESS);
+	CHECK(outcomes(run) == Outcomes{{"GFX_CODE", componentStatus::Updated}});
+	CHECK(run.applied == 1);
+}
+
+TEST_CASE("Composite: a firmwareInfo passed again holds only the results of the last pass")
+{
+	const pldm_test::PackageFile pkg = compositePackage();
+	REQUIRE_FALSE(pkg.path.empty());
+	installedFirmware();
+	mock.gfxImageVersion = gfxVersion(3000);
+	mock.fwDataImageVersion = fwDataVersion(15);
+
+	const CompositeRun run = runComposite(pkg.path, false, 2);
+	CHECK(run.result == ZE_RESULT_SUCCESS);
+	CHECK(outcomes(run) == Outcomes{{"GFX_CODE", componentStatus::Skipped}, {"GFX_DATA", componentStatus::Skipped}});
+	CHECK(run.upToDate == 2);
+}
+
+TEST_CASE("Composite: a package that cannot be read leaves no results")
+{
+	installedFirmware();
+	const CompositeRun run = runComposite(MISSING_IMAGE);
+	CHECK(run.result == ZE_RESULT_ERROR_INVALID_SIZE);
+	CHECK(run.components.empty());
+	CHECK(run.applied == 0);
+	CHECK(run.upToDate == 0);
 }

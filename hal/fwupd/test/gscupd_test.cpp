@@ -36,6 +36,8 @@ struct IgscMockState
 	int iteratorCreateResult = IGSC_SUCCESS;
 	uint32_t firmwareStatus = 0;
 	igsc_fw_version fwVersion{};
+	int imageFwVersionResult = IGSC_SUCCESS;
+	igsc_fw_version imageFwVersion{};
 	int initCalls = 0;
 	int versionCalls = 0;
 	int statusCalls = 0;
@@ -112,6 +114,25 @@ igsc_fwdata_version2 withUnfinishedUpdate(igsc_fwdata_version2 version, uint32_t
 	version.flags = IGSC_FWDATA_FITB_VALID_MASK;
 	version.oem_manuf_data_version_fitb = oem;
 	version.data_arb_svn_fitb = svn;
+	return version;
+}
+
+/**
+ * @brief Builds a GFX firmware version as IGSC reports it
+ *
+ * @param [in] hotfix Hotfix number
+ * @param [in] build  Build number
+ * @return igsc_fw_version Version of project "DG02"
+ */
+igsc_fw_version gfxVersion(uint16_t hotfix, uint16_t build)
+{
+	igsc_fw_version version{};
+	version.project[0] = 'D';
+	version.project[1] = 'G';
+	version.project[2] = '0';
+	version.project[3] = '2';
+	version.hotfix = hotfix;
+	version.build = build;
 	return version;
 }
 
@@ -195,6 +216,15 @@ extern "C" int __wrap_igsc_device_fw_version(igsc_device_handle *, igsc_fw_versi
 	++mock.versionCalls;
 	*version = mock.fwVersion;
 	return mock.versionResult;
+}
+
+/** @brief Mock: reports the GFX firmware version of an image; like IGSC, writes nothing on failure */
+extern "C" int __wrap_igsc_image_fw_version(const uint8_t *, uint32_t, igsc_fw_version *version)
+{
+	if (mock.imageFwVersionResult == IGSC_SUCCESS) {
+		*version = mock.imageFwVersion;
+	}
+	return mock.imageFwVersionResult;
 }
 
 extern "C" uint32_t __wrap_igsc_get_last_firmware_status(igsc_device_handle *)
@@ -670,4 +700,159 @@ TEST_CASE("GFX_DATA version check leaves an empty MEI device path to IGSC")
 
 	CHECK_FALSE(fwupd::checkFwDataImage("", std::vector<char>(IMAGE_SIZE)).empty());
 	CHECK(mock.initCalls == 1);
+}
+
+TEST_CASE("Composite: a GFX_DATA component that is not newer than the device is skipped and counts as passed")
+{
+	resetMock();
+	mock.deviceVersion = installedVersion();
+	GfxDataUpdate update;
+	update.info.scope = COMPOSITE_SCOPE_GPU;
+	update.info.filePath = "pkg.bin";
+	update.info.imageLabel = "GFX_DATA 2/3";
+	sysmanupd updater;
+	auto sink = std::make_shared<CaptureSink>();
+	Logger::instance().setSink(sink);
+	ScopeExit restoreSink{[] { Logger::instance().setSink(nullptr); }};
+	// The skip is logged at debug level; the summary at the end of the update names it for the user
+	const LogLevel savedLevel = Logger::getLevel();
+	Logger::setLevel(LogLevel::DBG);
+	ScopeExit restoreLevel{[savedLevel] { Logger::setLevel(savedLevel); }};
+	std::string versions = "image OEM manufacturing data version 15, ARB SVN 1; device 15, ARB SVN 1";
+
+	SUBCASE("same OEM manufacturing data version") { mock.imageVersion = installedVersion(); }
+	SUBCASE("same version, with --force")
+	{
+		mock.imageVersion = installedVersion();
+		update.info.forceUpdate = true;
+	}
+	SUBCASE("lower OEM manufacturing data version, which a version format 2 device would accept")
+	{
+		mock.imageVersion = fwDataVersion(2, 208, 14, 0, 1);
+		versions = "image OEM manufacturing data version 14, ARB SVN 1; device 15, ARB SVN 1";
+	}
+	SUBCASE("lower ARB SVN")
+	{
+		mock.imageVersion = fwDataVersion(2, 208, 16, 0, 0);
+		versions = "image OEM manufacturing data version 16, ARB SVN 0; device 15, ARB SVN 1";
+	}
+	SUBCASE("not higher than an unfinished update recorded on the device")
+	{
+		mock.imageVersion = fwDataVersion(1, 208, 15, 0, 0);
+		mock.deviceVersion = withUnfinishedUpdate(fwDataVersion(1, 208, 10, 0, 0), 20, 0);
+		versions = "image OEM manufacturing data version 15, ARB SVN 0; device 20, ARB SVN 0";
+	}
+
+	CHECK(updater.updateGfxData(&update.info) == ZE_RESULT_SUCCESS);
+	CHECK(update.info.upToDate);
+	CHECK(mock.flashCalls == 0);
+	CHECK(sink->str().find("Skipping GFX_DATA 2/3 from 'pkg.bin' on device 0: the device already has the same or a "
+						   "newer GFX_DATA version (" +
+						   versions + ").\n") != std::string::npos);
+}
+
+TEST_CASE("Composite: a newer GFX_DATA component is flashed, and one the device refuses otherwise still fails")
+{
+	resetMock();
+	mock.deviceVersion = installedVersion();
+	GfxDataUpdate update;
+	update.info.scope = COMPOSITE_SCOPE_GPU;
+	sysmanupd updater;
+
+	SUBCASE("newer")
+	{
+		mock.imageVersion = fwDataVersion(2, 208, 16, 0, 1);
+		CHECK(updater.updateGfxData(&update.info) == ZE_RESULT_SUCCESS);
+		CHECK(mock.flashCalls == 1);
+	}
+	SUBCASE("versions cannot be read")
+	{
+		mock.deviceVersionResult = IGSC_ERROR_BUSY;
+		CHECK(updater.updateGfxData(&update.info) == ZE_RESULT_SUCCESS);
+		CHECK(mock.flashCalls == 1);
+	}
+	SUBCASE("other product")
+	{
+		mock.imageVersion = fwDataVersion(2, 203, 16, 0, 1);
+		CHECK(updater.updateGfxData(&update.info) == ZE_RESULT_ERROR_UNSUPPORTED_VERSION);
+		CHECK(mock.flashCalls == 0);
+	}
+	CHECK_FALSE(update.info.upToDate);
+}
+
+TEST_CASE("Composite: a GFX code component is flashed only when newer, unless --force is given")
+{
+	resetMock();
+	mock.fwVersion = gfxVersion(1, 3000);
+	GfxDataUpdate update;
+	update.info.scope = COMPOSITE_SCOPE_GPU;
+	update.info.filePath = "pkg.bin";
+	update.info.imageLabel = "GFX_CODE 1/3";
+	sysmanupd updater;
+	auto sink = std::make_shared<CaptureSink>();
+	Logger::instance().setSink(sink);
+	ScopeExit restoreSink{[] { Logger::instance().setSink(nullptr); }};
+	// The skip is logged at debug level; the summary at the end of the update names it for the user
+	const LogLevel savedLevel = Logger::getLevel();
+	Logger::setLevel(LogLevel::DBG);
+	ScopeExit restoreLevel{[savedLevel] { Logger::setLevel(savedLevel); }};
+
+	SUBCASE("same version is skipped and counts as passed")
+	{
+		mock.imageFwVersion = gfxVersion(1, 3000);
+		CHECK(updater.updateGfx(&update.info) == ZE_RESULT_SUCCESS);
+		CHECK(update.info.upToDate);
+		CHECK(mock.flashCalls == 0);
+		CHECK(sink->str().find("Skipping GFX_CODE 1/3 from 'pkg.bin' on device 0: the device already has the same "
+							   "or a newer GFX firmware version (image DG02_1.3000, device DG02_1.3000).\n") !=
+			  std::string::npos);
+	}
+	SUBCASE("newer version is flashed")
+	{
+		mock.imageFwVersion = gfxVersion(1, 3001);
+		CHECK(updater.updateGfx(&update.info) == ZE_RESULT_SUCCESS);
+		CHECK_FALSE(update.info.upToDate);
+		CHECK(mock.flashCalls == 1);
+	}
+	SUBCASE("older version is skipped and counts as passed")
+	{
+		mock.imageFwVersion = gfxVersion(1, 2999);
+		CHECK(updater.updateGfx(&update.info) == ZE_RESULT_SUCCESS);
+		CHECK(update.info.upToDate);
+		CHECK(mock.flashCalls == 0);
+		CHECK(sink->str().find("Skipping GFX_CODE 1/3 from 'pkg.bin' on device 0: the device already has the same "
+							   "or a newer GFX firmware version (image DG02_1.2999, device DG02_1.3000).\n") !=
+			  std::string::npos);
+	}
+	SUBCASE("--force flashes the same version without checking")
+	{
+		mock.imageFwVersion = gfxVersion(1, 3000);
+		update.info.forceUpdate = true;
+		CHECK(updater.updateGfx(&update.info) == ZE_RESULT_SUCCESS);
+		CHECK(mock.flashCalls == 1);
+		CHECK(mock.versionCalls == 0);
+	}
+	SUBCASE("--force flashes an older version")
+	{
+		mock.imageFwVersion = gfxVersion(1, 2999);
+		update.info.forceUpdate = true;
+		CHECK(updater.updateGfx(&update.info) == ZE_RESULT_SUCCESS);
+		CHECK(mock.flashCalls == 1);
+	}
+	SUBCASE("a version that cannot be read leaves the decision to the device")
+	{
+		mock.imageFwVersion = gfxVersion(1, 3000);
+		mock.versionResult = IGSC_ERROR_BUSY;
+		CHECK(updater.updateGfx(&update.info) == ZE_RESULT_SUCCESS);
+		CHECK(mock.flashCalls == 1);
+		CHECK(mock.closeCalls == 1);
+	}
+	SUBCASE("an update other than composite flashes as given")
+	{
+		mock.imageFwVersion = gfxVersion(1, 3000);
+		update.info.scope = COMPOSITE_SCOPE_NONE;
+		CHECK(updater.updateGfx(&update.info) == ZE_RESULT_SUCCESS);
+		CHECK(mock.flashCalls == 1);
+		CHECK(mock.versionCalls == 0);
+	}
 }

@@ -832,7 +832,12 @@ const compositeComponentMap *firmware::selectComponent(uint16_t identifier, cons
  * so only their identifier is passed on.
  *
  * Components that do not apply are skipped without failing the update, but a component that has an
- * endpoint and fails to flash aborts the remaining components on this device.
+ * endpoint and fails to flash aborts the remaining components on this device. A component the device
+ * already has is skipped by its update handler, which sets firmwareInfo::upToDate; it counts as passed
+ * and is returned in fwInfo->componentsUpToDate rather than in fwInfo->componentsApplied.
+ *
+ * fwInfo->componentResults names every component this call took up, in package order, with how it ended;
+ * those after a failed one are NotAttempted.
  *
  * The number of components flashed is returned in fwInfo->componentsApplied, which is 0 when none
  * applied; that case still returns success, as it is only an error if no update pass flashed anything.
@@ -847,6 +852,8 @@ ze_result_t firmware::updateComposite(firmwareInfo *fwInfo)
 	TRACING();
 
 	fwInfo->componentsApplied = 0;
+	fwInfo->componentsUpToDate = 0;
+	fwInfo->componentResults.clear();
 
 	if (fwupdArray == nullptr || fwupdArray[FWUPD_PREFERENCE_SYSMAN] == nullptr) {
 		ERR("Firmware update interfaces are not initialized.\n");
@@ -887,30 +894,38 @@ ze_result_t firmware::updateComposite(firmwareInfo *fwInfo)
 		return ZE_RESULT_ERROR_INVALID_NATIVE_BINARY;
 	}
 
-	// Count what applies before flashing anything, so each component can be labelled "n of total".
-	uint32_t total = 0;
-	for (const auto &component : components) {
-		if (selectComponent(component.identifier, fwInfo, false) != nullptr) {
-			total++;
-		}
-	}
-
-	uint32_t current = 0; // the component being flashed, numbered for the progress label
-	uint32_t flashed = 0; // components flashed successfully
+	// Pick what applies before flashing anything, so each component can be labelled "n of total" and the
+	// result of each one, including those a failure leaves out, is known by name.
+	std::vector<std::pair<const pldm_fw::ComponentInfo *, const compositeComponentMap *>> selected;
 	for (const auto &component : components) {
 		const compositeComponentMap *map = selectComponent(component.identifier, fwInfo, true);
-		if (map == nullptr) {
-			continue;
+		if (map != nullptr) {
+			selected.emplace_back(&component, map);
 		}
+	}
+	const size_t total = selected.size();
+
+	for (const auto &[component, map] : selected) {
+		fwInfo->componentResults.push_back({map->name, componentStatus::NotAttempted});
+	}
+
+	uint32_t flashed = 0;  // components flashed successfully
+	uint32_t upToDate = 0; // components the device already has, skipped and counted as passed
+	for (size_t i = 0; i < total; i++) {
+		const pldm_fw::ComponentInfo &component = *selected[i].first;
+		const compositeComponentMap *map = selected[i].second;
+		componentStatus &status = fwInfo->componentResults[i].status;
 
 		updateFWCmdStruct &cmd = updateFWCmds[map->fw];
 		firmwareInfo componentInfo = *fwInfo;
+		componentInfo.componentResults.clear();
 
-		current++;
+		const size_t current = i + 1; // numbered for the progress label
 		componentInfo.fwType = map->fw;
 		componentInfo.firmwareType = cmd.fwName;
 		componentInfo.firmwareHandle = cmd.firmwareHandle;
 		componentInfo.imageLabel = std::string(map->name) + " " + std::to_string(current) + "/" + std::to_string(total);
+		componentInfo.upToDate = false;
 
 		if (map->fw == AMC) {
 			// The AMC takes the package file itself and is told which component to pick out of it, so
@@ -925,7 +940,9 @@ ze_result_t firmware::updateComposite(firmwareInfo *fwInfo)
 			if (rc != pldm_fw::Result::Success) {
 				ERR("Failed to extract component {} (0x{:04X}) from '{}': {}\n", map->name, component.identifier,
 					fwInfo->filePath.c_str(), pldm_fw::resultToString(rc));
+				status = componentStatus::Failed;
 				fwInfo->componentsApplied = flashed;
+				fwInfo->componentsUpToDate = upToDate;
 				return ZE_RESULT_ERROR_INVALID_NATIVE_BINARY;
 			}
 			componentInfo.buffer.resize(written);
@@ -939,17 +956,26 @@ ze_result_t firmware::updateComposite(firmwareInfo *fwInfo)
 		if (result != ZE_RESULT_SUCCESS) {
 			ERR("Failed to update {} on device {}, the remaining components of '{}' were not applied.\n",
 				componentInfo.imageLabel.c_str(), fwInfo->deviceIndex, fwInfo->filePath.c_str());
+			status = componentStatus::Failed;
 			fwInfo->componentsApplied = flashed;
+			fwInfo->componentsUpToDate = upToDate;
 			return result;
 		}
-		flashed++;
+		if (componentInfo.upToDate) {
+			status = componentStatus::Skipped;
+			upToDate++;
+		} else {
+			status = componentStatus::Updated;
+			flashed++;
+		}
 	}
 
 	fwInfo->componentsApplied = flashed;
+	fwInfo->componentsUpToDate = upToDate;
 
 	// Not an error here: the other update pass may still have a component to flash, so the caller
 	// decides once both passes have run.
-	if (flashed == 0) {
+	if (flashed == 0 && upToDate == 0) {
 		DBG("Package '{}' carries no component that applies to device {} in this update pass.\n",
 			fwInfo->filePath.c_str(), fwInfo->deviceIndex);
 	}

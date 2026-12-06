@@ -278,7 +278,8 @@ static const char *componentCompatibilityReason(uint8_t code)
  * @brief Check the UpdateComponent response (DSP0267 Table 31)
  *
  * A ComponentCompatibilityResponse of 1 means the FD will not update the component and will not
- * request its image, so the update cannot go on with it. EstimatedTimeBeforeSendingRequestFirmwareData
+ * request its image, so the update cannot go on with it. mFwuCompUpToDate records whether that is because
+ * the FD already has the same or a newer version of the component. EstimatedTimeBeforeSendingRequestFirmwareData
  * is kept in mFwuEstTimeBeforeReqFwDataSec: the UA must not start its Table 2 timers before it elapses.
  *
  * @return uint8_t PLDM_SUCCESS when the FD will update the component, PLDM_ERROR otherwise
@@ -297,6 +298,19 @@ uint8_t pldm::fwUpdUpdateComponentResp()
 
 	const uint8_t compatibility = mFwuRxPayload[BYTE_1];
 	const uint8_t reason = mFwuRxPayload[BYTE_2];
+	// Codes 0x01 and 0x0A: the comparison stamp or the version string is identical to the installed one;
+	// 0x02 and 0x0B: it is lower. The FD only refuses these when force update is not set. A forced update the FD
+	// refuses anyway was asked to flash the image and did not, so it stays a failure rather than a skip.
+	mFwuCompUpToDate =
+		!mForceUpdate && compatibility != 0 && (reason == 0x01 || reason == 0x0A || reason == 0x02 || reason == 0x0B);
+	// An update of a single component of a composite package skips a component the AMC already has, and
+	// fwUpdInitialize() reports it as up to date; anything else is a failure.
+	if (mFwuCompUpToDate && mCompIdFilter != 0) {
+		DBG("AMC of GPU {} already has component 0x{:04x} at the same or a newer version: {} "
+			"(ComponentCompatibilityResponseCode 0x{:02x})\n",
+			mGpuBdf, mUpdComp.id, componentCompatibilityReason(reason), reason);
+		return PLDM_ERROR;
+	}
 	if (compatibility != 0) {
 		ERR("AMC of GPU {} will not update component 0x{:04x}: {} (ComponentCompatibilityResponseCode "
 			"0x{:02x})\n",

@@ -122,6 +122,11 @@ public:
 	// an AMC that reports more components than it sends would; 0 sends it whole
 	void cutFirmwareParameters(size_t payloadBytes) { mFwParamCut = payloadBytes; }
 
+	// Response payload, from the completion code on, of a PLDM for Firmware Update command (DSP0267). Without
+	// one, PassComponentTable is answered "may be updateable", UpdateComponent "will update" and CancelUpdate
+	// with no non-functioning component; other commands get the completion code alone.
+	void setFwuReply(uint8_t cmd, std::vector<uint8_t> payload) { mFwuReplies[cmd] = std::move(payload); }
+
 	[[nodiscard]] const std::vector<Request> &requests() const { return mRequests; }
 	[[nodiscard]] const std::vector<std::string> &problems() const { return mProblems; }
 
@@ -196,6 +201,7 @@ private:
 	uint32_t mFdCapabilities = 0;
 	std::vector<FwComp> mFwComps;
 	size_t mFwParamCut = 0;
+	std::map<uint8_t, std::vector<uint8_t>> mFwuReplies;
 	bool mClosed = false;
 
 	static void put16(std::vector<uint8_t> &m, uint16_t v)
@@ -210,10 +216,26 @@ private:
 		}
 	}
 
-	// GetFirmwareParameters data (DSP0267 Tables 18 and 19), after the completion code
+	// PLDM for Firmware Update response data after the completion code: what setFwuReply() gave, the
+	// GetFirmwareParameters tables (DSP0267 Tables 18 and 19), or the default answer of an update session command
 	void firmwareUpdateReply(const Request &r, std::vector<uint8_t> &m) const
 	{
-		if (r.cmd == GET_FIRMWARE_PARAMETERS) {
+		if (const auto it = mFwuReplies.find(r.cmd); it != mFwuReplies.end()) {
+			if (!it->second.empty()) {
+				m.back() = it->second.front();
+				m.insert(m.end(), it->second.begin() + 1, it->second.end());
+			}
+			return;
+		}
+		if (r.cmd == PASS_COMPONENT_TABLE) {
+			m.insert(m.end(), {0, 0}); // ComponentResponse: may be updateable, ComponentResponseCode
+		} else if (r.cmd == UPDATE_COMPONENT) {
+			// ComponentCompatibilityResponse 0 (will update), its code, UpdateOptionFlagsEnabled, estimated time 0
+			m.insert(m.end(), {0, 0, 0, 0, 0, 0, 0, 0});
+		} else if (r.cmd == CANCEL_UPDATE) {
+			m.push_back(0);			 // NonFunctioningComponentIndication
+			m.insert(m.end(), 8, 0); // NonFunctioningComponentBitmap
+		} else if (r.cmd == GET_FIRMWARE_PARAMETERS) {
 			put32(m, mFdCapabilities);
 			put16(m, static_cast<uint16_t>(mFwComps.size()));
 			m.insert(m.end(), {1, 0, 1, 0}); // image set version strings: ASCII, empty

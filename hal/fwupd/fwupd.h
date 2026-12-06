@@ -10,6 +10,7 @@
 #include <device.h>
 #include <os.h>
 #include <string>
+#include <vector>
 #include <zes_api.h>
 
 #ifdef _MSC_VER
@@ -92,6 +93,23 @@ enum fwupdPreference
 	FWUPD_PREFERENCE_MAX,
 };
 
+/**
+ * @brief How one component of a composite package ended, for the summary printed after the update
+ */
+enum class componentStatus
+{
+	Updated,	 // flashed
+	Skipped,	 // the device already has the same or a newer version; counts as passed
+	Failed,		 // flashing it failed
+	NotAttempted // left out because an earlier component of the same device failed
+};
+
+struct componentOutcome
+{
+	std::string name; // e.g. "GFX_CODE"
+	componentStatus status;
+};
+
 struct firmwareInfo
 {
 	bool jsonOutput;
@@ -109,11 +127,18 @@ struct firmwareInfo
 	uint32_t curThread;
 
 	// Composite (PLDM Type 5) package handling. Only meaningful while a COMPOSITE update is running.
-	bool fdoOnly;				// --fdo was passed: flash the IFWI component and nothing else
-	compositeScope scope;		// which components this call is responsible for
-	std::string imageLabel;		// component being flashed, e.g. "GFX_CODE 1/3", for progress and errors
-	uint16_t pldmComponentId;	// component to select from filePath, 0 for the whole package
-	uint32_t componentsApplied; // out: components flashed by this call, set by a COMPOSITE update
+	bool fdoOnly;				 // --fdo was passed: flash the IFWI component and nothing else
+	compositeScope scope;		 // which components this call is responsible for
+	std::string imageLabel;		 // component being flashed, e.g. "GFX_CODE 1/3", for progress and errors
+	uint16_t pldmComponentId;	 // component to select from filePath, 0 for the whole package
+	uint32_t componentsApplied;	 // out: components flashed by this call, set by a COMPOSITE update
+	uint32_t componentsUpToDate; // out: components skipped because the device already has them, set by a COMPOSITE
+								 // update
+	// out: set by an update handler that left a component of a COMPOSITE update unflashed because the device
+	// already has the same or a newer version; the component then counts as passed
+	bool upToDate;
+	// out: every component of a COMPOSITE update this call took up, in package order, with how it ended
+	std::vector<componentOutcome> componentResults;
 
 	igsc_device_handle handle;
 	std::vector<char> buffer;
@@ -137,6 +162,36 @@ struct firmwareProgressInfo
 	const char *label; // what is being flashed, shown on the progress line; null when there is nothing to add
 };
 
+/**
+ * @brief What fwupd::inspectFwDataImage() found out about a GFX_DATA image
+ */
+struct fwDataImageCheck
+{
+	std::string reason; // why the device would refuse the image; empty when it accepts it or it cannot be judged
+	// The image is not newer than the device: its OEM manufacturing data version is the same or lower, or its
+	// ARB SVN is lower. Only set when both versions were read.
+	bool notNewer = false;
+	std::string versions; // the versions that were compared, for messages; empty when they were not read
+};
+
+/**
+ * @brief How a GFX code image compares with the GFX firmware of the device, see fwupd::checkGfxImage()
+ */
+struct gfxImageCheck
+{
+	enum class verdict
+	{
+		Unknown, // either version could not be read, or IGSC could not compare them
+		Newer,
+		Same,
+		Older,
+		NotCompatible, // the image is for a different platform
+	};
+	verdict result = verdict::Unknown;
+	std::string imageVersion;  // e.g. "DG02_1.3000"; empty when it could not be read
+	std::string deviceVersion; // empty when it could not be read
+};
+
 class fwupd
 {
 
@@ -146,6 +201,9 @@ public:
 	std::vector<char> readImageContent(const char *filePath);
 	ze_result_t updateFW(firmwareInfo *fwInfo);
 	[[nodiscard]] static std::string checkFwDataImage(const std::string &meiPath, const std::vector<char> &image);
+	[[nodiscard]] static fwDataImageCheck inspectFwDataImage(const std::string &meiPath,
+															 const std::vector<char> &image);
+	[[nodiscard]] static gfxImageCheck checkGfxImage(const std::string &meiPath, const std::vector<char> &image);
 
 	/**
 	 * @brief Tells whether an update handler has already printed its own error for a failed update
@@ -167,7 +225,7 @@ public:
 	virtual ze_result_t updateAMC(UNUSED firmwareInfo *fwInfo) { return ZE_RESULT_SUCCESS; };
 	virtual ze_result_t postUpdateAMC(UNUSED firmwareInfo *fwInfo) { return ZE_RESULT_SUCCESS; };
 	virtual ze_result_t preUpdateGfx(UNUSED firmwareInfo *fwInfo) { return ZE_RESULT_SUCCESS; };
-	virtual ze_result_t updateGfx(firmwareInfo *fwInfo) { return updateFW(fwInfo); };
+	virtual ze_result_t updateGfx(firmwareInfo *fwInfo);
 	virtual ze_result_t postUpdateGfx(UNUSED firmwareInfo *fwInfo) { return ZE_RESULT_SUCCESS; };
 	virtual ze_result_t preUpdateGfxData(UNUSED firmwareInfo *fwInfo) { return ZE_RESULT_SUCCESS; };
 	virtual ze_result_t updateGfxData(firmwareInfo *fwInfo);

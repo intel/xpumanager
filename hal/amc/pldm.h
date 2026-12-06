@@ -172,7 +172,9 @@ private:
 	uint8_t mFwuCurrentState = 0;
 	bool mForceUpdate; // The current update was requested as forced (downgrade-capable)
 	uint8_t mLastFwuCompletionCode;
-	uint16_t mCompIdFilter;				// Only transfer the component with this ComponentIdentifier, 0 for all of them
+	uint16_t mCompIdFilter; // Only transfer the component with this ComponentIdentifier, 0 for all of them
+	// The FD refused the last UpdateComponent because it already has the same or a newer component version
+	bool mFwuCompUpToDate = false;
 	std::vector<uint8_t> mFwuTxPayload; // PLDM payload (after the PLDM header) of the next UA request
 	std::vector<uint8_t> mFwuRxPayload; // PLDM payload (after the PLDM header) of the last message received
 	mctpMsgInfo mFwuRxInfo = {};		// MCTP header fields of that message, used to respond to FD requests

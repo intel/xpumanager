@@ -144,6 +144,9 @@ int pldm::initialize()
  *
  * @return int Status of firmware update operation
  * @retval PLDM_SUCCESS Firmware update completed successfully
+ * @retval FWU_COMP_UP_TO_DATE compIdFilter names a component the AMC already has at the same or a newer
+ *         version, and forceUpdate is not
+ *         set; the update was cancelled and nothing was flashed
  * @retval PLDM_ERROR I2C interface not initialized or update failed
  *
  * @note The device must be properly initialized before calling this function
@@ -162,7 +165,11 @@ int pldm::fwupd(const char *pkgFilePath, uint16_t compIdFilter, bool forceUpdate
 	// Turns Ctrl+C / SIGTERM into a CancelUpdate for as long as the update runs
 	AmcUpdateInterruptGuard interruptGuard;
 
-	if (fwUpdInitialize(pkgFilePath) != PLDM_SUCCESS) {
+	const uint8_t ret = fwUpdInitialize(pkgFilePath);
+	if (ret == FWU_COMP_UP_TO_DATE) {
+		return FWU_COMP_UP_TO_DATE;
+	}
+	if (ret != PLDM_SUCCESS) {
 		ERR("Firmware update failed\n");
 		return PLDM_ERROR;
 	}
