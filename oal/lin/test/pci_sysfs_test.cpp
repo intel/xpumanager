@@ -418,6 +418,67 @@ TEST_CASE("getPciClassCode: nullopt when the attribute is missing or malformed, 
 	CHECK_FALSE(getPciClassCode("../" + std::string{BDF}, devices.root).has_value());
 }
 
+namespace {
+
+/// A PF at BDF with VFs at 0000:03:00.1 (bound to vfio-pci) and 0000:03:01.0 (function 0, unbound), as SR-IOV
+/// lays them out once a VF does not fit into the PF's device number.
+void addSriovFunctions(const FakePciDevices &sysfs)
+{
+	fs::create_directories(sysfs.root / BDF);
+	std::ofstream(sysfs.root / BDF / "sriov_totalvfs") << "24\n";
+	fs::create_directories(sysfs.root / "drivers" / "vfio-pci");
+	const std::array<const char *, 2> vfs{"0000:03:00.1", "0000:03:01.0"};
+	for (std::size_t i = 0; i < vfs.size(); ++i) {
+		fs::create_directories(sysfs.root / vfs[i]);
+		fs::create_directory_symlink(fs::path{".."} / BDF, sysfs.root / vfs[i] / "physfn");
+		fs::create_directory_symlink(fs::path{".."} / vfs[i], sysfs.root / BDF / ("virtfn" + std::to_string(i)));
+	}
+	fs::create_directory_symlink("../drivers/vfio-pci", sysfs.root / vfs[0] / "driver");
+}
+
+} // namespace
+
+TEST_CASE("isPciVirtualFunction: a physfn link decides, not the function number")
+{
+	const FakePciDevices sysfs("sriov_isvf");
+	addSriovFunctions(sysfs);
+	CHECK(isPciVirtualFunction(BDF, sysfs.root) == false);
+	CHECK(isPciVirtualFunction("0000:03:00.1", sysfs.root) == true);
+	CHECK(isPciVirtualFunction("0000:03:01.0", sysfs.root) == true);
+	CHECK_FALSE(isPciVirtualFunction("0000:04:00.0", sysfs.root).has_value());
+	CHECK_FALSE(isPciVirtualFunction("../" + std::string{BDF}, sysfs.root).has_value());
+	// A VF passed through to a guest has neither physfn nor sriov_totalvfs, so its type is unknown.
+	fs::create_directories(sysfs.root / "0000:05:00.1");
+	CHECK_FALSE(isPciVirtualFunction("0000:05:00.1", sysfs.root).has_value());
+}
+
+TEST_CASE("listPciVirtualFunctions: follows virtfn links in order, with each VF's bound driver")
+{
+	const FakePciDevices sysfs("sriov_list");
+	addSriovFunctions(sysfs);
+	const auto vfs = listPciVirtualFunctions(BDF, sysfs.root);
+	REQUIRE(vfs.size() == 2);
+	CHECK(vfs[0].bdf == "0000:03:00.1");
+	CHECK(vfs[0].vfNumber == 1);
+	CHECK(vfs[0].driver == "vfio-pci");
+	CHECK(vfs[1].bdf == "0000:03:01.0");
+	CHECK(vfs[1].vfNumber == 2);
+	CHECK(vfs[1].driver.empty());
+	CHECK(listPciVirtualFunctions("0000:03:00.1", sysfs.root).empty());
+	CHECK(listPciVirtualFunctions("../" + std::string{BDF}, sysfs.root).empty());
+}
+
+TEST_CASE("listPciVirtualFunctions: a VF removed on its own does not hide the ones after it")
+{
+	const FakePciDevices sysfs("sriov_gap");
+	addSriovFunctions(sysfs);
+	fs::remove(sysfs.root / BDF / "virtfn0");
+	const auto vfs = listPciVirtualFunctions(BDF, sysfs.root);
+	REQUIRE(vfs.size() == 1);
+	CHECK(vfs[0].bdf == "0000:03:01.0");
+	CHECK(vfs[0].vfNumber == 2);
+}
+
 TEST_CASE("parsePciClassCode: six hex digits, base class first")
 {
 	CHECK(parsePciClassCode("030000") == PciClassCode{.baseClass = 0x03, .subClass = 0x00, .progIf = 0x00});

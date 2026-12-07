@@ -14,8 +14,10 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 #include "os.h"
 #include "pci_class.h"
+#include "pci_sriov.h"
 #include "utility/compat/format.h"
 #include "utility/logger/logger.h"
 #include "utility/scope_exit.h"
@@ -219,3 +221,9 @@ std::optional<PciClassCode> getPciClassCode(std::string_view bdf)
 	DBG("No PCI devnode matched {}\n", bdf);
 	return std::nullopt;
 }
+
+// Windows hosts do not expose SR-IOV VFs through the PCI devnode tree, so the caller falls back to
+// what Level Zero reports.
+std::optional<bool> isPciVirtualFunction(std::string_view /*bdf*/) { return std::nullopt; }
+
+std::vector<PciVirtualFunction> listPciVirtualFunctions(std::string_view /*pfBdf*/) { return {}; }

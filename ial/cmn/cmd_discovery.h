@@ -172,7 +172,7 @@ public:
 	ze_result_t opromDataFirmwareVersion(devInfo *d, std::string *outputLine);
 	ze_result_t tdp(devInfo *d, std::string *outputLine);
 	void printDeviceInfo(std::vector<devInfo> &deviceList, std::vector<devInfo> &survDeviceList,
-						 std::unique_ptr<Printer> &printer, devFuncType type);
+						 std::unique_ptr<Printer> &printer, devFuncType type, bool includeOsOnlyVfs = false);
 	ze_result_t queryPartNumberFromAMC(devInfo *d, std::string *partNumberString);
 	ze_result_t partNumber(devInfo *d, std::string *outputLine);
 
