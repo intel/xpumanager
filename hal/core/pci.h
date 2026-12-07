@@ -73,6 +73,7 @@ private:
 	uint32_t bus = 0;
 	uint32_t dev = 0;
 	uint32_t func = 0;
+	devFuncType funcType = DEVICE_FUNCTION_TYPE_PHYSICAL;
 	char bdfStr[BDF_STR_LEN] = {};
 	zes_driver_handle_t zesDriver = nullptr;
 	// The GSC query behind fwStatus and gfxFwVersion costs ~200 ms per device as root on some

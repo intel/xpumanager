@@ -17,11 +17,13 @@
 #include "amclib.h"
 #include <os.h>
 #include "oem_serial.h"
+#include "pci_sriov.h"
 #include <algorithm>
 #include <array>
 #include <cassert>
 #include <charconv>
 #include <cstdint>
+#include <unordered_set>
 #include <enginegroup.h>
 #include <firmware.h>
 #include "utility/compat/format.h"
@@ -266,6 +268,9 @@ std::string getDisplayName(const std::string &key)
 		{"pci_bdf_address", "PCI BDF Address"},
 		{"drm_device_path", "DRM Device"},
 		{"device_function_type", "Function Type"},
+		{"physical_function_bdf_address", "Parent PF"},
+		{"virtual_function_number", "VF Number"},
+		{"vf_kernel_driver", "Kernel Driver"},
 		{"survivability_mode", "Survivability Mode"},
 		{"serial_number", "Serial Number"},
 		{"part_number", "Part Number"},
@@ -407,6 +412,9 @@ void DiscoveryTextPrinter::print(nlohmann::ordered_json *jsonObj)
 			addField("pci_bdf_address", "PCI BDF Address");
 			addField("drm_device", "DRM Device");
 			addField("device_function_type", "Function Type");
+			addField("physical_function_bdf_address", "Parent PF");
+			addField("virtual_function_number", "VF Number");
+			addField("vf_kernel_driver", "Kernel Driver");
 			addField("amc_firmware_name", "AMC Firmware Name");
 			addField("amc_firmware_version", "AMC Firmware Version");
 		}
@@ -2721,8 +2729,51 @@ static nlohmann::ordered_json stateDeviceEntry(devInfo &d)
 	return entry;
 }
 
+/**
+ * @brief Entries for the VFs of the listed PFs that Level Zero does not report, e.g. ones bound to vfio-pci
+ * for a virtual machine or bound to no driver. They have no device ID, so only what the OS tells is shown.
+ *
+ * @param[in] deviceList The devices Level Zero reports.
+ * @param[in] survDeviceList The devices listed for their state, e.g. reported by Sysman only.
+ *
+ * @return One entry per such VF, in PF then VF number order.
+ */
+static std::vector<nlohmann::ordered_json> osOnlyVfEntries(std::vector<devInfo> &deviceList,
+														   std::vector<devInfo> &survDeviceList)
+{
+	std::unordered_set<std::string> reported;
+	for (auto *list : {&deviceList, &survDeviceList}) {
+		for (auto &device : *list) {
+			reported.insert(device.dev->getPCI()->getBDFStr());
+		}
+	}
+	std::vector<nlohmann::ordered_json> entries;
+	for (auto *list : {&deviceList, &survDeviceList}) {
+		for (auto &device : *list) {
+			pci *p = device.dev->getPCI();
+			if (p->getFuncType() != DEVICE_FUNCTION_TYPE_PHYSICAL) {
+				continue;
+			}
+			const std::string pfBdf = p->getBDFStr();
+			for (const auto &vf : listPciVirtualFunctions(pfBdf)) {
+				if (reported.contains(vf.bdf)) {
+					continue;
+				}
+				nlohmann::ordered_json entry;
+				entry["pci_bdf_address"] = vf.bdf;
+				entry["device_function_type"] = "virtual";
+				entry["physical_function_bdf_address"] = pfBdf;
+				entry["virtual_function_number"] = vf.vfNumber;
+				entry["vf_kernel_driver"] = vf.driver.empty() ? std::string{"none"} : vf.driver;
+				entries.push_back(std::move(entry));
+			}
+		}
+	}
+	return entries;
+}
+
 void cmdDiscovery::printDeviceInfo(std::vector<devInfo> &deviceList, std::vector<devInfo> &survDeviceList,
-								   std::unique_ptr<Printer> &printer, devFuncType type)
+								   std::unique_ptr<Printer> &printer, devFuncType type, bool includeOsOnlyVfs)
 {
 	TRACING();
 	bool found = false;
@@ -2740,6 +2791,13 @@ void cmdDiscovery::printDeviceInfo(std::vector<devInfo> &deviceList, std::vector
 		found = true;
 		auto deviceJson = printDeviceDetail(&device, foundType);
 		deviceListJson->push_back(*deviceJson);
+	}
+
+	if (includeOsOnlyVfs && type != DEVICE_FUNCTION_TYPE_PHYSICAL) {
+		for (auto &entry : osOnlyVfEntries(deviceList, survDeviceList)) {
+			deviceListJson->push_back(std::move(entry));
+			found = true;
+		}
 	}
 
 	// Append the devices listed for their state, e.g. survivability mode, as a sequential continuation in the
@@ -2888,7 +2946,7 @@ int cmdDiscovery::run(arg_struct *args)
 	} else if (discCmds[discCmdType::DISC_PF].enabled || discCmds[discCmdType::DISC_PHYSICALFUNCTION].enabled) {
 		printDeviceInfo(deviceList, survDeviceList, printer, DEVICE_FUNCTION_TYPE_PHYSICAL);
 	} else if (discCmds[discCmdType::DISC_VF].enabled || discCmds[discCmdType::DISC_VIRTUALFUNCTION].enabled) {
-		printDeviceInfo(deviceList, survDeviceList, printer, DEVICE_FUNCTION_TYPE_VIRTUAL);
+		printDeviceInfo(deviceList, survDeviceList, printer, DEVICE_FUNCTION_TYPE_VIRTUAL, bdf.empty());
 	} else if (discCmds[discCmdType::DISC_LISTAMCVERSIONS].enabled) {
 		// The AMC answers whatever state the GPU is in, so the devices listed for their state are included.
 		auto jsonObj = std::make_unique<nlohmann::ordered_json>();

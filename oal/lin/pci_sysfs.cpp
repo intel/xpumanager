@@ -368,6 +368,70 @@ std::optional<PciClassCode> getPciClassCode(std::string_view bdf)
 	return getPciClassCode(bdf, "/sys/bus/pci/devices");
 }
 
+std::optional<bool> isPciVirtualFunction(std::string_view bdf, const std::filesystem::path &pciDevRoot)
+{
+	if (!isValidBdf(bdf)) {
+		return std::nullopt;
+	}
+	const std::filesystem::path device = pciDevRoot / bdf;
+	std::error_code ec;
+	if (!std::filesystem::exists(device, ec)) {
+		return std::nullopt;
+	}
+	if (std::filesystem::symlink_status(device / "physfn", ec).type() == std::filesystem::file_type::symlink) {
+		return true;
+	}
+	// A VF passed through to a guest has no physfn link, so only an SR-IOV capable function is known physical.
+	if (std::filesystem::exists(device / "sriov_totalvfs", ec)) {
+		return false;
+	}
+	return std::nullopt;
+}
+
+std::optional<bool> isPciVirtualFunction(std::string_view bdf)
+{
+	return isPciVirtualFunction(bdf, "/sys/bus/pci/devices");
+}
+
+std::vector<PciVirtualFunction> listPciVirtualFunctions(std::string_view pfBdf, const std::filesystem::path &pciDevRoot)
+{
+	std::vector<PciVirtualFunction> vfs;
+	if (!isValidBdf(pfBdf)) {
+		return vfs;
+	}
+	const std::filesystem::path pf = pciDevRoot / pfBdf;
+	// A VF removed on its own leaves a gap in the virtfn<N> links, so list what exists and sort by N.
+	std::error_code ec;
+	for (const auto &entry : std::filesystem::directory_iterator(pf, ec)) {
+		const std::string name = entry.path().filename().string();
+		constexpr std::string_view prefix = "virtfn";
+		if (!name.starts_with(prefix) || name.size() == prefix.size()) {
+			continue;
+		}
+		uint32_t index = 0;
+		const char *first = name.data() + prefix.size();
+		const char *last = name.data() + name.size();
+		if (auto [ptr, err] = std::from_chars(first, last, index); err != std::errc{} || ptr != last) {
+			continue;
+		}
+		std::error_code linkEc;
+		std::string bdf = std::filesystem::read_symlink(entry.path(), linkEc).filename().string();
+		if (linkEc || !isValidBdf(bdf)) {
+			continue;
+		}
+		const std::string driver =
+			std::filesystem::read_symlink(pciDevRoot / bdf / "driver", linkEc).filename().string();
+		vfs.push_back({.bdf = std::move(bdf), .vfNumber = index + 1, .driver = linkEc ? std::string{} : driver});
+	}
+	std::ranges::sort(vfs, {}, &PciVirtualFunction::vfNumber);
+	return vfs;
+}
+
+std::vector<PciVirtualFunction> listPciVirtualFunctions(std::string_view pfBdf)
+{
+	return listPciVirtualFunctions(pfBdf, "/sys/bus/pci/devices");
+}
+
 namespace {
 
 constexpr std::string_view LIVE_PCI_DEVICES = "/sys/bus/pci/devices";

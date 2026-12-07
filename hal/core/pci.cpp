@@ -5,6 +5,7 @@
  */
 
 #include "pci.h"
+#include "pci_sriov.h"
 #include <assert.h>
 #include <gscupd.h>
 #include <mutex>
@@ -403,15 +404,14 @@ bool pci::isBDF(const char *bdf)
 }
 
 /**
- * @brief  Gets the function type of a device. If function number is 0, it is physical function, otherwise virtual
- * function.
+ * @brief  Gets the function type of a device: virtual when it is an SR-IOV VF, physical otherwise.
  *
  * @return devFuncType Returns the function type of the device.
  */
 devFuncType pci::getFuncType()
 {
 	TRACING();
-	return (func == 0) ? DEVICE_FUNCTION_TYPE_PHYSICAL : DEVICE_FUNCTION_TYPE_VIRTUAL;
+	return funcType;
 }
 
 /**
@@ -469,6 +469,10 @@ void pci::adoptAddress(const zes_pci_address_t &address)
 	func = address.function;
 	snprintf(bdfStr, sizeof(bdfStr), "%04x:%02x:%02x.%01x", address.domain, address.bus, address.device,
 			 address.function);
+	// The function number does not tell a VF apart: VFs past the first few, or with ARI, can have function 0.
+	// Fall back to it only where the OS cannot tell.
+	const std::optional<bool> virtualFunction = isPciVirtualFunction(bdfStr);
+	funcType = virtualFunction.value_or(func != 0) ? DEVICE_FUNCTION_TYPE_VIRTUAL : DEVICE_FUNCTION_TYPE_PHYSICAL;
 
 	if (auto path = findMeiDevicePath(address)) {
 		DBG("Found matching device: {}\n", path->c_str());

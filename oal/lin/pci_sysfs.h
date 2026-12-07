@@ -7,6 +7,7 @@
 
 #include "pci_class.h"
 #include "pci_link.h"
+#include "pci_sriov.h"
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -148,6 +149,25 @@ listLevelZeroGpus(const std::filesystem::path &pciDevRoot = "/sys/bus/pci/device
  */
 [[nodiscard]] std::optional<PciClassCode> getPciClassCode(std::string_view bdf,
 														  const std::filesystem::path &pciDevRoot);
+
+/**
+ * @brief isPciVirtualFunction() against a given sysfs tree: a VF has a physfn link to its PF
+ *
+ * @param [in] bdf        PCI BDF address of the function, in canonical DDDD:BB:DD.F form
+ * @param [in] pciDevRoot sysfs PCI device directory
+ * @return Whether the function is a VF; std::nullopt when @p bdf is malformed or not in @p pciDevRoot
+ */
+[[nodiscard]] std::optional<bool> isPciVirtualFunction(std::string_view bdf, const std::filesystem::path &pciDevRoot);
+
+/**
+ * @brief listPciVirtualFunctions() against a given sysfs tree: follows the PF's virtfn<N> links
+ *
+ * @param [in] pfBdf      PCI BDF address of the physical function, in canonical DDDD:BB:DD.F form
+ * @param [in] pciDevRoot sysfs PCI device directory
+ * @return The VFs in VF number order; empty when @p pfBdf is malformed or has no VFs
+ */
+[[nodiscard]] std::vector<PciVirtualFunction> listPciVirtualFunctions(std::string_view pfBdf,
+																	  const std::filesystem::path &pciDevRoot);
 
 /**
  * @brief getRootPortMaxLink() against a given sysfs tree
