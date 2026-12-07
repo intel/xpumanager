@@ -8,6 +8,7 @@
 #include "driver_util.h"
 #include "cperlog.h"
 #include "hal.h"
+#include "l0_loader_trace.h"
 #include "sysman.h"
 #include <loader/ze_loader.h>
 #include <eu_stall.h>
@@ -256,6 +257,9 @@ ze_result_t driver::init(ComputeRuntime runtime) // NOLINT(readability-function-
 		refuseEuStallStreams();
 		DBG("Compute runtime without engines: no engine contexts, no EU stall streams.\n");
 	}
+
+	// The loader reads its logging variables at zesInit.
+	xpum::l0_loader_trace::enableLoaderLogging();
 
 	// Set COMPOSITE device hierarchy mode to ensure zeDeviceGet returns root devices.
 	// zesDeviceGet always returns root device handles.

@@ -7,6 +7,7 @@
 #include "device.h"
 #include <dynload.h>
 #include "firmware.h"
+#include "l0_loader_trace.h"
 #include "utility/compat/format.h"
 #include <cinttypes>
 #include <cstring>
@@ -1227,6 +1228,12 @@ ze_result_t device::smDevInit(zes_driver_handle_t zesDri, zes_device_handle_t ze
 	// Once initialization has been done, and we have the bdf string for the device, let's find out if it has an AMC or
 	// not
 	amc = firmwareInstance->getAmcIndex(pciInstance.getBDFStr());
+
+	// The loader's trace names devices only by handle.
+	if (xpum::l0_loader_trace::enabled()) {
+		xpum::l0_loader_trace::note("{}: zes device handle {}, ze device handle {}\n", pciInstance.getBDFStr(),
+									static_cast<const void *>(zesDevice), static_cast<const void *>(zeDevice));
+	}
 
 	// Get the DRM device path for the device
 	drmPath = GETDRMPATH(pciInstance.getBDFStr());

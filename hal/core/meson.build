@@ -229,6 +229,17 @@ if get_option('with_tests')
   )
   test('amc_lease_tests', amc_lease_test, timeout: 60)
 
+  l0_loader_trace_test = executable(
+    'l0_loader_trace_test',
+    files('test/l0_loader_trace_test.cpp'),
+    include_directories: [global_inc, hal_core_inc, oal_inc_dirs],
+    dependencies: [doctest_dep, levelzero_dep, igsc_dep, nlohmann_json_dep],
+    link_args: is_linux ? ['-pie'] : [],
+    build_by_default: true,
+    install: false,
+  )
+  test('l0_loader_trace_tests', l0_loader_trace_test)
+
   if is_linux
     gscupd_test = executable(
       'gscupd_test',

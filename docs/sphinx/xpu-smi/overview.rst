@@ -121,6 +121,37 @@ Text reports also name a missing permission where it is certain, e.g.
 ``N/A (requires CAP_SYS_ADMIN)`` for the PCIe link in ``discovery -d``; comma-separated and JSON
 output show plain ``N/A``.
 
+Tracing Level Zero calls
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+Set ``XPU_SMI_L0_LOADER_API_TRACE`` to have the Level Zero loader write every ``ze*``, ``zes*`` and ``zet*``
+call ``xpu-smi`` makes to stderr, with its arguments and result:
+
+.. code-block:: text
+
+   $ XPU_SMI_L0_LOADER_API_TRACE=errors xpu-smi query -d 0
+   [xpu-smi] 0000:03:00.0: zes device handle 0x58121930c8a8, ze device handle 0x5812194ec1c8
+   [...] [trace] ERROR (ZE_RESULT_ERROR_NOT_AVAILABLE) in zesFanGetConfig(hFan=0x7b883c014b68, ...)
+
+- ``1`` or ``all``: every call, and its result once it returns. A call that never returns is the
+  last one logged without a result.
+- ``errors``: every call as it starts, and a result only for calls that did not return
+  ``ZE_RESULT_SUCCESS``. The loader cannot leave out the calls that succeed, but this halves the
+  output.
+- ``0`` or unset: nothing. The loader does not load the layer that traces, so the trace costs
+  nothing when off.
+
+The loader identifies devices only by handle, so ``xpu-smi`` prints which handles belong to which
+PCI address. ``xpu-smi`` sets the loader's own variables (``ZE_ENABLE_VALIDATION_LAYER=1``,
+``ZEL_ENABLE_LOADER_LOGGING=1``, ``ZEL_LOADER_LOGGING_LEVEL=trace``, ``ZEL_LOADER_LOG_CONSOLE=1``
+and ``ZEL_LOADER_LOGGING_ENABLE_SUCCESS_PRINT``) before it initializes Level Zero. Any of them that
+is already set is left alone, so ``ZEL_LOADER_LOG_FILE`` or ``ZEL_LOADER_LOG_DIR`` together with
+``ZEL_LOADER_LOG_CONSOLE=0`` write the trace to a file instead. Parameter validation stays off, so
+a traced run makes the same calls with the same results as an untraced one. Tracing needs a loader
+with the logging validation layer (1.32 and later are known to have it); older loaders ignore
+the variables. To see why the driver failed a Sysman call, add the compute runtime's
+``NEOReadDebugKeys=1 PrintDebugMessages=1``.
+
 Synopsis
 --------
 
