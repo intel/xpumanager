@@ -26,6 +26,7 @@ jobs:
       actions: read   # download-artifact from the triggering run
       contents: read  # actions/checkout
       issues: write   # post/update PR comment via Issues API
+      pull-requests: write  # the Issues API on a PR number checks this scope
     timeout-minutes: 10
     steps:
       - name: Checkout repository (for compare script)
@@ -62,6 +63,8 @@ jobs:
           RUN_EVENT: ${{ github.event.workflow_run.event }}
           RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           PULL_REQUESTS_JSON: ${{ toJson(github.event.workflow_run.pull_requests) }}
+          HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
         with:
           script: |
             const fs = require('fs');
@@ -74,7 +77,15 @@ jobs:
             let baseRef;
             const runEvent = process.env.RUN_EVENT;
             if (runEvent === 'pull_request') {
-              const pulls = JSON.parse(process.env.PULL_REQUESTS_JSON || '[]');
+              // workflow_run.pull_requests is always empty when the head
+              // branch is in a fork, so fall back to an API lookup.
+              let pulls = JSON.parse(process.env.PULL_REQUESTS_JSON || '[]');
+              if (pulls.length === 0) {
+                pulls = await github.paginate(github.rest.pulls.list, {
+                  owner: context.repo.owner, repo: context.repo.repo, state: 'open',
+                  head: `${process.env.HEAD_OWNER}:${process.env.HEAD_BRANCH}`,
+                });
+              }
               const match = pulls.find(pr => pr.head.sha === process.env.RUN_HEAD_SHA);
               if (!match) {
                 core.info(`No pull_requests entry matched head sha ${process.env.RUN_HEAD_SHA} - skipping comment.`);
