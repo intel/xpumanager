@@ -17,6 +17,7 @@
 # Variables:
 #   COVERAGE_RUNS_ON          - JSON runner label(s), e.g. ["self-hosted","xpum"] or "ubuntu-latest"
 #   COVERAGE_EXTRA_EXCLUDES   - optional whitespace-separated gcovr --exclude patterns to append
+#   COVERAGE_BUILD_JOBS       - optional ninja -j for the coverage build (default 4)
 
 name: Coverage Measure
 
@@ -58,6 +59,15 @@ jobs:
       contents: read
     timeout-minutes: 60
     steps:
+      # The build runs as root in Docker; a job killed before its chown step
+      # (runner reboot, OOM) leaves root-owned files that make checkout fail.
+      - name: Remove root-owned files left by an earlier job
+        run: |
+          docker run --rm \
+            --volume "${{ github.workspace }}:/workspace" \
+            ubuntu:24.04 \
+            find /workspace -mindepth 1 -delete
+
       - name: Checkout head branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -106,13 +116,23 @@ jobs:
             --native-file conan_meson_native.ini
           SCRIPT
 
+      # Several runners share one host: ninja's default -j (nproc + 2) per
+      # runner exhausts host memory and the OOM killer takes the runners down.
+      - name: Build
+        run: |
+          docker run --rm \
+            --volume "${{ github.workspace }}:/workspace" \
+            --workdir /workspace \
+            xpum-coverage:ci \
+            ninja -C builddir -j "${{ vars.COVERAGE_BUILD_JOBS || 4 }}"
+
       - name: Run unit tests (doctest)
         run: |
           docker run --rm \
             --volume "${{ github.workspace }}:/workspace" \
             --workdir /workspace \
             xpum-coverage:ci \
-            meson test -C builddir --verbose
+            meson test -C builddir --no-rebuild --verbose
 
       - name: Generate coverage JSON report
         run: |
@@ -162,6 +182,15 @@ jobs:
       contents: read
     timeout-minutes: 60
     steps:
+      # The build runs as root in Docker; a job killed before its chown step
+      # (runner reboot, OOM) leaves root-owned files that make checkout fail.
+      - name: Remove root-owned files left by an earlier job
+        run: |
+          docker run --rm \
+            --volume "${{ github.workspace }}:/workspace" \
+            ubuntu:24.04 \
+            find /workspace -mindepth 1 -delete
+
       - name: Checkout head branch (for Dockerfile and conanfile.py)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -213,13 +242,23 @@ jobs:
             --native-file conan_meson_native.ini
           SCRIPT
 
+      # Several runners share one host: ninja's default -j (nproc + 2) per
+      # runner exhausts host memory and the OOM killer takes the runners down.
+      - name: Build
+        run: |
+          docker run --rm \
+            --volume "${{ github.workspace }}:/workspace" \
+            --workdir /workspace \
+            xpum-coverage:ci \
+            ninja -C builddir -j "${{ vars.COVERAGE_BUILD_JOBS || 4 }}"
+
       - name: Run unit tests (doctest)
         run: |
           docker run --rm \
             --volume "${{ github.workspace }}:/workspace" \
             --workdir /workspace \
             xpum-coverage:ci \
-            meson test -C builddir --verbose
+            meson test -C builddir --no-rebuild --verbose
 
       - name: Generate coverage JSON report
         run: |
