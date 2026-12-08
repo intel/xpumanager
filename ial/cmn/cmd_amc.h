@@ -10,7 +10,10 @@
 #include "cmds.h"
 #include "printer.h"
 #include <os.h>
+#include <cstdint>
+#include <span>
 #include <string>
+#include <string_view>
 
 class amclib;
 
@@ -33,6 +36,8 @@ public:
 	ze_result_t gpuReset(amclib *amc, int numCards);
 	ze_result_t readSensor(amclib *amc, int numCards);
 	ze_result_t readFile(amclib *amc, int numCards);
+	[[nodiscard]] static ze_result_t saveAmcFile(std::span<const uint8_t> fileData, const std::string &fileName,
+												 uint16_t fileType, std::string_view gpu);
 
 protected:
 	[[nodiscard]] CommandPlan needs(std::span<char *const> cmdArgs) const override;

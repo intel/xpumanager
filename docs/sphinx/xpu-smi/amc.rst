@@ -84,8 +84,11 @@ Options
 
 .. option:: --file
 
-   Read a file from the GPU via AMC. Requires ``--filetype`` and optionally
-   ``--filename``.
+   Read a file from the GPU via AMC. Requires ``--device`` and ``--filetype``,
+   and optionally ``--filename``. The file is saved as the AMC returns it,
+   replacing any file of the same name. If the AMC holds no data for the file,
+   an empty (0-byte) file is saved, the command reports that the file is empty,
+   and it exits with status 0.
 
 .. option:: --filetype <id>
 
@@ -97,13 +100,21 @@ Options
 
       * - ID
         - Description
-      * - 0
-        - GPU logs
+      * - 1
+        - AMC crash logs
+      * - 2
+        - System trace logs
+      * - 3
+        - GPU crash logs
+      * - 4
+        - GPU bulk telemetry logs
 
 .. option:: --filename <path>
 
    Output file path for the retrieved file. If not specified, defaults to
-   ``amc_file_<timestamp>.txt``.
+   ``<name>_<YYYYmmdd>_<HHMMSS>.bin`` in the current directory, where
+   ``<name>`` is ``amc_crash_dump``, ``syst_log``, ``gpu_crash_log`` or
+   ``gpu_bulk_telemetry`` for file types 1 to 4.
 
 .. option:: -y, --yes
 
@@ -136,8 +147,8 @@ Read temperature sensor 0 and output as JSON:
 
    xpu-smi amc --sensor --device 0 -s 1 -j
 
-Retrieve GPU logs from device 0:
+Retrieve the AMC crash logs from device 0:
 
 .. code-block:: shell
 
-   xpu-smi amc --file --device 0 --filetype 0 --filename gpu_logs.txt
+   xpu-smi amc --file --device 0 --filetype 1 --filename amc_crash_dump.bin

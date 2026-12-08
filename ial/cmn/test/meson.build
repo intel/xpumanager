@@ -187,6 +187,21 @@ if is_linux
 
   test('raslog_tests', raslog_test)
 
+  # cmdAmc::saveAmcFile(): how amc --file saves what the AMC returned, written to a temporary directory and /dev/full
+  amc_file_test = executable(
+    'amc_file_test',
+    'amc_file_test.cpp',
+    include_directories: [global_inc, ial_cmn_inc],
+    link_with: ial_cmn_lib,
+    dependencies: ial_cmn_test_deps,
+    cpp_args: ial_cmn_cpp_args,
+    link_args: ['-pie'],
+    build_by_default: true,
+    install: false,
+  )
+
+  test('amc_file_test', amc_file_test)
+
   vgpu_test = executable(
     'vgpu_test',
     'vgpu_test.cpp',

@@ -529,16 +529,64 @@ ze_result_t cmdAmc::readSensor(amclib *amc, int numCards)
 }
 
 /**
+ * @brief Save an AMC file as the AMC returned it, and report it
+ *
+ * The output file is replaced with the data read from the AMC. An AMC file without data is a valid
+ * result, not a failure: it is saved as an empty file and reported as empty, so that a file left from
+ * an earlier read is not taken for this one.
+ *
+ * @param[in] fileData Data the AMC returned for the file, possibly none
+ * @param[in] fileName Path of the output file
+ * @param[in] fileType AMC file type that was read, as given with --filetype
+ * @param[in] gpu      PCI BDF of the GPU the file was read from, for the messages
+ *
+ * @retval ZE_RESULT_SUCCESS       fileName holds the data, or is empty when the AMC returned none
+ * @retval ZE_RESULT_ERROR_UNKNOWN fileName could not be opened or written
+ */
+ze_result_t cmdAmc::saveAmcFile(std::span<const uint8_t> fileData, const std::string &fileName, uint16_t fileType,
+								std::string_view gpu)
+{
+	TRACING();
+
+	std::ofstream outFile(fileName, std::ios::binary | std::ios::trunc);
+	if (!outFile) {
+		ERR("Failed to open output file: {}\n", fileName);
+		return ZE_RESULT_ERROR_UNKNOWN;
+	}
+	if (!fileData.empty()) {
+		outFile.write(reinterpret_cast<const char *>(fileData.data()), static_cast<std::streamsize>(fileData.size()));
+	}
+	// Buffered data may only be written out when the file is closed, so the write is checked after close()
+	outFile.close();
+	if (!outFile) {
+		ERR("Failed to write data to output file: {}\n", fileName);
+		return ZE_RESULT_ERROR_UNKNOWN;
+	}
+
+	if (fileData.empty()) {
+		PRINT("AMC file of type {} on GPU {} is empty (0 bytes). Wrote empty file: {}\n", fileType, gpu, fileName);
+	} else {
+		PRINT("Successfully read AMC file of type {} on GPU {} and saved to {}\n", fileType, gpu, fileName);
+	}
+	return ZE_RESULT_SUCCESS;
+}
+
+/**
  * @brief Executes the AMC file reading command
  *
  * This function implements the main execution logic for the AMC file command,
  * parsing command line arguments and retrieving specified files from the GPU via
  * the Advanced Management Controller. It validates input parameters, handles file
- * retrieval, and supports saving output to a specified file with error handling.
+ * retrieval, and saves the file with saveAmcFile(); an AMC file without data is
+ * saved as an empty file.
  *
  * @param[in] amc Pointer to initialized AMC library instance
  * @param[in] numCards Number of available AMC devices
- * @return ze_result_t ZE_RESULT_SUCCESS on success, error code on failure
+ *
+ * @retval ZE_RESULT_SUCCESS                The file was read and saved, possibly as an empty file
+ * @retval ZE_RESULT_ERROR_INVALID_ARGUMENT --device or --filetype is missing or invalid
+ * @retval ZE_RESULT_ERROR_UNINITIALIZED    The file could not be read from the AMC
+ * @retval ZE_RESULT_ERROR_UNKNOWN          The output file could not be opened or written
  */
 ze_result_t cmdAmc::readFile(amclib *amc, int numCards)
 {
@@ -598,23 +646,5 @@ ze_result_t cmdAmc::readFile(amclib *amc, int numCards)
 		return ZE_RESULT_ERROR_UNINITIALIZED;
 	}
 
-	if (!fileData.empty()) {
-		std::ofstream outFile(opFilename, std::ios::binary);
-		if (!outFile) {
-			ERR("Failed to open output file: {}\n", opFilename.c_str());
-			return ZE_RESULT_ERROR_UNKNOWN;
-		}
-		outFile.write(reinterpret_cast<const char *>(fileData.data()), fileData.size());
-		if (!outFile) {
-			ERR("Failed to write data to output file: {}\n", opFilename.c_str());
-			return ZE_RESULT_ERROR_UNKNOWN;
-		}
-		outFile.close();
-		PRINT("Successfully read AMC file of type {} on GPU {} and saved to {}\n", filePdrId, gpu.c_str(),
-			  opFilename.c_str());
-	} else {
-		ERR("AMC file of type {} on GPU {} is empty.\n", filePdrId, gpu.c_str());
-		return ZE_RESULT_ERROR_UNKNOWN;
-	}
-	return ZE_RESULT_SUCCESS;
+	return saveAmcFile(fileData, opFilename, filePdrId, gpu);
 }
