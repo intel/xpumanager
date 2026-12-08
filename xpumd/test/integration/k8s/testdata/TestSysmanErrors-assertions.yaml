@@ -136,6 +136,16 @@ InitialState:
       labels:
         <<: *gpu2_labels
         hw_name: power-3
+    - name: hw_power_limit_watts
+      value: 200
+      labels:
+        <<: *gpu2_labels
+        hw_name: power-5
+    - name: hw_power_limit_watts
+      value: 200
+      labels:
+        <<: *gpu2_labels
+        hw_name: power-6
     - name: hw_energy_joules_total
       value: 5
       labels:
@@ -222,6 +232,11 @@ InitialState:
     # No energy counter, thus power domain skipped
     - name: hw_energy_joules_total
       labels: {<<: *gpu2_labels, hw_name: power-2}
+    # power-3: limits query fails, power-4: only a limit with non-Watt unit
+    - name: hw_power_limit_watts
+      labels: {<<: *gpu2_labels, hw_name: power-3}
+    - name: hw_power_limit_watts
+      labels: {<<: *gpu2_labels, hw_name: power-4}
     # No range, thus no limit metrics
     - name: hw_frequency_limit_hertz
       labels: {<<: *gpu2_labels, hw_name: freq-3}
@@ -340,6 +355,8 @@ UpdatedValues:
       labels: {<<: *gpu2_labels, hw_name: mem-4}
     - name: hw_status
       labels: {<<: *gpu2_labels, hw_name: mem-4}
+    - name: hw_power_limit_watts
+      labels: {<<: *gpu2_labels, hw_name: power-5}
     - name: hw_energy_joules_total
       labels: {<<: *gpu2_labels, hw_name: power-6}
     - name: hw_errors_total

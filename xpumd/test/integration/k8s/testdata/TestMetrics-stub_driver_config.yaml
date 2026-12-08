@@ -183,7 +183,7 @@ Drivers:
                 Domain: 1  # ZES_POWER_DOMAIN_CARD
                 DefaultLimit:
                   Enabled: true
-                  Limit: 6000000
+                  Limit: 600000
             EnergyCounter:
               Energy: 5000000
               Timestamp: 1000000
@@ -196,7 +196,7 @@ Drivers:
                 IntervalValueLocked: false
                 Interval: 1000
                 LimitValueLocked: false
-                Limit: 6500000
+                Limit: 650000
 
         RasErrorSets:
           - Properties:

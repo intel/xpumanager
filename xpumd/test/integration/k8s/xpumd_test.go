@@ -267,8 +267,9 @@ func TestSysmanErrors(t *testing.T) {
 			"Device EventRegister() failed: device events unavailable",
 			// gpu-2: engine metrics are never reported by the stub driver, as the activity counters do not advance
 			"Failed to create Sysman engine group",
-			// gpu-2: power limits are reported only when the energy counter advances
-			"Power GetLimitsExt() failed: power limits not available",
+			// gpu-2: power-3 limits query fails, power-4 has only a limit with non-Watt unit
+			"Power GetLimitsExt() failed: power limit metrics unavailable / disabled",
+			"Power GetLimitsExt(): no suitable power limits",
 			// The driver level event listening never succeeds
 			"Event listening failed",
 		}, 30*time.Second)
@@ -284,11 +285,10 @@ func TestSysmanErrors(t *testing.T) {
 			"Engine GetActivity() failed: engine metrics disabled",
 			// gpu-2: the aggregated frequency metrics depend on the sampling timing
 			"Frequency GetState() failed: aggregated metrics sampling stopped",
-			// gpu-2: The energy counter of one power domain jumps to ~3 MW, thus filtered out as bogus.
-			// The only limit of another one is disabled and the limits of a third one fail
+			// gpu-2: The energy counter of power-4 jumps to ~3 MW, thus filtered out as bogus.
+			// (power-5 limits query failure is verified by its limit metric absence, as
+			// the same failure log message was already emitted for power-3.)
 			"Invalid power value skipped",
-			"Power GetLimitsExt(): no suitable power limits",
-			"Power GetLimitsExt() failed: power limit metrics disabled",
 		}, 30*time.Second)
 	})
 }
