@@ -269,4 +269,4 @@ Drivers:
               MaxTemperature: 100.0
               IsThreshold1Supported: true
               IsThreshold2Supported: true
-            Temperature: 105.0  # above 100 °C default threshold → critical
+            Temperature: 105.0  # no status rule for memory sensors, temperature only

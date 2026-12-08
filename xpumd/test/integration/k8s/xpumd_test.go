@@ -265,7 +265,7 @@ func TestSysmanErrors(t *testing.T) {
 			"Device PciGetState() failed: PCI state not available",
 			"Device GetHealthStatusExt() failed: complete device health status not available",
 			"Device EventRegister() failed: device events unavailable",
-			// gpu-2: engine metrics are never reported by the stub driver, as the activity counters do not advance
+			// gpu-2: engine-1 properties and engine-2 activity queries fail at creation
 			"Failed to create Sysman engine group",
 			// gpu-2: power-3 limits query fails, power-4 has only a limit with non-Watt unit
 			"Power GetLimitsExt() failed: power limit metrics unavailable / disabled",

@@ -645,7 +645,7 @@ UpdatedValues:
       value: 1073741824
       labels: *mem2_common_labels
 
-    # hw.temperature — GPU above 105 °C threshold, memory above 100 °C threshold
+    # hw.temperature — GPU above 105 °C warning threshold (no status rule for memory)
     - name: hw_temperature_celsius
       value: 110
       labels:

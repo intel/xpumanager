@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: MIT
 
-# The device and subsystem instance layout is identical to the base config.
-# However, the queries that succeeded while the instances were created now
-# fail, aimed at exercising the error handling paths in the scrapers.
+# The device and subsystem instance layout is identical to the base config,
+# except for the fans that failed enumeration. The queries that succeeded
+# while the instances were created now fail, aimed at exercising the error
+# handling paths in the scrapers.
 
 Drivers:
   - ExtensionProperties:
@@ -151,7 +152,7 @@ Drivers:
               zesFanGetState: 0x70010001
           # fan-2: placeholder for failed enumeration to make sure stub indexes works
           - Properties:
-          # fan-3: still OK, but full speed
+          # fan-3: still OK, but full speed, fan-4: dropped
           - Properties:
               SupportedUnits: 1  # ZES_FAN_SPEED_UNITS_RPM
               MaxRPM: 4500
@@ -243,15 +244,17 @@ Drivers:
               zesMemoryGetState: 0x70010001
 
         PowerDomains:
+          # power-1: Properties (still) unavailable
           - Properties:
               CanControl: true
             ReturnValues:
               zesPowerGetProperties: 0x70010001
+          # power-2: Energy counter is (still) absent
           - Properties:
               OnSubdevice: false
               SubdeviceId: 0
               CanControl: true
-          # power-3 has no limits to report, its energy counter advances
+          # power-3: (still) has no limits to report, its energy counter advances
           - Properties:
               OnSubdevice: false
               SubdeviceId: 0
@@ -266,7 +269,7 @@ Drivers:
               Timestamp: 1100000
             ReturnValues:
               zesPowerGetLimitsExt: 0x70010001
-          # power-4 energy counter jumps by 3 kJ over 1 ms, i.e. 3 MW should be filtered out as bogus
+          # power-4: energy counter jumps by 3 kJ over 1 ms, i.e. 3 MW should be filtered out as bogus
           - Properties:
               OnSubdevice: false
               SubdeviceId: 0
@@ -286,7 +289,7 @@ Drivers:
                 Enabled: false
                 Interval: 1000
                 Limit: 200000
-          # power-5 loses its power limits, its energy counter advances
+          # power-5: loses its power limits, its energy counter advances
           - Properties:
               OnSubdevice: false
               SubdeviceId: 0
@@ -308,7 +311,7 @@ Drivers:
                 Limit: 200000
             ReturnValues:
               zesPowerGetLimitsExt: 0x70010001
-          # power-6 loses its energy counter
+          # power-6: loses its energy counter
           - Properties:
               OnSubdevice: false
               SubdeviceId: 0

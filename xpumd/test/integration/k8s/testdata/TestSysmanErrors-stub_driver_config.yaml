@@ -243,17 +243,17 @@ Drivers:
               Size: 8589934592
 
         PowerDomains:
-          # Properties unavailable
+          # power-1: Properties unavailable
           - Properties:
               CanControl: true
             ReturnValues:
               zesPowerGetProperties: 0x70010001
-          # The energy counter is absent, i.e. unsupported, so the domain is skipped.
+          # power-2: Energy counter is absent, i.e. unsupported, so the domain is skipped
           - Properties:
               OnSubdevice: false
               SubdeviceId: 0
               CanControl: true
-          # Power limits unavailable.
+          # power-3: Limits unavailable
           - Properties:
               OnSubdevice: false
               SubdeviceId: 0
@@ -268,7 +268,7 @@ Drivers:
               Timestamp: 1000000
             ReturnValues:
               zesPowerGetLimitsExt: 0x70010001
-          # Only a limit with non-Watt unit, thus no power limit metric to report
+          # power-4: Only a limit with non-Watt unit, thus no power limit metric to report
           # (XPUMD accepts enabled=false limits as valid ones, due to SYSM-485).
           - Properties:
               OnSubdevice: false
@@ -289,7 +289,7 @@ Drivers:
                 Enabled: false
                 Interval: 1000
                 Limit: 200000
-          # Healthy, the power limits break in the UpdatedValues config
+          # power-5: Healthy, the power limits break in the UpdatedValues config
           - Properties:
               OnSubdevice: false
               SubdeviceId: 0
@@ -309,7 +309,7 @@ Drivers:
                 Enabled: true
                 Interval: 1000
                 Limit: 200000
-          # Healthy
+          # power-6: Healthy
           - Properties:
               OnSubdevice: false
               SubdeviceId: 0

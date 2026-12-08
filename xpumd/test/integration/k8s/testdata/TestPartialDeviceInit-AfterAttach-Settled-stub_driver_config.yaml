@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 #
 # Same two-device config as TestPartialDeviceInit-AfterAttach, but with device
-# 1's DEVICE_ATTACH event cleared.
+# 1's DEVICE_ATTACH event cleared, and device 2 temperature back to 48 °C.
 
 Drivers:
   - Devices:
@@ -32,7 +32,7 @@ Drivers:
               Type: 0  # ZES_TEMP_SENSORS_GLOBAL
             Temperature: 55.0
 
-      # Device 2 (gpu-2): unchanged and healthy.
+      # Device 2 (gpu-2): healthy, temperature back to the initial value.
       - Properties:
           Core:
             Type: 1  # ZE_DEVICE_TYPE_GPU
