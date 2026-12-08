@@ -349,9 +349,14 @@ static std::string eccStateToString(zes_device_ecc_state_t state)
 /**
  * @brief Gets current and pending memory ECC states for a device.
  *
+ * A pending state is only reported when Sysman reads the ECC state and says ECC can be changed on the device. When
+ * the state comes from the ECC flag of the core device properties instead, only the current state is known.
+ *
  * @param[in] d Device information.
- * @param[out] current Current ECC state string; an absent value (see absent.h) when unknown.
- * @param[out] pending Pending ECC state string; likewise.
+ * @param[out] current Current ECC state string: "enabled" or "disabled", or an absent value (see absent.h) when
+ *                     unknown.
+ * @param[out] pending Pending ECC state string: "enabled" or "disabled"; "N/A" when ECC cannot be changed or only
+ *                     the ECC flag is known; the same absent value as @p current when the state is unknown.
  */
 static void getMemoryEccStates(devInfo *d, std::string &current, std::string &pending)
 {
@@ -363,7 +368,10 @@ static void getMemoryEccStates(devInfo *d, std::string &current, std::string &pe
 		zes_device_ecc_properties_t state = {};
 		if (eccInst->getState(d->zesDeviceHdl, &state) == ZE_RESULT_SUCCESS) {
 			current = eccStateToString(state.currentState);
-			pending = eccStateToString(state.pendingState);
+			// No change can be pending on a device that does not let ECC be changed.
+			if (eccInst->configurable(d->zesDeviceHdl)) {
+				pending = eccStateToString(state.pendingState);
+			}
 			return;
 		}
 	}
@@ -376,9 +384,8 @@ static void getMemoryEccStates(devInfo *d, std::string &current, std::string &pe
 		pending = current;
 		return;
 	}
-	const std::string fallback = (zeDevProp.flags & ZE_DEVICE_PROPERTY_FLAG_ECC) ? "enabled" : "disabled";
-	current = fallback;
-	pending = fallback;
+	// The flag tells only whether ECC is on, not whether a change is pending.
+	current = (zeDevProp.flags & ZE_DEVICE_PROPERTY_FLAG_ECC) ? "enabled" : "disabled";
 }
 
 /**
@@ -1813,11 +1820,85 @@ ze_result_t cmdConfig::setScheduler(devInfo *d)
 }
 
 /**
+ * @brief Decides the outcome of a memory ECC change that Sysman refused as unsupported.
+ *
+ * Sysman refuses the change when the device has no ECC, when the device does not let ECC be changed (for example
+ * when ECC is always on), and when the change itself fails. The ECC state the device reports, and whether Sysman
+ * says ECC is available and can be changed, tell these apart. A request for the state ECC is already in succeeds only
+ * if Sysman does not say ECC can be changed and no other state is pending; any other request fails. A device for which
+ * Sysman does not say ECC is available counts as having ECC disabled.
+ *
+ * @param[in] d      Device information.
+ * @param[in] enable true for a request to enable ECC, false for a request to disable it.
+ *
+ * @retval ZE_RESULT_SUCCESS                        ECC cannot be changed, no other state is pending, and ECC
+ *                                                  already has the requested state; or the device has no ECC and
+ *                                                  the request was to disable it.
+ * @retval ZE_RESULT_ERROR_INSUFFICIENT_PERMISSIONS The ECC state cannot be read without root privileges.
+ * @retval ZE_RESULT_ERROR_UNSUPPORTED_FEATURE      ECC cannot be put into the requested state: the device has no
+ *                                                  ECC, ECC cannot be changed, the change itself failed, another
+ *                                                  state is pending, or the ECC state cannot be read.
+ */
+static ze_result_t resolveRefusedMemoryEccChange(devInfo *d, bool enable)
+{
+	ecc *eccHal = d->dev->getECC();
+	zes_device_ecc_properties_t state = {};
+	state.stype = ZES_STRUCTURE_TYPE_DEVICE_ECC_PROPERTIES;
+	const ze_result_t stateResult = eccHal->getState(d->zesDeviceHdl, &state);
+	if (stateResult == ZE_RESULT_ERROR_INSUFFICIENT_PERMISSIONS) {
+		ERR("Insufficient permissions to change memory ECC on GPU {}. Root privileges are required.\n", d->index);
+		return stateResult;
+	}
+	// The state read can also be unsupported on a device that has ECC; ECC counts as absent only if Sysman does not say
+	// it is available.
+	if (stateResult == ZE_RESULT_ERROR_UNSUPPORTED_FEATURE && !eccHal->available(d->zesDeviceHdl)) {
+		// No ECC on this device: disabling it is a no-op, enabling it cannot succeed.
+		if (!enable) {
+			PRINT("Memory ECC is already disabled on GPU {} (ECC not supported).\n", d->index);
+			return ZE_RESULT_SUCCESS;
+		}
+		ERR("Memory ECC configuration is not supported on GPU {}.\n", d->index);
+		return stateResult;
+	}
+	const auto isKnown = [](zes_device_ecc_state_t eccState) {
+		return eccState == ZES_DEVICE_ECC_STATE_ENABLED || eccState == ZES_DEVICE_ECC_STATE_DISABLED;
+	};
+	// If ECC can be changed, the change itself failed. If another state is pending, an earlier change still applies.
+	// Either way the current state does not tell what the device will do.
+	const bool fixed = stateResult == ZE_RESULT_SUCCESS && isKnown(state.currentState) &&
+					   (!isKnown(state.pendingState) || state.pendingState == state.currentState) &&
+					   !eccHal->configurable(d->zesDeviceHdl);
+	if (!fixed) {
+		ERR("Memory ECC configuration is not supported on GPU {}.\n", d->index);
+		return ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
+	}
+	const std::string current = eccStateToString(state.currentState);
+	if ((state.currentState == ZES_DEVICE_ECC_STATE_ENABLED) == enable) {
+		PRINT("Memory ECC is already {} on GPU {} (it cannot be changed on this device).\n", current, d->index);
+		return ZE_RESULT_SUCCESS;
+	}
+	ERR("Memory ECC configuration is not supported on GPU {}: memory ECC is {} and cannot be changed on this device.\n",
+		d->index, current);
+	return ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
+}
+
+/**
  * @brief Sets the memory ECC configuration for the device.
  *
- * @param d Device information structure.
+ * When Sysman refuses the change as unsupported, the outcome depends on the ECC state the device reports; see
+ * resolveRefusedMemoryEccChange().
  *
- * @return ze_result_t Result of the operation.
+ * @param[in] d Device information structure.
+ *
+ * @retval ZE_RESULT_SUCCESS                        The change was accepted, or the device already has the requested
+ *                                                  ECC state.
+ * @retval ZE_RESULT_ERROR_INVALID_ARGUMENT         The --memoryecc value is not 0 or 1.
+ * @retval ZE_RESULT_ERROR_INSUFFICIENT_PERMISSIONS Root privileges are required to change the ECC state.
+ * @retval ZE_RESULT_ERROR_UNSUPPORTED_FEATURE      The device cannot be put into the requested ECC state; see
+ *                                                  resolveRefusedMemoryEccChange().
+ * @retval ZE_RESULT_ERROR_UNKNOWN                  The device has no ECC handler, or Sysman did not take the
+ *                                                  requested state.
+ * @retval Other                                    Error returned by Sysman while setting the ECC state.
  */
 ze_result_t cmdConfig::setMemoryEcc(devInfo *d)
 {
@@ -1849,18 +1930,8 @@ ze_result_t cmdConfig::setMemoryEcc(devInfo *d)
 	ecc_state_t state = {};
 	ze_result_t result = e->setState(d->zesDeviceHdl, memoryEcc, &state);
 	if (result == ZE_RESULT_ERROR_UNSUPPORTED_FEATURE) {
-		// ECC is not supported/configurable on this device.
-		if (memoryEcc == 0) {
-			// Disabling ECC on hardware without ECC support is effectively a
-			// no-op: the requested state (disabled) already holds, so report
-			// success instead of surfacing a confusing Level Zero error.
-			PRINT("Memory ECC is already disabled on GPU {} (ECC not supported).\n", d->index);
-			return ZE_RESULT_SUCCESS;
-		}
-		// Enabling ECC on hardware that does not support it cannot succeed;
-		// fail gracefully with a clear message and a non-zero exit code.
-		ERR("Memory ECC configuration is not supported on GPU {}.\n", d->index);
-		return result;
+		// The device has no ECC or does not let ECC be changed, or the change itself failed.
+		return resolveRefusedMemoryEccChange(d, memoryEcc == 1);
 	}
 	if (result != ZE_RESULT_SUCCESS) {
 		ERR("Failed to set memory ECC state: 0x{:X} ({})\n", result, l0_error_to_string(result));

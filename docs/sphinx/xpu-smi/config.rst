@@ -108,6 +108,11 @@ Options
    Enable or disable memory ECC. ``0`` = disable, ``1`` = enable. A device reboot
    may be required for the change to take effect.
 
+   Some devices do not let memory ECC be changed, for example when it is always
+   on. On such a device, asking for the state it is already in succeeds and
+   asking for the other state fails. The pending memory ECC state in the
+   configuration output is then ``N/A``.
+
 .. option:: --pciedowngrade <0|1>
 
    Enable or disable PCIe generation downgrade. ``0`` = disable, ``1`` = enable.

@@ -29,6 +29,7 @@
 #include <streambuf>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 // Defined by the xpu-smi executable; cmds.h declares it extern.
@@ -61,6 +62,60 @@ void resetFakePowerState()
 	lastSetStandardLimitMw = 0;
 	cmdConfig::setConfigOption(configCmdType::POWERLIMIT, "", false);
 	cmdConfig::setConfigOption(configCmdType::POWERTYPE, "", false);
+}
+
+/** @brief What the fake Sysman ECC functions below report, and how often ECC was set. */
+struct FakeEcc
+{
+	ze_result_t availableResult = ZE_RESULT_SUCCESS;					/**< Returned by zesDeviceEccAvailable() */
+	ze_result_t configurableResult = ZE_RESULT_SUCCESS;					/**< Returned by zesDeviceEccConfigurable() */
+	ze_result_t stateResult = ZE_RESULT_SUCCESS;						/**< Returned by zesDeviceGetEccState() */
+	ze_result_t setStateResult = ZE_RESULT_SUCCESS;						/**< Returned by zesDeviceSetEccState() */
+	zes_device_ecc_state_t currentState = ZES_DEVICE_ECC_STATE_ENABLED; /**< Current state it reports */
+	zes_device_ecc_state_t pendingState = ZES_DEVICE_ECC_STATE_ENABLED; /**< Pending state it reports */
+	zes_structure_type_t stateStype{}; /**< Structure type zesDeviceGetEccState() was last given */
+	uint32_t setStateCalls = 0U;	   /**< Number of zesDeviceSetEccState() calls */
+	ze_bool_t available = true;		   /**< Availability zesDeviceEccAvailable() reports */
+	ze_bool_t configurable = true;	   /**< Configurability zesDeviceEccConfigurable() reports */
+	bool coreEccFlag = false;		   /**< Whether zeDeviceGetProperties() sets ZE_DEVICE_PROPERTY_FLAG_ECC */
+};
+
+/**
+ * @brief The state of the fake Sysman ECC functions, shared by every test case in this file.
+ * @return The fake ECC state.
+ */
+FakeEcc &fakeEcc()
+{
+	static FakeEcc state;
+	return state;
+}
+
+/** @brief Makes the fake Sysman report ECC that is on and can be changed, and clears the --memoryecc option. */
+void resetFakeEccState()
+{
+	fakeEcc() = FakeEcc{};
+	cmdConfig::setConfigOption(configCmdType::MEMORYECC, "", false);
+}
+
+/**
+ * @brief Makes the fake Sysman report ECC that is always on, and clears the --memoryecc option. Sysman then says ECC
+ *        is available but not configurable, reports no pending state, and refuses any change as unsupported.
+ */
+void fakeAlwaysOnEcc()
+{
+	resetFakeEccState();
+	fakeEcc().configurable = false;
+	fakeEcc().pendingState = ZES_DEVICE_ECC_STATE_UNAVAILABLE;
+}
+
+/**
+ * @brief The pending action Sysman reports with an ECC state.
+ * @return A warm card reset while the pending state differs from the current one, otherwise no action.
+ */
+zes_device_action_t fakeEccPendingAction()
+{
+	return fakeEcc().currentState == fakeEcc().pendingState ? ZES_DEVICE_ACTION_NONE
+															: ZES_DEVICE_ACTION_WARM_CARD_RESET;
 }
 
 } // namespace
@@ -157,20 +212,86 @@ ze_result_t zesPowerSetLimitsExt(zes_pwr_handle_t, uint32_t *pCount, zes_power_l
 	return ZE_RESULT_SUCCESS;
 }
 
+/**
+ * @brief Fake of zesDeviceEccAvailable(): reports the availability set in fakeEcc().
+ * @param[out] pAvailable Receives fakeEcc().available.
+ * @return fakeEcc().availableResult
+ */
 ze_result_t zesDeviceEccAvailable(zes_device_handle_t, ze_bool_t *pAvailable)
 {
 	if (pAvailable != nullptr) {
-		*pAvailable = true;
+		*pAvailable = fakeEcc().available;
 	}
+	return fakeEcc().availableResult;
+}
+
+/**
+ * @brief Fake of zesDeviceEccConfigurable(): reports the configurability set in fakeEcc().
+ * @param[out] pConfigurable Receives fakeEcc().configurable.
+ * @return fakeEcc().configurableResult
+ */
+ze_result_t zesDeviceEccConfigurable(zes_device_handle_t, ze_bool_t *pConfigurable)
+{
+	if (pConfigurable != nullptr) {
+		*pConfigurable = fakeEcc().configurable;
+	}
+	return fakeEcc().configurableResult;
+}
+
+/**
+ * @brief Fake of zesDeviceGetEccState(): reports the states set in fakeEcc() and records the structure type it is
+ *        given.
+ * @param[in,out] pState Receives the current and pending state and the pending action, also when the read fails.
+ * @return fakeEcc().stateResult
+ */
+ze_result_t zesDeviceGetEccState(zes_device_handle_t, zes_device_ecc_properties_t *pState)
+{
+	// Like Sysman, fill in the states even when the read fails.
+	if (pState != nullptr) {
+		fakeEcc().stateStype = pState->stype;
+		pState->currentState = fakeEcc().currentState;
+		pState->pendingState = fakeEcc().pendingState;
+		pState->pendingAction = fakeEccPendingAction();
+	}
+	return fakeEcc().stateResult;
+}
+
+/**
+ * @brief Fake of zesDeviceSetEccState(): counts the call and, unless fakeEcc().setStateResult is an error, makes the
+ *        requested state the pending one.
+ * @param[in]  newState Requested state.
+ * @param[out] pState   Receives the current and pending state and the pending action after the change.
+ * @return fakeEcc().setStateResult, or ZE_RESULT_ERROR_INVALID_NULL_POINTER for a null argument.
+ */
+ze_result_t zesDeviceSetEccState(zes_device_handle_t, const zes_device_ecc_desc_t *newState,
+								 zes_device_ecc_properties_t *pState)
+{
+	++fakeEcc().setStateCalls;
+	if (newState == nullptr || pState == nullptr) {
+		return ZE_RESULT_ERROR_INVALID_NULL_POINTER;
+	}
+	if (fakeEcc().setStateResult != ZE_RESULT_SUCCESS) {
+		return fakeEcc().setStateResult;
+	}
+	fakeEcc().pendingState = newState->state;
+	pState->currentState = fakeEcc().currentState;
+	pState->pendingState = fakeEcc().pendingState;
+	pState->pendingAction = fakeEccPendingAction();
 	return ZE_RESULT_SUCCESS;
 }
 
-ze_result_t zesDeviceGetEccState(zes_device_handle_t, zes_device_ecc_properties_t *pState)
+/**
+ * @brief Fake of zeDeviceGetProperties() for every core device handle in this binary: sets only the flags.
+ * @param[out] pDeviceProperties Receives ZE_DEVICE_PROPERTY_FLAG_ECC in flags if fakeEcc().coreEccFlag is set.
+ * @return ZE_RESULT_SUCCESS, or ZE_RESULT_ERROR_INVALID_NULL_POINTER for a null argument.
+ */
+ze_result_t zeDeviceGetProperties(ze_device_handle_t, ze_device_properties_t *pDeviceProperties)
 {
-	if (pState != nullptr) {
-		pState->currentState = ZES_DEVICE_ECC_STATE_ENABLED;
-		pState->pendingState = ZES_DEVICE_ECC_STATE_ENABLED;
+	if (pDeviceProperties == nullptr) {
+		return ZE_RESULT_ERROR_INVALID_NULL_POINTER;
 	}
+	pDeviceProperties->flags =
+		fakeEcc().coreEccFlag ? static_cast<ze_device_property_flags_t>(ZE_DEVICE_PROPERTY_FLAG_ECC) : 0U;
 	return ZE_RESULT_SUCCESS;
 }
 
@@ -311,6 +432,110 @@ public:
 	 */
 	[[nodiscard]] std::string text() const { return err.str(); }
 };
+
+/**
+ * @brief Captures stdout and stderr apart while alive. The default logger sinks write PRINT() to std::cout and ERR()
+ *        to std::cerr, so the buffers of those two streams are swapped for string buffers, and restored afterwards.
+ */
+class StreamCapture
+{
+	std::ostringstream out;
+	std::ostringstream err;
+	std::streambuf *savedOut;
+	std::streambuf *savedErr;
+
+public:
+	/** @brief Install the default logger sinks and send std::cout and std::cerr into this capture. */
+	StreamCapture() : savedOut(std::cout.rdbuf(out.rdbuf())), savedErr(std::cerr.rdbuf(err.rdbuf()))
+	{
+		Logger::instance().setSink(nullptr);
+	}
+	/** @brief Give std::cout and std::cerr their own buffers back. */
+	~StreamCapture()
+	{
+		std::cout.rdbuf(savedOut);
+		std::cerr.rdbuf(savedErr);
+	}
+	StreamCapture(const StreamCapture &) = delete;
+	StreamCapture &operator=(const StreamCapture &) = delete;
+	StreamCapture(StreamCapture &&) = delete;
+	StreamCapture &operator=(StreamCapture &&) = delete;
+
+	/**
+	 * @brief What was written to stdout so far.
+	 * @return The captured stdout text.
+	 */
+	[[nodiscard]] std::string stdoutText() const { return out.str(); }
+
+	/**
+	 * @brief What was written to stderr so far.
+	 * @return The captured stderr text.
+	 */
+	[[nodiscard]] std::string stderrText() const { return err.str(); }
+};
+
+/** @brief What one cmdConfig::setMemoryEcc() call returned, did and wrote. */
+struct MemoryEccRun
+{
+	ze_result_t result;		/**< Return value of cmdConfig::setMemoryEcc() */
+	uint32_t setStateCalls; /**< Number of zesDeviceSetEccState() calls it made */
+	std::string out;		/**< What it wrote to stdout */
+	std::string err;		/**< What it wrote to stderr */
+};
+
+/**
+ * @brief Runs `config --memoryecc VALUE` on GPU 0, a device backed by the fake Sysman ECC functions.
+ *
+ * The output is captured only during the call, so doctest's own reports of later checks stay on the console.
+ *
+ * @param[in] value Value of --memoryecc, "0" or "1".
+ * @return What cmdConfig::setMemoryEcc() returned, how often it set ECC, and what it wrote to stdout and stderr.
+ */
+MemoryEccRun runMemoryEcc(std::string value)
+{
+	cmdConfig::setConfigOption(configCmdType::MEMORYECC, std::move(value), true);
+	cmdConfig cmd;
+	device dev;
+	devInfo d{0, &dev, nullptr, fakeHandle<zes_device_handle_t>(1)};
+	const uint32_t callsBefore = fakeEcc().setStateCalls;
+	const StreamCapture capture;
+	const ze_result_t result = cmd.setMemoryEcc(&d);
+	return {result, fakeEcc().setStateCalls - callsBefore, capture.stdoutText(), capture.stderrText()};
+}
+
+/** @brief Printed when ECC that cannot be changed is already in the requested state, enabled. */
+constexpr std::string_view FIXED_ENABLED_KEPT =
+	"Memory ECC is already enabled on GPU 0 (it cannot be changed on this device).\n";
+
+/** @brief Printed when ECC that cannot be changed is already in the requested state, disabled. */
+constexpr std::string_view FIXED_DISABLED_KEPT =
+	"Memory ECC is already disabled on GPU 0 (it cannot be changed on this device).\n";
+
+/** @brief Printed when ECC that cannot be changed is enabled and the request was to disable it. */
+constexpr std::string_view FIXED_ENABLED_REFUSED = "[Error] Memory ECC configuration is not supported on GPU 0: "
+												   "memory ECC is enabled and cannot be changed on this device.\n";
+
+/** @brief Printed when ECC that cannot be changed is disabled and the request was to enable it. */
+constexpr std::string_view FIXED_DISABLED_REFUSED = "[Error] Memory ECC configuration is not supported on GPU 0: "
+													"memory ECC is disabled and cannot be changed on this device.\n";
+
+/** @brief Printed when a device without ECC is asked to disable it. */
+constexpr std::string_view NO_ECC_KEPT = "Memory ECC is already disabled on GPU 0 (ECC not supported).\n";
+
+/**
+ * @brief Printed when a memory ECC change is refused without a more specific reason: there is no ECC to enable, the
+ *        state cannot be read or is unknown, ECC can be changed but the change failed, or another state is pending.
+ */
+constexpr std::string_view NOT_SUPPORTED = "[Error] Memory ECC configuration is not supported on GPU 0.\n";
+
+/** @brief Printed when the ECC state cannot be read without root privileges. */
+constexpr std::string_view NEEDS_ROOT =
+	"[Error] Insufficient permissions to change memory ECC on GPU 0. Root privileges are required.\n";
+
+/** @brief Printed when ECC that can be changed was set to be disabled. */
+constexpr std::string_view CHANGED_TO_DISABLED =
+	"Successfully disabled ECC memory setting on GPU 0 \n"
+	"Please perform Warm reset of the card for the change to take effect.\n";
 
 /**
  * @brief Runs `xpu-smi config OPTIONS...`. The parsed options are kept where the config setters read them.
@@ -1064,5 +1289,216 @@ TEST_SUITE("cmdConfig::checkColdResetPreconditions")
 		resetFakeSystem(SlotPowerSupport::Unknown, false, false).slot.rootPortBdf.clear();
 		checkStopsFirst(ZE_RESULT_ERROR_UNKNOWN,
 						"[Error] Cold reset aborted: could not find the PCIe root port above GPU 3 (0000:07:00.0).\n");
+	}
+}
+
+// GSD-14344: a device can keep ECC always on. Sysman then says ECC is available but not configurable, reports no
+// pending state, and refuses any change as unsupported. Disabling ECC was reported as already done, enabling it
+// failed, and config showed a pending state as if ECC could be changed.
+TEST_SUITE("cmdConfig::setMemoryEcc")
+{
+	TEST_CASE("disabling ECC that is always on fails instead of being reported as done")
+	{
+		// Sysman reports no pending state, or the current state as pending.
+		for (const zes_device_ecc_state_t pending : {ZES_DEVICE_ECC_STATE_UNAVAILABLE, ZES_DEVICE_ECC_STATE_ENABLED}) {
+			CAPTURE(pending);
+			fakeAlwaysOnEcc();
+			fakeEcc().pendingState = pending;
+			const MemoryEccRun run = runMemoryEcc("0");
+			CHECK(run.result == ZE_RESULT_ERROR_UNSUPPORTED_FEATURE);
+			CHECK(run.err == FIXED_ENABLED_REFUSED);
+			CHECK_MESSAGE(run.out.empty(), run.out);
+			CHECK(run.setStateCalls == 0U);
+		}
+	}
+
+	TEST_CASE("enabling ECC that is always on reports it as already enabled")
+	{
+		for (const zes_device_ecc_state_t pending : {ZES_DEVICE_ECC_STATE_UNAVAILABLE, ZES_DEVICE_ECC_STATE_ENABLED}) {
+			CAPTURE(pending);
+			fakeAlwaysOnEcc();
+			fakeEcc().pendingState = pending;
+			const MemoryEccRun run = runMemoryEcc("1");
+			CHECK(run.result == ZE_RESULT_SUCCESS);
+			CHECK(run.out == FIXED_ENABLED_KEPT);
+			CHECK_MESSAGE(run.err.empty(), run.err);
+			CHECK(run.setStateCalls == 0U);
+			CHECK(fakeEcc().stateStype == ZES_STRUCTURE_TYPE_DEVICE_ECC_PROPERTIES);
+		}
+	}
+
+	TEST_CASE("ECC that is always off: disabling reports it as already disabled, enabling fails")
+	{
+		for (const zes_device_ecc_state_t pending : {ZES_DEVICE_ECC_STATE_UNAVAILABLE, ZES_DEVICE_ECC_STATE_DISABLED}) {
+			CAPTURE(pending);
+			fakeAlwaysOnEcc();
+			fakeEcc().currentState = ZES_DEVICE_ECC_STATE_DISABLED;
+			fakeEcc().pendingState = pending;
+			const MemoryEccRun disable = runMemoryEcc("0");
+			CHECK(disable.result == ZE_RESULT_SUCCESS);
+			CHECK(disable.out == FIXED_DISABLED_KEPT);
+			CHECK_MESSAGE(disable.err.empty(), disable.err);
+			const MemoryEccRun enable = runMemoryEcc("1");
+			CHECK(enable.result == ZE_RESULT_ERROR_UNSUPPORTED_FEATURE);
+			CHECK(enable.err == FIXED_DISABLED_REFUSED);
+			CHECK_MESSAGE(enable.out.empty(), enable.out);
+			CHECK(disable.setStateCalls + enable.setStateCalls == 0U);
+		}
+	}
+
+	TEST_CASE("a device without ECC still takes disabling as done and refuses enabling")
+	{
+		// Sysman either says ECC is not available or does not implement the query.
+		for (const ze_result_t probeResult : {ZE_RESULT_SUCCESS, ZE_RESULT_ERROR_UNSUPPORTED_FEATURE}) {
+			CAPTURE(probeResult);
+			resetFakeEccState();
+			fakeEcc().availableResult = probeResult;
+			fakeEcc().available = false;
+			fakeEcc().configurableResult = probeResult;
+			fakeEcc().configurable = false;
+			const MemoryEccRun disable = runMemoryEcc("0");
+			CHECK(disable.result == ZE_RESULT_SUCCESS);
+			CHECK(disable.out == NO_ECC_KEPT);
+			CHECK_MESSAGE(disable.err.empty(), disable.err);
+			const MemoryEccRun enable = runMemoryEcc("1");
+			CHECK(enable.result == ZE_RESULT_ERROR_UNSUPPORTED_FEATURE);
+			CHECK(enable.err == NOT_SUPPORTED);
+			CHECK_MESSAGE(enable.out.empty(), enable.out);
+			CHECK(disable.setStateCalls + enable.setStateCalls == 0U);
+		}
+	}
+
+	TEST_CASE("without root privileges a change is refused instead of reported as done")
+	{
+		for (const std::string value : {"0", "1"}) {
+			CAPTURE(value);
+			resetFakeEccState();
+			fakeEcc().availableResult = ZE_RESULT_ERROR_INSUFFICIENT_PERMISSIONS;
+			fakeEcc().configurableResult = ZE_RESULT_ERROR_INSUFFICIENT_PERMISSIONS;
+			const MemoryEccRun run = runMemoryEcc(value);
+			CHECK(run.result == ZE_RESULT_ERROR_INSUFFICIENT_PERMISSIONS);
+			// Only the lines of the HAL's two failed checks come before it.
+			CHECK_MESSAGE(run.err.ends_with(NEEDS_ROOT), run.err);
+			CHECK_MESSAGE(countOf(run.err, "\n") == 3U, run.err);
+			CHECK_MESSAGE(run.out.empty(), run.out);
+			CHECK(run.setStateCalls == 0U);
+		}
+	}
+
+	TEST_CASE("an ECC state that cannot be read is not taken as the requested state")
+	{
+		// Sysman fills in the states even when it fails to read them. An unsupported read on a device that has ECC
+		// does not mean the device has no ECC.
+		for (const ze_result_t readResult : {ZE_RESULT_ERROR_UNKNOWN, ZE_RESULT_ERROR_UNSUPPORTED_FEATURE}) {
+			for (const std::string value : {"0", "1"}) {
+				CAPTURE(readResult);
+				CAPTURE(value);
+				fakeAlwaysOnEcc();
+				fakeEcc().stateResult = readResult;
+				fakeEcc().currentState = value == "1" ? ZES_DEVICE_ECC_STATE_ENABLED : ZES_DEVICE_ECC_STATE_DISABLED;
+				const MemoryEccRun run = runMemoryEcc(value);
+				CHECK(run.result == ZE_RESULT_ERROR_UNSUPPORTED_FEATURE);
+				// Only the line of the HAL's failed read comes before it.
+				CHECK_MESSAGE(run.err.ends_with(NOT_SUPPORTED), run.err);
+				CHECK_MESSAGE(countOf(run.err, "\n") == 2U, run.err);
+				CHECK_MESSAGE(run.out.empty(), run.out);
+			}
+		}
+	}
+
+	TEST_CASE("a change that fails on ECC that can be changed is not reported as done")
+	{
+		// Sysman also answers unsupported when the change itself fails.
+		for (const std::string value : {"0", "1"}) {
+			CAPTURE(value);
+			resetFakeEccState();
+			fakeEcc().setStateResult = ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
+			const MemoryEccRun run = runMemoryEcc(value);
+			CHECK(run.result == ZE_RESULT_ERROR_UNSUPPORTED_FEATURE);
+			CHECK(run.setStateCalls == 1U);
+			// Only the line of the HAL's failed change comes before it.
+			CHECK_MESSAGE(run.err.ends_with(NOT_SUPPORTED), run.err);
+			CHECK_MESSAGE(countOf(run.err, "\n") == 2U, run.err);
+			CHECK_MESSAGE(run.out.empty(), run.out);
+		}
+	}
+
+	TEST_CASE("ECC with another state pending is not reported as already in the requested state")
+	{
+		// The configurability check fails, so the change is refused, while an earlier change to disabled is pending.
+		for (const std::string value : {"0", "1"}) {
+			CAPTURE(value);
+			resetFakeEccState();
+			fakeEcc().configurableResult = ZE_RESULT_ERROR_UNKNOWN;
+			fakeEcc().pendingState = ZES_DEVICE_ECC_STATE_DISABLED;
+			const MemoryEccRun run = runMemoryEcc(value);
+			CHECK(run.result == ZE_RESULT_ERROR_UNSUPPORTED_FEATURE);
+			CHECK(run.setStateCalls == 0U);
+			// Only the line of the HAL's failed check comes before it.
+			CHECK_MESSAGE(run.err.ends_with(NOT_SUPPORTED), run.err);
+			CHECK_MESSAGE(countOf(run.err, "\n") == 2U, run.err);
+			CHECK_MESSAGE(run.out.empty(), run.out);
+		}
+	}
+
+	TEST_CASE("an ECC state reported as unavailable is not taken as disabled")
+	{
+		fakeAlwaysOnEcc();
+		fakeEcc().currentState = ZES_DEVICE_ECC_STATE_UNAVAILABLE;
+		const MemoryEccRun run = runMemoryEcc("0");
+		CHECK(run.result == ZE_RESULT_ERROR_UNSUPPORTED_FEATURE);
+		CHECK(run.err == NOT_SUPPORTED);
+		CHECK_MESSAGE(run.out.empty(), run.out);
+	}
+
+	TEST_CASE("a device that lets ECC be changed still gets the change")
+	{
+		resetFakeEccState();
+		const MemoryEccRun run = runMemoryEcc("0");
+		CHECK(run.result == ZE_RESULT_SUCCESS);
+		CHECK(run.setStateCalls == 1U);
+		CHECK(run.out == CHANGED_TO_DISABLED);
+		CHECK_MESSAGE(run.err.empty(), run.err);
+	}
+}
+
+TEST_SUITE("cmdConfig::buildDeviceConfigJson memory ECC")
+{
+	TEST_CASE("no pending ECC state is shown when ECC cannot be changed")
+	{
+		fakeAlwaysOnEcc();
+		// Even when Sysman reports one.
+		fakeEcc().pendingState = ZES_DEVICE_ECC_STATE_ENABLED;
+		device dev;
+		devInfo info{0, &dev, nullptr, fakeHandle<zes_device_handle_t>(1)};
+		const auto json = nlohmann::json::parse(cmdConfig::buildDeviceConfigJson(&info, 0));
+		CHECK(json.at("memory_ecc_current_state") == "enabled");
+		CHECK(json.at("memory_ecc_pending_state") == "N/A");
+	}
+
+	TEST_CASE("the pending ECC state is shown when ECC can be changed")
+	{
+		resetFakeEccState();
+		fakeEcc().pendingState = ZES_DEVICE_ECC_STATE_DISABLED;
+		device dev;
+		devInfo info{0, &dev, nullptr, fakeHandle<zes_device_handle_t>(1)};
+		const auto json = nlohmann::json::parse(cmdConfig::buildDeviceConfigJson(&info, 0));
+		CHECK(json.at("memory_ecc_current_state") == "enabled");
+		CHECK(json.at("memory_ecc_pending_state") == "disabled");
+	}
+
+	TEST_CASE("only the current ECC state is shown when it comes from the core device properties")
+	{
+		for (const bool coreEccFlag : {true, false}) {
+			CAPTURE(coreEccFlag);
+			resetFakeEccState();
+			fakeEcc().availableResult = ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
+			fakeEcc().coreEccFlag = coreEccFlag;
+			device dev;
+			devInfo info{0, &dev, fakeHandle<ze_device_handle_t>(3), fakeHandle<zes_device_handle_t>(1)};
+			const auto json = nlohmann::json::parse(cmdConfig::buildDeviceConfigJson(&info, 0));
+			CHECK(json.at("memory_ecc_current_state") == (coreEccFlag ? "enabled" : "disabled"));
+			CHECK(json.at("memory_ecc_pending_state") == "N/A");
+		}
 	}
 }
