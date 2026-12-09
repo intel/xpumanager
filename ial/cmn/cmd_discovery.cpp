@@ -1114,6 +1114,26 @@ ze_result_t cmdDiscovery::vendorName(devInfo *d, std::string *outputLine)
 	}
 
 	*outputLine = zesDevProp.vendorName;
+	if (!outputLine->empty()) {
+		return ZE_RESULT_SUCCESS;
+	}
+
+	// Some Sysman implementations leave vendorName empty:
+	// derive it from the PCI vendor ID instead.
+	uint32_t vendorId = zesDevProp.core.vendorId;
+	if (vendorId == 0 && d->deviceHdl != nullptr) {
+		ze_device_properties_t zeDevProp = {};
+		if (d->dev->getDevProps(d->deviceHdl, &zeDevProp) == ZE_RESULT_SUCCESS) {
+			vendorId = zeDevProp.vendorId;
+		}
+	}
+
+	constexpr uint32_t intelVendorId = 0x8086;
+	if (vendorId == intelVendorId) {
+		*outputLine = "Intel(R) Corporation";
+	} else if (vendorId != 0) {
+		*outputLine = xpum::compat::format("0x{:X}", vendorId);
+	}
 
 	return ZE_RESULT_SUCCESS;
 }
