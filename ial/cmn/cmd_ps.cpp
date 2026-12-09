@@ -687,6 +687,129 @@ CommandPlan cmdPs::needs(std::span<char *const> cmdArgs) const
 	return {.driver = DriverMode::NoEngines};
 }
 
+namespace {
+
+/** One sample of the processes on the selected devices. */
+struct ProcessSample
+{
+	ze_result_t status{};
+	nlohmann::ordered_json procs = nlohmann::ordered_json::array(); ///< device_util_by_proc_list, narrowed
+};
+
+/**
+ * @brief Samples the processes of @p deviceList over one PS_SAMPLE_WINDOW.
+ *
+ * @param[in] deviceList  The devices to list processes of.
+ * @param[in] gpuPciAddrs Every GPU listed, to tell idle runtime contexts apart.
+ * @param[in] showAll     Keep idle runtime contexts (--all).
+ * @param[in] groups      The column groups shown; EU is sampled only when they include eu.
+ *
+ * @retval {ZE_RESULT_SUCCESS, procs} The processes, each narrowed to @p groups.
+ * @retval {error, {}}                The first error listing a device's processes.
+ */
+[[nodiscard]] ProcessSample collectProcesses(const std::vector<devInfo> &deviceList,
+											 const std::unordered_set<std::string> &gpuPciAddrs, bool showAll,
+											 PsMetricGroup groups)
+{
+	std::vector<psInfo> psInfoList;
+	const bool sampleEu = hasGroup(groups, PsMetricGroup::Eu);
+	// -- Phase 1: take the fdinfo before-snapshot --
+	// One /proc walk serves every device: each walk reads every process's fds, so a
+	// walk per device would repeat that for each GPU.
+	const fdinfo::DeviceSnapshots fdBefore = fdinfo::captureAll();
+
+	const ProcessFacts processFacts{gpuPciAddrs};
+
+	// -- Phase 2: measurement window --
+	xpum::watchdog::sleepFor(PS_SAMPLE_WINDOW);
+	const fdinfo::DeviceSnapshots fdAfterAll = fdinfo::captureAll();
+
+	// -- Phase 3a: collect processes, apply fdinfo deltas (sequential) --
+	// Only startIdx/count/utilMap are carried forward to Phase 3c.
+	struct DevData
+	{
+		std::size_t startIdx;
+		std::size_t count; ///< Number of psInfo entries added for this device.
+		fdinfo::PidUtilMap utilMap;
+	};
+	std::vector<DevData> devData;
+	devData.reserve(deviceList.size());
+
+	ze_result_t firstError = ZE_RESULT_SUCCESS;
+	for (std::size_t i = 0; i < deviceList.size(); ++i) {
+		const auto &dev = deviceList[i];
+
+		const std::size_t startIdx = psInfoList.size();
+		const auto devResult = cmdPs::getProcessList(&dev, psInfoList);
+		if (isFatalPsError(devResult) && firstError == ZE_RESULT_SUCCESS) {
+			firstError = devResult;
+		}
+
+		const std::string pci = devPciAddr(dev);
+		const auto &fdBeforeDev = fdinfo::snapshotsFor(fdBefore, pci);
+		const auto &fdAfter = fdinfo::snapshotsFor(fdAfterAll, pci);
+		if (!showAll) {
+			cmdPs::dropIdleRuntimeContexts(psInfoList, startIdx, fdBeforeDev, fdAfter, processFacts,
+										   cmdPs::deviceMemKiB(&dev));
+		}
+		const std::size_t count = psInfoList.size() - startIdx;
+		auto utilMap = fdinfo::delta(fdBeforeDev, fdAfter);
+
+		// Store per-process engine utilisation and fill missing engines bitmask.
+		std::span<psInfo> devProcs = std::span{psInfoList}.subspan(startIdx, count);
+		for (auto &proc : devProcs) {
+			if (const auto it = utilMap.find(proc.processId); it != utilMap.end()) {
+				proc.util = fdinfo::toProcUtil(it->second);
+			}
+			if (proc.engines == 0) {
+				for (const auto &snap : fdAfter) {
+					if (snap.pid == proc.processId) {
+						proc.engines = fdinfo::enginesFromSnapshot(snap);
+						break;
+					}
+				}
+			}
+		}
+
+		devData.push_back({startIdx, count, std::move(utilMap)});
+	}
+
+	// -- Phase 3b: EU collection in parallel across devices --
+	// HAL serialises same-device access via per-device mutexes and the
+	// global metricMutex guards euMetricDisabledDevices, so different devices
+	// can collect concurrently.  Total wall-clock cost is
+	// max(EU_MONITOR_PERIOD) about 100 ms regardless of device count.
+	// Skipped when --metrics leaves out eu: the OA stream is opened only for what is shown.
+	std::vector<std::future<std::optional<EuMetricsData>>> euFutures;
+	euFutures.reserve(deviceList.size());
+	for (const auto &dev : deviceList) {
+		if (sampleEu) {
+			euFutures.push_back(std::async(std::launch::async, collectEuMetrics, std::cref(dev)));
+		}
+	}
+
+	// -- Phase 3c: apply EU proportional attribution --
+	for (std::size_t i = 0; i < euFutures.size(); ++i) {
+		const auto maybeEu = euFutures[i].get();
+		// Span is bounded to this device's entries only; an unbounded subspan
+		// would let the same-PID cross-device overwrite a later device's rows.
+		std::span<psInfo> devProcs = std::span{psInfoList}.subspan(devData[i].startIdx, devData[i].count);
+		applyDeviceEu(devProcs, maybeEu, devData[i].utilMap);
+	}
+
+	if (firstError != ZE_RESULT_SUCCESS) {
+		DBG("Failed to get process information. Returned with error: {}\n", firstError);
+		return {.status = firstError, .procs = {}};
+	}
+	ProcessSample sample{};
+	for (const auto &proc : psInfoList) {
+		sample.procs.push_back(cmdPs::selectMetricGroups(proc, groups));
+	}
+	return sample;
+}
+
+} // namespace
+
 /**
  * @brief Executes the ps run.
  *
@@ -728,6 +851,15 @@ int cmdPs::run(arg_struct *args)
 		return result;
 	}
 
+	// Idle runtime contexts are told apart by the other GPUs a process holds, so
+	// count every GPU listed, not only the ones --device selected.
+	std::vector<devInfo> allDevices;
+	if (psCmds[psCmdType::PS_DEVICE].enabled && args->sm.findDevice("", &allDevices) != ZE_RESULT_SUCCESS) {
+		allDevices.clear();
+	}
+	const std::unordered_set<std::string> gpuPciAddrs =
+		devPciAddrs(psCmds[psCmdType::PS_DEVICE].enabled ? allDevices : deviceList);
+
 	// Captured before the first fdinfo walk, so it marks when sampling started, not the end of
 	// the 200 ms window.
 	std::optional<std::string> ts;
@@ -735,114 +867,19 @@ int cmdPs::run(arg_struct *args)
 		ts = formatTimestamp(std::chrono::system_clock::now());
 	}
 
-	std::vector<psInfo> psInfoList;
-	auto jsonObj = std::make_unique<nlohmann::ordered_json>();
-
-	if (!deviceList.empty()) {
-		// ── Phase 1: take the fdinfo before-snapshot ─────────────────────────────
-		// One /proc walk serves every device: each walk reads every process's fds, so a
-		// walk per device would repeat that for each GPU.
-		const fdinfo::DeviceSnapshots fdBefore = fdinfo::captureAll();
-
-		// Idle runtime contexts are told apart by the other GPUs a process holds, so
-		// count every GPU listed, not only the ones --device selected.
-		std::vector<devInfo> allDevices;
-		if (psCmds[psCmdType::PS_DEVICE].enabled && args->sm.findDevice("", &allDevices) != ZE_RESULT_SUCCESS) {
-			allDevices.clear();
-		}
-		const ProcessFacts processFacts{devPciAddrs(psCmds[psCmdType::PS_DEVICE].enabled ? allDevices : deviceList)};
-
-		// ── Phase 2: measurement window ──────────────────────────────────────────
-		xpum::watchdog::sleepFor(PS_SAMPLE_WINDOW);
-		const fdinfo::DeviceSnapshots fdAfterAll = fdinfo::captureAll();
-
-		// ── Phase 3a: collect processes, apply fdinfo deltas (sequential) ────────
-		// Only startIdx/count/utilMap are carried forward to Phase 3c.
-		struct DevData
-		{
-			std::size_t startIdx;
-			std::size_t count; ///< Number of psInfo entries added for this device.
-			fdinfo::PidUtilMap utilMap;
-		};
-		std::vector<DevData> devData;
-		devData.reserve(deviceList.size());
-
-		ze_result_t firstError = ZE_RESULT_SUCCESS;
-		for (std::size_t i = 0; i < deviceList.size(); ++i) {
-			const auto &dev = deviceList[i];
-
-			const std::size_t startIdx = psInfoList.size();
-			const auto devResult = getProcessList(&dev, psInfoList);
-			if (isFatalPsError(devResult) && firstError == ZE_RESULT_SUCCESS) {
-				firstError = devResult;
-			}
-
-			const std::string pci = devPciAddr(dev);
-			const auto &fdBeforeDev = fdinfo::snapshotsFor(fdBefore, pci);
-			const auto &fdAfter = fdinfo::snapshotsFor(fdAfterAll, pci);
-			if (!psCmds[psCmdType::PS_ALL].enabled) {
-				dropIdleRuntimeContexts(psInfoList, startIdx, fdBeforeDev, fdAfter, processFacts, deviceMemKiB(&dev));
-			}
-			const std::size_t count = psInfoList.size() - startIdx;
-			auto utilMap = fdinfo::delta(fdBeforeDev, fdAfter);
-
-			// Store per-process engine utilisation and fill missing engines bitmask.
-			std::span<psInfo> devProcs = std::span{psInfoList}.subspan(startIdx, count);
-			for (auto &proc : devProcs) {
-				if (const auto it = utilMap.find(proc.processId); it != utilMap.end()) {
-					proc.util = fdinfo::toProcUtil(it->second);
-				}
-				if (proc.engines == 0) {
-					for (const auto &snap : fdAfter) {
-						if (snap.pid == proc.processId) {
-							proc.engines = fdinfo::enginesFromSnapshot(snap);
-							break;
-						}
-					}
-				}
-			}
-
-			devData.push_back({startIdx, count, std::move(utilMap)});
-		}
-
-		// ── Phase 3b: EU collection in parallel across devices ────────────────────
-		// HAL serialises same-device access via per-device mutexes and the
-		// global metricMutex guards euMetricDisabledDevices, so different devices
-		// can collect concurrently.  Total wall-clock cost is
-		// max(EU_MONITOR_PERIOD) ≈ 100 ms regardless of device count.
-		// Skipped when --metrics leaves out eu: the OA stream is opened only for what is shown.
-		const bool sampleEu = hasGroup(groups, PsMetricGroup::Eu);
-		std::vector<std::future<std::optional<EuMetricsData>>> euFutures;
-		euFutures.reserve(deviceList.size());
-		for (const auto &dev : deviceList) {
-			if (sampleEu) {
-				euFutures.push_back(std::async(std::launch::async, collectEuMetrics, std::cref(dev)));
-			}
-		}
-
-		// ── Phase 3c: apply EU proportional attribution ───────────────────────────
-		for (std::size_t i = 0; i < euFutures.size(); ++i) {
-			const auto maybeEu = euFutures[i].get();
-			// Span is bounded to this device's entries only; an unbounded subspan
-			// would let the same-PID cross-device overwrite a later device's rows.
-			std::span<psInfo> devProcs = std::span{psInfoList}.subspan(devData[i].startIdx, devData[i].count);
-			applyDeviceEu(devProcs, maybeEu, devData[i].utilMap);
-		}
-
-		if (firstError != ZE_RESULT_SUCCESS) {
-			DBG("Failed to get process information. Returned with error: {}\n", firstError);
-			return firstError;
-		}
-		auto &procs = (*jsonObj)["device_util_by_proc_list"] = nlohmann::ordered_json::array();
-		for (const auto &proc : psInfoList) {
-			procs.push_back(selectMetricGroups(proc, groups));
-		}
+	nlohmann::ordered_json jsonObj;
+	if (deviceList.empty()) {
+		jsonObj["error"] = "device not found";
+		jsonObj["errno"] = ZE_RESULT_ERROR_UNINITIALIZED;
 	} else {
-		(*jsonObj)["error"] = "device not found";
-		(*jsonObj)["errno"] = ZE_RESULT_ERROR_UNINITIALIZED;
+		auto sample = collectProcesses(deviceList, gpuPciAddrs, psCmds[psCmdType::PS_ALL].enabled, groups);
+		if (sample.status != ZE_RESULT_SUCCESS) {
+			return sample.status;
+		}
+		jsonObj["device_util_by_proc_list"] = std::move(sample.procs);
 	}
 
-	printOutput(*jsonObj, psCmds[psCmdType::PS_JSON].enabled, ts, groups);
+	printOutput(jsonObj, psCmds[psCmdType::PS_JSON].enabled, ts, groups);
 
 	return result;
 }
