@@ -2846,7 +2846,7 @@ ze_result_t cmdStats::listOfflinePages(devInfo *device, nlohmann::ordered_json &
  * covers every requested device and a consumer can tell "reporting unavailable" apart
  * from "zero offline pages" — the two are indistinguishable if the entry is omitted.
  *
- * "supported" is added only for ZE_RESULT_ERROR_UNSUPPORTED_FEATURE: a genuine fault
+ * "supported" is added only when pageOfflineUnavailable() holds: a genuine fault
  * (lost device, bad argument) says nothing about whether the feature exists, and
  * claiming otherwise would mislead.
  *
@@ -2859,7 +2859,7 @@ void cmdStats::annotateOfflinePagesFailure(ze_result_t result, nlohmann::ordered
 	if (result == ZE_RESULT_SUCCESS) {
 		return;
 	}
-	if (result == ZE_RESULT_ERROR_UNSUPPORTED_FEATURE) {
+	if (pageOfflineUnavailable(result)) {
 		deviceJson["supported"] = false;
 	}
 	deviceJson["error"] = l0_error_to_string(result);
@@ -2869,9 +2869,9 @@ void cmdStats::annotateOfflinePagesFailure(ze_result_t result, nlohmann::ordered
 /**
  * @brief Fold per-device offline-page results into an exit status and one notice
  *
- * An unsupported answer is a capability statement rather than a per-device fault, so
- * it is summarised once for the whole command instead of once per device — the original
- * defect reported two error lines for every device on the system.
+ * An unavailable capability (see pageOfflineUnavailable()) is a statement about the
+ * device, kernel or driver rather than a per-device fault, so it is summarised once for
+ * the whole command instead of once per device.
  *
  * @param [in] deviceResults Status for each queried device, in query order
  * @return OfflinePagesOutcome exit status plus the notice to emit (empty if none)
@@ -2879,35 +2879,30 @@ void cmdStats::annotateOfflinePagesFailure(ze_result_t result, nlohmann::ordered
 OfflinePagesOutcome cmdStats::summarizeOfflinePages(const std::vector<ze_result_t> &deviceResults)
 {
 	OfflinePagesOutcome outcome;
-	size_t unsupportedCount = 0;
 
-	for (const ze_result_t result : deviceResults) {
-		if (result == ZE_RESULT_SUCCESS) {
-			continue;
-		}
-		if (outcome.exitResult == ZE_RESULT_SUCCESS) {
-			outcome.exitResult = result;
-		}
-		if (result == ZE_RESULT_ERROR_UNSUPPORTED_FEATURE) {
-			unsupportedCount++;
-		}
+	const auto failed = [](ze_result_t result) { return result != ZE_RESULT_SUCCESS; };
+	if (const auto failure = std::ranges::find_if(deviceResults, failed); failure != deviceResults.end()) {
+		outcome.exitResult = *failure;
 	}
 
-	if (unsupportedCount == 0) {
+	const auto firstUnavailable = std::ranges::find_if(deviceResults, pageOfflineUnavailable);
+	if (firstUnavailable == deviceResults.end()) {
 		return outcome;
 	}
 
-	if (unsupportedCount == deviceResults.size()) {
+	const auto unavailableCount = static_cast<size_t>(std::ranges::count_if(deviceResults, pageOfflineUnavailable));
+	if (unavailableCount == deviceResults.size()) {
 		// Every device agreed, so report the capability once and include the status code
-		// so the outcome stays diagnosable without enabling debug logging.
-		outcome.summaryMessage = xpum::compat::format(
-			"Offline memory page reporting is not supported on this device or driver: "
-			"0x{:X} ({}).\n",
-			ZE_RESULT_ERROR_UNSUPPORTED_FEATURE, l0_error_to_string(ZE_RESULT_ERROR_UNSUPPORTED_FEATURE));
+		// so the outcome stays diagnosable without enabling debug logging. Devices on one
+		// host share a driver and kernel, so the first device's code stands for all of them.
+		outcome.summaryMessage =
+			xpum::compat::format("Offline memory page reporting is not supported on this device or driver: "
+								 "0x{:X} ({}).\n",
+								 *firstUnavailable, l0_error_to_string(*firstUnavailable));
 	} else {
 		outcome.summaryMessage =
 			xpum::compat::format("Offline memory page reporting is not supported on {} of {} selected devices.\n",
-								 unsupportedCount, deviceResults.size());
+								 unavailableCount, deviceResults.size());
 	}
 
 	return outcome;
@@ -2943,9 +2938,9 @@ ze_result_t cmdStats::runListOfflinePages(std::vector<devInfo> &deviceList, Prin
 
 		if (result != ZE_RESULT_SUCCESS) {
 			annotateOfflinePagesFailure(result, deviceJson);
-			// An unsupported answer is summarised once after the loop; anything else is a
+			// An unavailable capability is summarised once after the loop; anything else is a
 			// real fault and is worth naming the device it happened on.
-			if (result != ZE_RESULT_ERROR_UNSUPPORTED_FEATURE) {
+			if (!pageOfflineUnavailable(result)) {
 				ERR("Failed to list offline pages for device {}: 0x{:X} ({})\n", device.index, result,
 					l0_error_to_string(result));
 			}

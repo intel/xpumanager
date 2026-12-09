@@ -23,10 +23,12 @@
  *  - print(): array input renders one section per device
  *  - print(): nullptr input is a no-op
  *  - print(): an annotated failure entry never renders a bogus page table
- *  - annotateOfflinePagesFailure(): "supported" only for UNSUPPORTED_FEATURE; error
- *    name + hex code for every failure; success leaves the entry untouched
+ *  - pageOfflineUnavailable(): UNSUPPORTED_FEATURE and NOT_AVAILABLE only
+ *  - annotateOfflinePagesFailure(): "supported" only for an unavailable capability;
+ *    error name + hex code for every failure; success leaves the entry untouched
  *  - summarizeOfflinePages(): exit status is the first failure and SUCCESS only when
- *    all devices succeed; the unsupported notice is emitted once, not per device
+ *    all devices succeed; the unsupported notice is emitted once, not per device,
+ *    and carries the code the devices actually returned
  */
 
 // The clang-tidy CI step builds its compilation database from a default-options
@@ -269,6 +271,14 @@ TEST_CASE("OfflinePagesTextPrinter: mixed array of ok and unsupported devices")
 	CHECK(out.find('%') == std::string::npos);
 }
 
+// --- pageOfflineUnavailable --------------------------------------------------
+
+// A kernel without a bad-page list (NOT_AVAILABLE) is the same capability gap as a driver
+// that gates the feature, so both are summarised rather than reported per device.
+static_assert(pageOfflineUnavailable(ZE_RESULT_ERROR_UNSUPPORTED_FEATURE));
+static_assert(pageOfflineUnavailable(ZE_RESULT_ERROR_NOT_AVAILABLE));
+static_assert(!pageOfflineUnavailable(ZE_RESULT_ERROR_DEVICE_LOST));
+
 // --- annotateOfflinePagesFailure ---------------------------------------------
 
 TEST_CASE("annotateOfflinePagesFailure: unsupported marks supported=false with code")
@@ -283,6 +293,19 @@ TEST_CASE("annotateOfflinePagesFailure: unsupported marks supported=false with c
 	CHECK(device["supported"].get<bool>() == false);
 	CHECK(device["error"].get<std::string>() == "ZE_RESULT_ERROR_UNSUPPORTED_FEATURE");
 	CHECK(device["error_code"].get<std::string>() == "0x78000003");
+}
+
+TEST_CASE("annotateOfflinePagesFailure: a kernel without a bad-page list marks supported=false")
+{
+	// The driver answers NOT_AVAILABLE when the kernel exposes no bad-page list, which is
+	// what JSON consumers are told to detect through "supported".
+	nlohmann::ordered_json device;
+	cmdStats::annotateOfflinePagesFailure(ZE_RESULT_ERROR_NOT_AVAILABLE, device);
+
+	REQUIRE(device.contains("supported"));
+	CHECK(device["supported"].get<bool>() == false);
+	CHECK(device["error"].get<std::string>() == "ZE_RESULT_ERROR_NOT_AVAILABLE");
+	CHECK(device["error_code"].get<std::string>() == "0x70010001");
 }
 
 TEST_CASE("annotateOfflinePagesFailure: device identity survives annotation")
@@ -363,6 +386,19 @@ TEST_CASE("summarizeOfflinePages: single unsupported device still reports once")
 
 	CHECK(out.exitResult == ZE_RESULT_ERROR_UNSUPPORTED_FEATURE);
 	CHECK(out.summaryMessage.find("not supported on this device or driver") != std::string::npos);
+	CHECK(std::count(out.summaryMessage.begin(), out.summaryMessage.end(), '\n') == 1);
+}
+
+TEST_CASE("summarizeOfflinePages: all devices without a bad-page list report one notice with that code")
+{
+	const OfflinePagesOutcome out =
+		cmdStats::summarizeOfflinePages({ZE_RESULT_ERROR_NOT_AVAILABLE, ZE_RESULT_ERROR_NOT_AVAILABLE});
+
+	CHECK(out.exitResult == ZE_RESULT_ERROR_NOT_AVAILABLE);
+	CHECK(out.summaryMessage.find("not supported on this device or driver") != std::string::npos);
+	// The notice names the code the devices returned, not a fixed UNSUPPORTED_FEATURE.
+	CHECK(out.summaryMessage.find("0x70010001") != std::string::npos);
+	CHECK(out.summaryMessage.find("ZE_RESULT_ERROR_NOT_AVAILABLE") != std::string::npos);
 	CHECK(std::count(out.summaryMessage.begin(), out.summaryMessage.end(), '\n') == 1);
 }
 

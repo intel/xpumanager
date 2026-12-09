@@ -52,9 +52,10 @@ Options
    List offline memory pages. This option is exclusive — no other stats are
    shown when it is used.
 
-   Requires offline-page reporting support from the GPU and its driver. Where it
-   is unavailable the command reports ``Offline memory page reporting is not
-   supported on this device or driver`` and exits non-zero; with ``-j`` each
+   Requires offline-page reporting support from the GPU, its kernel driver and
+   Level Zero. Where it is unavailable the command reports ``Offline memory page
+   reporting is not supported on this device or driver`` once, with the Level
+   Zero status code, and exits non-zero; with ``-j`` each
    device object carries ``"supported": false`` together with ``error`` and
    ``error_code`` fields.
 
