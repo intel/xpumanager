@@ -23,7 +23,7 @@
  *  - print(): array input renders one section per device
  *  - print(): nullptr input is a no-op
  *  - print(): an annotated failure entry never renders a bogus page table
- *  - pageOfflineUnavailable(): UNSUPPORTED_FEATURE and NOT_AVAILABLE only
+ *  - pageOfflineUnavailable(): UNSUPPORTED_FEATURE, NOT_AVAILABLE, UNSUPPORTED_VERSION only
  *  - annotateOfflinePagesFailure(): "supported" only for an unavailable capability;
  *    error name + hex code for every failure; success leaves the entry untouched
  *  - summarizeOfflinePages(): exit status is the first failure and SUCCESS only when
@@ -277,6 +277,7 @@ TEST_CASE("OfflinePagesTextPrinter: mixed array of ok and unsupported devices")
 // that gates the feature, so both are summarised rather than reported per device.
 static_assert(pageOfflineUnavailable(ZE_RESULT_ERROR_UNSUPPORTED_FEATURE));
 static_assert(pageOfflineUnavailable(ZE_RESULT_ERROR_NOT_AVAILABLE));
+static_assert(pageOfflineUnavailable(ZE_RESULT_ERROR_UNSUPPORTED_VERSION));
 static_assert(!pageOfflineUnavailable(ZE_RESULT_ERROR_DEVICE_LOST));
 
 // --- annotateOfflinePagesFailure ---------------------------------------------

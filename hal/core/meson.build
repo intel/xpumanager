@@ -188,8 +188,8 @@ if get_option('with_tests')
   test('memory_tests', memory_test)
   message('Memory unit tests enabled')
 
-  # The extensions build of the CPU visible (BAR1) memory. Defines the Level Zero entry points it
-  # calls itself, so it runs without a GPU.
+  # The extensions builds of the CPU visible (BAR1) memory and of the offline memory pages. Each
+  # defines the Level Zero entry points it calls itself, so they run without a GPU.
   if extensions_enabled
     cpu_visible_memory_test = executable(
       'cpu_visible_memory_test',
@@ -202,6 +202,18 @@ if get_option('with_tests')
       install: false,
     )
     test('cpu_visible_memory_tests', cpu_visible_memory_test)
+
+    page_offline_test = executable(
+      'page_offline_test',
+      files('test/page_offline_test.cpp'),
+      include_directories: [global_inc, hal_core_inc, oal_inc_dirs] + extensions_inc_dirs,
+      link_with: libxpum_static,
+      dependencies: [doctest_dep, levelzero_dep, igsc_dep, nlohmann_json_dep],
+      link_args: is_linux ? ['-pie'] : [],
+      build_by_default: true,
+      install: false,
+    )
+    test('page_offline_tests', page_offline_test)
   endif
 
   enginegroup_test = executable(

@@ -21,16 +21,18 @@ typedef struct memPageOfflineInfo
  * @brief Whether a page offline query failed because the capability is absent rather than broken.
  *
  * A driver that gates the feature answers UNSUPPORTED_FEATURE, and one whose kernel exposes no
- * bad-page list answers NOT_AVAILABLE. Both say the same thing to the user, so every caller
+ * bad-page list answers NOT_AVAILABLE. UNSUPPORTED_VERSION means the driver offers a version of
+ * the extension this build cannot call. All say the same thing to the user, so every caller
  * reports them once as "not supported" instead of as a per-device fault.
  *
  * @param[in] result Status returned by pageOffline::getDeviceMemoryPageOfflineState().
- * @retval true  The device, its kernel or its driver cannot report offline pages.
+ * @retval true  The device, its kernel, its driver or this build cannot report offline pages.
  * @retval false The query succeeded or failed for another reason.
  */
 [[nodiscard]] constexpr bool pageOfflineUnavailable(ze_result_t result) noexcept
 {
-	return result == ZE_RESULT_ERROR_UNSUPPORTED_FEATURE || result == ZE_RESULT_ERROR_NOT_AVAILABLE;
+	return result == ZE_RESULT_ERROR_UNSUPPORTED_FEATURE || result == ZE_RESULT_ERROR_NOT_AVAILABLE ||
+		   result == ZE_RESULT_ERROR_UNSUPPORTED_VERSION;
 }
 
 class LIBXPUM_API pageOffline
