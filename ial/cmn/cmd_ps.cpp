@@ -15,6 +15,7 @@
 #include <metric.h>
 #include <algorithm>
 #include <array>
+#include <ranges>
 #include <chrono>
 #include <functional>
 #include <future>
@@ -28,7 +29,7 @@
 
 static std::unordered_map<psCmdType, psCmdStruct> psCmds = {
 	{psCmdType::PS_HELP, {}}, {psCmdType::PS_JSON, {}},		 {psCmdType::PS_DEVICE, {}},
-	{psCmdType::PS_ALL, {}},  {psCmdType::PS_TIMESTAMP, {}},
+	{psCmdType::PS_ALL, {}},  {psCmdType::PS_TIMESTAMP, {}}, {psCmdType::PS_METRICS, {}},
 };
 
 // Measurement window for fdinfo engine-utilisation deltas.
@@ -60,6 +61,7 @@ void cmdPs::help(HELP helpType)
 	helpList.push_back(helpCmd(HEADING, "%s ps -d [deviceId]", progName.c_str()));
 	helpList.push_back(helpCmd(HEADING, "%s ps -d [deviceId] -j", progName.c_str()));
 	helpList.push_back(helpCmd(HEADING, "%s ps --timestamp [-j]", progName.c_str()));
+	helpList.push_back(helpCmd(HEADING, "%s ps --metrics mem,engines", progName.c_str()));
 	helpList.push_back(helpCmd(BLANK));
 	helpList.push_back(helpCmd(TITLE, "PID:      Process ID"));
 	helpList.push_back(helpCmd(TITLE, "Command:  Process command name"));
@@ -86,12 +88,17 @@ void cmdPs::help(HELP helpType)
 	helpList.push_back(helpCmd(BLANK));
 	helpList.push_back(helpCmd(HEADING, "--device,--id               The device ID or PCI BDF address"));
 	helpList.push_back(helpCmd(HEADING, "--timestamp                 Prepend ISO-8601 UTC timestamp to the output"));
+	helpList.push_back(
+		helpCmd(HEADING, "--metrics <groups>          Comma-separated column groups to show (default: all):"));
+	helpList.push_back(helpCmd(HEADING, "                              mem     - SHR and MEM"));
+	helpList.push_back(helpCmd(HEADING, "                              engines - per-engine utilisation"));
+	helpList.push_back(helpCmd(HEADING, "                              eu      - EUAct%% and EUStl%%"));
 
 	printHelp(helpList, helpType);
 	helpList.clear();
 }
 
-PsTextPrinter::PsTextPrinter() : TextPrinter() {}
+PsTextPrinter::PsTextPrinter(PsMetricGroup shown) : TextPrinter(), groups(shown) {}
 
 /**
  * @brief Prints per-process GPU information in a formatted text layout.
@@ -110,26 +117,26 @@ void PsTextPrinter::printDeviceInfo(nlohmann::ordered_json *jsonObj)
 	// Show EU columns when collection succeeded for any device (CAP_PERFMON/root
 	// was available), even if no process got non-zero attribution that sample.
 	const auto &procList = (*jsonObj)["device_util_by_proc_list"];
-	const bool hasEu = [&] {
-		for (const auto &item : procList) {
-			if (item["eu_available"].get<bool>()) {
-				return true;
-			}
-		}
-		return false;
-	}();
+	const bool showMem = hasGroup(groups, PsMetricGroup::Mem);
+	const bool showEngines = hasGroup(groups, PsMetricGroup::Engines);
+	const bool hasEu = hasGroup(groups, PsMetricGroup::Eu) && std::ranges::any_of(procList, [](const auto &item) {
+						   return item.value("eu_available", false);
+					   });
 
 	TableBuilder table;
 	table.addColumn("PID", COL_PID)
 		.addColumn("Command", COL_COMMAND)
 		.addColumn("Type", COL_TYPE)
-		.addColumn("DeviceID", COL_DEVICE)
-		.addColumn("SHR (KiB)", COL_MEMORY)
-		.addColumn("MEM (KiB)", COL_MEMORY)
-		.addColumn("Cmp%", COL_ENGINE_PCT)
-		.addColumn("Rnd%", COL_ENGINE_PCT)
-		.addColumn("Med%", COL_ENGINE_PCT)
-		.addColumn("Cpy%", COL_ENGINE_PCT);
+		.addColumn("DeviceID", COL_DEVICE);
+	if (showMem) {
+		table.addColumn("SHR (KiB)", COL_MEMORY).addColumn("MEM (KiB)", COL_MEMORY);
+	}
+	if (showEngines) {
+		table.addColumn("Cmp%", COL_ENGINE_PCT)
+			.addColumn("Rnd%", COL_ENGINE_PCT)
+			.addColumn("Med%", COL_ENGINE_PCT)
+			.addColumn("Cpy%", COL_ENGINE_PCT);
+	}
 	if (hasEu) {
 		table.addColumn("EUAct%", COL_EU_PCT).addColumn("EUStl%", COL_EU_PCT);
 	}
@@ -142,19 +149,23 @@ void PsTextPrinter::printDeviceInfo(nlohmann::ordered_json *jsonObj)
 	};
 
 	for (const auto &item : procList) {
-		if (hasEu) {
-			table.addRow(item["process_id"].get<uint32_t>(), item["process_name"].get<std::string>(),
-						 item["type"].get<std::string>(), item["device_id"].get<uint32_t>(),
-						 item["shared_mem_size"].get<uint64_t>(), item["mem_size"].get<uint64_t>(),
-						 fmtEu(item["compute_pct"]), fmtEu(item["render_pct"]), fmtEu(item["media_pct"]),
-						 fmtEu(item["copy_pct"]), fmtEu(item["eu_active_pct"]), fmtEu(item["eu_stall_pct"]));
-		} else {
-			table.addRow(item["process_id"].get<uint32_t>(), item["process_name"].get<std::string>(),
-						 item["type"].get<std::string>(), item["device_id"].get<uint32_t>(),
-						 item["shared_mem_size"].get<uint64_t>(), item["mem_size"].get<uint64_t>(),
-						 fmtEu(item["compute_pct"]), fmtEu(item["render_pct"]), fmtEu(item["media_pct"]),
-						 fmtEu(item["copy_pct"]));
+		std::vector<std::string> cells{std::to_string(item["process_id"].get<uint32_t>()),
+									   item["process_name"].get<std::string>(), item["type"].get<std::string>(),
+									   std::to_string(item["device_id"].get<uint32_t>())};
+		if (showMem) {
+			cells.push_back(std::to_string(item["shared_mem_size"].get<uint64_t>()));
+			cells.push_back(std::to_string(item["mem_size"].get<uint64_t>()));
 		}
+		if (showEngines) {
+			for (const char *key : {"compute_pct", "render_pct", "media_pct", "copy_pct"}) {
+				cells.push_back(fmtEu(item[key]));
+			}
+		}
+		if (hasEu) {
+			cells.push_back(fmtEu(item["eu_active_pct"]));
+			cells.push_back(fmtEu(item["eu_stall_pct"]));
+		}
+		table.addRowFromContainer(cells);
 	}
 
 	PRINT("{}", table.toString().c_str());
@@ -634,16 +645,19 @@ void declareOptions(CLI::App &sub, PsCmdMap &cmds)
 				   "Device index or BDF address, comma-separated for multiple (e.g. 0,1)")
 		->each([&cmds](const std::string &) { cmds[psCmdType::PS_DEVICE].enabled = true; });
 	sub.add_flag("--timestamp", cmds[psCmdType::PS_TIMESTAMP].enabled, "Prepend ISO-8601 UTC timestamp to the output");
+	sub.add_option("--metrics", cmds[psCmdType::PS_METRICS].val, "Metric groups to show: mem,engines,eu (default: all)")
+		->each([&cmds](const std::string &) { cmds[psCmdType::PS_METRICS].enabled = true; });
 }
 
 } // namespace
 
 /**
- * @brief ps reads the EU metrics of every device for its EU columns.
+ * @brief ps reads the EU metrics of every device for its EU columns, unless --metrics leaves them out.
  *
  * @param[in] cmdArgs  argv tokens after the subcommand name.
  *
- * @retval {.driver = DriverMode::None}  @p cmdArgs does not parse; run() reports why.
+ * @retval {.driver = DriverMode::None}  @p cmdArgs does not parse, or --metrics is invalid; run() reports why.
+ * @retval {}  --metrics leaves out eu: Sysman alone lists the processes.
  * @retval {.driver = DriverMode::NoEngines}  Otherwise.
  */
 CommandPlan cmdPs::needs(std::span<char *const> cmdArgs) const
@@ -653,6 +667,15 @@ CommandPlan cmdPs::needs(std::span<char *const> cmdArgs) const
 	declareOptions(sub, parsed);
 	if (!parsesCleanly(sub, cmdArgs)) {
 		return {.driver = DriverMode::None};
+	}
+	if (parsed[psCmdType::PS_METRICS].enabled) {
+		const auto groups = parseMetricGroups(parsed[psCmdType::PS_METRICS].val);
+		if (!groups) {
+			return {.driver = DriverMode::None};
+		}
+		if (!hasGroup(*groups, PsMetricGroup::Eu)) {
+			return {};
+		}
 	}
 	return {.driver = DriverMode::NoEngines};
 }
@@ -679,6 +702,17 @@ int cmdPs::run(arg_struct *args)
 		ERR("{}", e.what());
 		ERR("Run with --help for more information.\n");
 		return ZE_RESULT_ERROR_INVALID_ARGUMENT;
+	}
+
+	PsMetricGroup groups = PsMetricGroup::All;
+	if (psCmds[psCmdType::PS_METRICS].enabled) {
+		const auto parsed = parseMetricGroups(psCmds[psCmdType::PS_METRICS].val);
+		if (!parsed) {
+			ERR("Invalid --metrics '{}': give one or more of mem, engines, eu, separated by commas\n",
+				psCmds[psCmdType::PS_METRICS].val);
+			return ZE_RESULT_ERROR_INVALID_ARGUMENT;
+		}
+		groups = *parsed;
 	}
 
 	auto result = args->sm.findDevice(psCmds[psCmdType::PS_DEVICE].val.c_str(), &deviceList);
@@ -769,14 +803,18 @@ int cmdPs::run(arg_struct *args)
 		// global metricMutex guards euMetricDisabledDevices, so different devices
 		// can collect concurrently.  Total wall-clock cost is
 		// max(EU_MONITOR_PERIOD) ≈ 100 ms regardless of device count.
+		// Skipped when --metrics leaves out eu: the OA stream is opened only for what is shown.
+		const bool sampleEu = hasGroup(groups, PsMetricGroup::Eu);
 		std::vector<std::future<std::optional<EuMetricsData>>> euFutures;
 		euFutures.reserve(deviceList.size());
 		for (const auto &dev : deviceList) {
-			euFutures.push_back(std::async(std::launch::async, collectEuMetrics, std::cref(dev)));
+			if (sampleEu) {
+				euFutures.push_back(std::async(std::launch::async, collectEuMetrics, std::cref(dev)));
+			}
 		}
 
 		// ── Phase 3c: apply EU proportional attribution ───────────────────────────
-		for (std::size_t i = 0; i < deviceList.size(); ++i) {
+		for (std::size_t i = 0; i < euFutures.size(); ++i) {
 			const auto maybeEu = euFutures[i].get();
 			// Span is bounded to this device's entries only; an unbounded subspan
 			// would let the same-PID cross-device overwrite a later device's rows.
@@ -788,13 +826,16 @@ int cmdPs::run(arg_struct *args)
 			DBG("Failed to get process information. Returned with error: {}\n", firstError);
 			return firstError;
 		}
-		(*jsonObj)["device_util_by_proc_list"] = psInfoList;
+		auto &procs = (*jsonObj)["device_util_by_proc_list"] = nlohmann::ordered_json::array();
+		for (const auto &proc : psInfoList) {
+			procs.push_back(selectMetricGroups(proc, groups));
+		}
 	} else {
 		(*jsonObj)["error"] = "device not found";
 		(*jsonObj)["errno"] = ZE_RESULT_ERROR_UNINITIALIZED;
 	}
 
-	printOutput(*jsonObj, psCmds[psCmdType::PS_JSON].enabled, ts);
+	printOutput(*jsonObj, psCmds[psCmdType::PS_JSON].enabled, ts, groups);
 
 	return result;
 }
@@ -821,7 +862,8 @@ std::string cmdPs::formatTimestamp(std::chrono::system_clock::time_point timePoi
  * @param[in] json      Print JSON instead of the text table.
  * @param[in] timestamp Timestamp to emit, or std::nullopt for none.
  */
-void cmdPs::printOutput(const nlohmann::ordered_json &jsonObj, bool json, const std::optional<std::string> &timestamp)
+void cmdPs::printOutput(const nlohmann::ordered_json &jsonObj, bool json, const std::optional<std::string> &timestamp,
+						PsMetricGroup groups)
 {
 	nlohmann::ordered_json out;
 	if (timestamp && json) {
@@ -839,7 +881,68 @@ void cmdPs::printOutput(const nlohmann::ordered_json &jsonObj, bool json, const 
 	if (json) {
 		printer = std::make_unique<JsonPrinter>();
 	} else {
-		printer = std::make_unique<PsTextPrinter>();
+		printer = std::make_unique<PsTextPrinter>(groups);
 	}
 	printer->print(&out);
+}
+
+/**
+ * @brief Reads a --metrics list.
+ *
+ * @param[in] list Comma-separated group names: mem, engines, eu.
+ *
+ * @retval groups  The groups named.
+ * @retval nullopt A name is unknown, or none is given.
+ */
+std::optional<PsMetricGroup> cmdPs::parseMetricGroups(std::string_view list)
+{
+	PsMetricGroup groups = PsMetricGroup::None;
+	for (const auto part : list | std::views::split(',')) {
+		const std::string_view name{part.begin(), part.end()};
+		if (name == "mem") {
+			groups = groups | PsMetricGroup::Mem;
+		} else if (name == "engines") {
+			groups = groups | PsMetricGroup::Engines;
+		} else if (name == "eu") {
+			groups = groups | PsMetricGroup::Eu;
+		} else {
+			return std::nullopt;
+		}
+	}
+	if (groups == PsMetricGroup::None) {
+		return std::nullopt;
+	}
+	return groups;
+}
+
+/**
+ * @brief Keeps the fields of one process's JSON entry that belong to the selected groups.
+ *
+ * The identity fields (process_id, process_name, type, device_id, engines) are always kept.
+ *
+ * @param[in] proc   One entry of device_util_by_proc_list.
+ * @param[in] groups The groups to keep.
+ *
+ * @retval object The entry without the fields of the groups not selected.
+ */
+nlohmann::ordered_json cmdPs::selectMetricGroups(const nlohmann::ordered_json &proc, PsMetricGroup groups)
+{
+	static constexpr std::array<std::pair<std::string_view, PsMetricGroup>, 9> groupOfKey{{
+		{"shared_mem_size", PsMetricGroup::Mem},
+		{"mem_size", PsMetricGroup::Mem},
+		{"compute_pct", PsMetricGroup::Engines},
+		{"render_pct", PsMetricGroup::Engines},
+		{"media_pct", PsMetricGroup::Engines},
+		{"copy_pct", PsMetricGroup::Engines},
+		{"eu_available", PsMetricGroup::Eu},
+		{"eu_active_pct", PsMetricGroup::Eu},
+		{"eu_stall_pct", PsMetricGroup::Eu},
+	}};
+	nlohmann::ordered_json out = proc;
+	for (const auto &[key, group] : groupOfKey) {
+		if (!hasGroup(groups, group)) {
+			out.erase(std::string{key});
+		}
+	}
+	return out;
 }

@@ -22,12 +22,35 @@
 #include <unordered_map>
 #include <unordered_set>
 
+/// Column groups ps shows, chosen with --metrics. PID, command, type and device are always shown.
+enum class PsMetricGroup : uint8_t
+{
+	None = 0x00,
+	Mem = 0x01,		///< SHR and MEM
+	Engines = 0x02, ///< Per-engine utilisation
+	Eu = 0x04,		///< EU active and stall
+	All = 0x07,
+};
+
+constexpr PsMetricGroup operator|(PsMetricGroup a, PsMetricGroup b) noexcept
+{
+	return static_cast<PsMetricGroup>(static_cast<uint8_t>(a) | static_cast<uint8_t>(b));
+}
+
+constexpr bool hasGroup(PsMetricGroup groups, PsMetricGroup group) noexcept
+{
+	return (static_cast<uint8_t>(groups) & static_cast<uint8_t>(group)) != 0;
+}
+
 class PsTextPrinter : public TextPrinter
 {
 public:
-	PsTextPrinter();
+	explicit PsTextPrinter(PsMetricGroup shown = PsMetricGroup::All);
 	void print(nlohmann::ordered_json *jsonObj) override;
 	void printDeviceInfo(nlohmann::ordered_json *jsonObj);
+
+private:
+	PsMetricGroup groups;
 };
 
 enum psCmdType
@@ -37,6 +60,7 @@ enum psCmdType
 	PS_DEVICE,
 	PS_ALL,
 	PS_TIMESTAMP,
+	PS_METRICS,
 };
 
 struct psInfo;
@@ -79,7 +103,10 @@ public:
 	[[nodiscard]] static uint64_t deviceMemKiB(const devInfo *dev);
 	[[nodiscard]] static std::string formatTimestamp(std::chrono::system_clock::time_point timePoint);
 	static void printOutput(const nlohmann::ordered_json &jsonObj, bool json,
-							const std::optional<std::string> &timestamp);
+							const std::optional<std::string> &timestamp, PsMetricGroup groups = PsMetricGroup::All);
+	[[nodiscard]] static std::optional<PsMetricGroup> parseMetricGroups(std::string_view list);
+	[[nodiscard]] static nlohmann::ordered_json selectMetricGroups(const nlohmann::ordered_json &proc,
+																   PsMetricGroup groups);
 
 protected:
 	[[nodiscard]] CommandPlan needs(std::span<char *const> cmdArgs) const override;

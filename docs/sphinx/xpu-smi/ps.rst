@@ -18,6 +18,7 @@ Synopsis
    xpu-smi ps --device [deviceId] -j
    xpu-smi ps --timestamp
    xpu-smi ps --timestamp -j
+   xpu-smi ps --metrics [mem,engines,eu]
 
 Output Columns
 --------------
@@ -83,6 +84,18 @@ Options
    Useful when invoking ``ps`` repeatedly from a shell loop to distinguish
    successive samples in captured output, for example
    ``while true; do xpu-smi ps --timestamp; sleep 1; done``.
+
+.. option:: --metrics <groups>
+
+   Show only these column groups, comma-separated (default: all):
+
+   - ``mem``: SHR and MEM
+   - ``engines``: the per-engine utilisation columns
+   - ``eu``: EUAct% and EUStl%
+
+   PID, Command, Type and DeviceID are always shown. In JSON the fields of the
+   groups left out are omitted. Without ``eu`` the EU metrics are not sampled,
+   and Sysman alone lists the processes, without loading the compute runtime.
 
 Examples
 --------

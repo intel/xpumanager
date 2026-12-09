@@ -670,11 +670,12 @@ public:
 	[[nodiscard]] const std::string &str() const noexcept { return captured; }
 };
 
-std::string render(const nlohmann::ordered_json &json, bool asJson, const std::optional<std::string> &timestamp)
+std::string render(const nlohmann::ordered_json &json, bool asJson, const std::optional<std::string> &timestamp,
+				   PsMetricGroup groups = PsMetricGroup::All)
 {
 	auto sink = std::make_shared<CaptureSink>();
 	Logger::instance().setSink(sink);
-	cmdPs::printOutput(json, asJson, timestamp);
+	cmdPs::printOutput(json, asJson, timestamp, groups);
 	Logger::instance().setSink(nullptr);
 	return sink->str();
 }
@@ -740,5 +741,51 @@ TEST_SUITE("cmd_ps timestamp")
 		const std::string text = render(input, false, std::nullopt);
 		CHECK(text.find("4242") != std::string::npos);
 		CHECK(text.find(SAMPLE_TS.substr(0, 4)) == std::string::npos);
+	}
+}
+
+TEST_SUITE("cmd_ps metric groups")
+{
+	TEST_CASE("--metrics names map to groups, in any order")
+	{
+		CHECK(cmdPs::parseMetricGroups("mem") == PsMetricGroup::Mem);
+		CHECK(cmdPs::parseMetricGroups("eu,mem") == (PsMetricGroup::Mem | PsMetricGroup::Eu));
+		CHECK(cmdPs::parseMetricGroups("mem,engines,eu") == PsMetricGroup::All);
+	}
+
+	TEST_CASE("an unknown or empty --metrics name is refused")
+	{
+		CHECK_FALSE(cmdPs::parseMetricGroups("gpu").has_value());
+		CHECK_FALSE(cmdPs::parseMetricGroups("mem,").has_value());
+		CHECK_FALSE(cmdPs::parseMetricGroups("").has_value());
+	}
+
+	TEST_CASE("JSON keeps the identity fields and only the selected groups")
+	{
+		psInfo p{};
+		p.processId = 7;
+		const nlohmann::ordered_json full = p;
+
+		const auto mem = cmdPs::selectMetricGroups(full, PsMetricGroup::Mem);
+		for (const char *key :
+			 {"process_id", "process_name", "type", "device_id", "engines", "shared_mem_size", "mem_size"}) {
+			CHECK(mem.contains(key));
+		}
+		for (const char *key : {"compute_pct", "media_pct", "eu_available", "eu_stall_pct"}) {
+			CHECK_FALSE(mem.contains(key));
+		}
+		CHECK(cmdPs::selectMetricGroups(full, PsMetricGroup::All) == full);
+	}
+
+	TEST_CASE("the table shows the columns of the selected groups only")
+	{
+		nlohmann::ordered_json json = sampleResult();
+		json["device_util_by_proc_list"][0] =
+			cmdPs::selectMetricGroups(json["device_util_by_proc_list"][0], PsMetricGroup::Engines);
+
+		const std::string out = render(json, false, std::nullopt, PsMetricGroup::Engines);
+		CHECK(out.find("Cmp%") != std::string::npos);
+		CHECK(out.find("MEM (KiB)") == std::string::npos);
+		CHECK(out.find("workload") != std::string::npos);
 	}
 }
