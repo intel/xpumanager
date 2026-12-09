@@ -7,7 +7,6 @@
  * power the power health check compares.
  */
 
-
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest/doctest.h>
 // doctest defines INFO(expr) for test context; undef it so debug.h (pulled in
