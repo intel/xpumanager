@@ -1029,7 +1029,7 @@ TEST_CASE("a read the driver did not answer says so after N/A, without --verbose
 	CHECK(valueOf("Average Power Draw") == "N/A (driver did not respond)");
 	CHECK(valueOf("Current Power Limit") == "N/A (driver did not respond)");
 	// Whether the device has the optional rows is unknown after the failure, so none is added.
-	CHECK(text.find("Burst Power Limit") == std::string::npos);
+	CHECK(text.find("Requested Power Limit") == std::string::npos);
 	CHECK(text.find("Instantaneous Power Draw") == std::string::npos);
 
 	QueryReport report;

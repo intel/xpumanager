@@ -441,9 +441,14 @@ Multi-char combos expand character-by-character (e.g. ``pu`` = POWER + TEMPERATU
        that support it, and root on CRI
    * - ``power.limit``
      - W
-     - Current power limit of the card domain: the sustained limit where the domain reports
-       one, otherwise the burst limit. N/A when the driver cannot read it or the device has no
-       card domain
+     - Current power limit, from ``zesPowerGetLimitsExt2()`` on the first device-level power
+       domain that reports a limit above 0. Where the driver does not support that call, the
+       ``zesPowerGetLimitsExt()`` limit of the card domain: the sustained limit where the domain
+       reports one, otherwise the burst limit. N/A when the driver cannot read it
+   * - ``power.limit.requested``
+     - W
+     - Requested power limit, read the same way as ``power.limit``: ``zesPowerGetLimitsExt2()``,
+       otherwise the card-domain ``zesPowerGetLimitsExt()`` limit
    * - ``power.limit.default``
      - W
      - Default power limit from device properties

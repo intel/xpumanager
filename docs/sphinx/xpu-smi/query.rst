@@ -237,10 +237,7 @@ From an Intel Arc B580.
        GPU Power Readings
            Average Power Draw                : 59.34 W
            Instantaneous Power Draw          : 68.62 W
-           Package Power Draw                : 32.48 W
            Current Power Limit               : 380.00 W
-           Peak Power Limit                  : 380.00 W
-           Memory Power Draw                 : 8.38 W
        Clocks
            Graphics                          : 400 MHz
            Memory                            : 9500 MHz
@@ -1261,15 +1258,6 @@ Power and clocks
 
        Source: ``power.draw.instant``
      - Card power at one moment, as the driver reports it (``zesPowerGetUsage``). Needs a runtime and loader that support it; on CRI it comes from telemetry, which needs root.
-   * - GPU Power Readings > Package Power Draw
-
-       ``gpu_power_readings.package_power_draw``
-     - Section: ``POWER``
-
-       Unit: W
-
-       Source: ``power.draw.gpu``
-     - Package-domain power, averaged over the sampling window. Not printed on a device with no package power domain.
    * - GPU Power Readings > Current Power Limit
 
        ``gpu_power_readings.current_power_limit``
@@ -1278,25 +1266,16 @@ Power and clocks
        Unit: W
 
        Source: ``power.limit``
-     - Power limit in force: the sustained limit, or the burst or peak limit on a device without one.
-   * - GPU Power Readings > Burst Power Limit
+     - Power limit in force, as ``zesPowerGetLimitsExt2()`` reports it for the first device-level power domain with a limit above 0. Where the driver does not support that call, the card domain's sustained limit from ``zesPowerGetLimitsExt()``, or its burst limit on a device without one.
+   * - GPU Power Readings > Requested Power Limit
 
-       ``gpu_power_readings.burst_power_limit``
+       ``gpu_power_readings.requested_power_limit``
      - Section: ``POWER``
 
        Unit: W
 
-       Source: ``power.limit.burst``
-     - Burst power limit (PL2), on devices that report one.
-   * - GPU Power Readings > Peak Power Limit
-
-       ``gpu_power_readings.peak_power_limit``
-     - Section: ``POWER``
-
-       Unit: W
-
-       Source: ``power.limit.peak``
-     - Peak power limit (PL4), on devices that report one. Current Power Limit shows it on a device with no sustained or burst limit.
+       Source: ``power.limit.requested``
+     - Requested power limit, read the same way as Current Power Limit: from ``zesPowerGetLimitsExt2()``, or from ``zesPowerGetLimitsExt()`` where the driver does not support that call. Printed where the driver supplies it; ``--verbose`` prints ``Not Supported`` where it says the device does not.
    * - GPU Power Readings > Default Power Limit
 
        ``gpu_power_readings.default_power_limit``
@@ -1324,15 +1303,6 @@ Power and clocks
 
        Source: ``power.max_limit``
      - Highest power limit that can be set. Printed where the driver supplies it; ``--verbose`` prints ``Not Supported`` where it says the device does not.
-   * - GPU Power Readings > Memory Power Draw
-
-       ``gpu_power_readings.memory_power_draw``
-     - Section: ``POWER``
-
-       Unit: W
-
-       Source: ``power.draw.memory.instant``
-     - Memory power domain at one moment, on devices with one (the B580 has one; CRI does not).
    * - Clocks > Graphics
 
        ``clocks.graphics``
@@ -1466,13 +1436,16 @@ Reading the Report
   PCI Express capability, which needs root. All of these are Linux only, and left out where the
   device or OS does not report them.
 - Fan Speed, the Performance Factors, Throttled Time, PCIe Replays Since Reset, ECC Mode >
-  Pending, the default, minimum and maximum power limits and Memory Power Draw come from Level
+  Pending, and the default, minimum and maximum power limits come from Level
   Zero calls that many drivers do not implement; CRI's driver supplies none of them. They are
   printed where the driver supplies a value, and with ``--verbose`` otherwise.
-- GPU Power Readings: Average Power Draw is the card's draw over the window, Instantaneous Power
-  Draw the driver's reading at one moment, and Package Power Draw the package domain's draw.
-  Current Power Limit is the sustained limit, or the burst or peak limit on a device without
-  one; the burst and peak limits are listed on devices that report them.
+- GPU Power Readings: Average Power Draw is the card's draw over the window, and Instantaneous
+  Power Draw the driver's reading at one moment. Current Power Limit and Requested Power Limit
+  come from ``zesPowerGetLimitsExt2()``; where the driver does not support it, they are the
+  sustained limit, or the burst limit on a device without one. The package and memory draw and
+  the burst and peak limits are not in the report; ``--query-gpu`` reads them as
+  ``power.draw.gpu``, ``power.draw.memory.instant``, ``power.limit.burst`` and
+  ``power.limit.peak``.
 - BAR Memory is the device's largest memory BAR, through which the host reaches device memory.
   Resizable BAR says whether it was resized; the driver reads that from PCI configuration space.
 - FB Memory Usage: Reserved is memory the driver keeps back (installed size minus Total). Used

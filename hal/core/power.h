@@ -149,6 +149,16 @@ public:
 	ze_result_t enumPowerDomains(zes_device_handle_t device);
 	ze_result_t getProperties(zes_pwr_handle_t powerHandle, zes_power_properties_t *properties,
 							  zes_power_ext_properties_t *extProps);
+	/**
+	 * @brief Reads the power limit of one power domain with zesPowerGetLimitsExt2(), again while it
+	 * returns ZE_RESULT_NOT_READY (see sysman_retry::callUntilReady()).
+	 *
+	 * @param[in]  powerHandle The power domain.
+	 * @param[out] limitMw     The limit in milliwatts. Unchanged on failure.
+	 * @return The result of zesPowerGetLimitsExt2(), or ZE_RESULT_ERROR_UNSUPPORTED_FEATURE when the
+	 *         loader does not export it; the entry point is looked up at run time.
+	 */
+	ze_result_t getLimitExt2(zes_pwr_handle_t powerHandle, uint32_t &limitMw);
 	ze_result_t getEnergyCounter(zes_pwr_handle_t powerHandle, zes_power_energy_counter_t *energyCounter);
 	ze_result_t getEnergyThreshold(zes_pwr_handle_t powerHandle);
 	ze_result_t getPowerLimits(zes_pwr_handle_t powerHandle);

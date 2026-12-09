@@ -204,6 +204,79 @@ ze_result_t getMaxLimitW(devInfo &d, MetricValue &out)
 	return propertyLimitW<&zes_power_properties_t::maxLimit>(d, out);
 }
 
+/**
+ * @brief Reads the power limit with zesPowerGetLimitsExt2().
+ *
+ * Walks the device-level power domains in enumeration order, as propertyLimitW() does, and
+ * reports the first limit above 0.
+ *
+ * @param[in]  d   Device to query.
+ * @param[out] out On success, the limit in watts, @c "%.2f". Unchanged on failure.
+ *
+ * @retval ZE_RESULT_SUCCESS                   @p out holds the limit in watts.
+ * @retval ZE_RESULT_ERROR_NOT_AVAILABLE       A device-level domain was read, but every limit read 0.
+ * @retval ZE_RESULT_ERROR_UNSUPPORTED_FEATURE No power HAL, no device-level power domain, or every
+ *                                             device-level domain reports the call as unsupported.
+ * @retval other                               No domain could be read: the first error other than
+ *                                             ZE_RESULT_ERROR_UNSUPPORTED_FEATURE, in enumeration
+ *                                             order.
+ */
+ze_result_t ext2LimitW(devInfo &d, MetricValue &out)
+{
+	auto *pw = d.dev->getPower();
+	if (pw == nullptr) {
+		return ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
+	}
+	const uint32_t count = pw->getPowerCount();
+	auto *handles = pw->getPowerHandles();
+	if (handles == nullptr) {
+		return ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
+	}
+	bool readOne = false;
+	// The first error other than UNSUPPORTED_FEATURE: only domains that all report the call as
+	// unsupported let powerLimitW() fall back, whatever order the driver lists them in.
+	ze_result_t firstError = ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
+	for (uint32_t i = 0; i < count; ++i) {
+		zes_power_properties_t props{};
+		zes_power_ext_properties_t extProps{};
+		if (pw->getProperties(handles[i], &props, &extProps) != ZE_RESULT_SUCCESS || props.onSubdevice != 0U) {
+			continue;
+		}
+		uint32_t limitMw = 0;
+		if (const ze_result_t res = pw->getLimitExt2(handles[i], limitMw); res != ZE_RESULT_SUCCESS) {
+			if (firstError == ZE_RESULT_ERROR_UNSUPPORTED_FEATURE) {
+				firstError = res;
+			}
+			continue;
+		}
+		readOne = true;
+		if (limitMw > 0) {
+			out = xpum::compat::format("{:.2f}", static_cast<double>(limitMw) / 1000.0);
+			return ZE_RESULT_SUCCESS;
+		}
+	}
+	return readOne ? ZE_RESULT_ERROR_NOT_AVAILABLE : firstError;
+}
+
+/**
+ * @brief Reads the power limit behind @c power.limit and @c power.limit.requested.
+ *
+ * Takes the limit from zesPowerGetLimitsExt2(), see ext2LimitW(). Only where that reports
+ * ZE_RESULT_ERROR_UNSUPPORTED_FEATURE does it fall back to the zesPowerGetLimitsExt() limit of
+ * the card domain, see getBestLimitW(): sustained, otherwise burst.
+ *
+ * @param[in]  d   Device to query.
+ * @param[out] out On success, the limit in watts, @c "%.2f". Unchanged on failure.
+ * @return The result of ext2LimitW(), or of getBestLimitW() after the fallback.
+ */
+ze_result_t powerLimitW(devInfo &d, MetricValue &out)
+{
+	if (const ze_result_t res = ext2LimitW(d, out); res != ZE_RESULT_ERROR_UNSUPPORTED_FEATURE) {
+		return res;
+	}
+	return getBestLimitW(d, out);
+}
+
 constexpr auto CARD_DRAW =
 	QueryMetric{// NOLINT(readability-identifier-naming)
 				.name = "power.draw",
@@ -280,7 +353,7 @@ constexpr auto INSTANT_DRAW = QueryMetric{
 	}};
 
 // ── Power limit metrics ──────────────────────────────────────────────────────
-// power.limit     = current enforced power limit of the card domain (sustained, otherwise burst)
+// power.limit     = current power limit: zesPowerGetLimitsExt2(), else the card-domain zesPowerGetLimitsExt() limit
 // power.max_limit = maximum configurable power limit from device properties
 
 constexpr auto POWER_LIMIT_ALIASES =
@@ -291,12 +364,12 @@ constexpr auto LIMIT = QueryMetric{
 	.name = "power.limit",
 	.aliases = POWER_LIMIT_ALIASES,
 	.unit = "W",
-	.description =
-		"Currently enforced power limit of the card domain; the sustained limit where the domain reports one, "
-		"otherwise the burst limit",
+	.description = "Current power limit: from zesPowerGetLimitsExt2() on the first device-level power domain that "
+				   "reports a limit above 0; where that is unsupported, the zesPowerGetLimitsExt() limit of the card "
+				   "domain, sustained where the domain reports one, otherwise burst",
 	.source = MetricSource::Static,
 	.groups = MetricGroup::POWER,
-	.getter = [](devInfo &d, MetricValue &out, const MetricCache &) -> ze_result_t { return getBestLimitW(d, out); }};
+	.getter = [](devInfo &d, MetricValue &out, const MetricCache &) -> ze_result_t { return powerLimitW(d, out); }};
 
 constexpr auto MAX_LIMIT = QueryMetric{
 	// NOLINT(readability-identifier-naming)
@@ -328,6 +401,16 @@ constexpr auto MIN_LIMIT = QueryMetric{// NOLINT(readability-identifier-naming)
 									   .getter = [](devInfo &d, MetricValue &out, const MetricCache &) -> ze_result_t {
 										   return propertyLimitW<&zes_power_properties_t::minLimit>(d, out);
 									   }};
+
+constexpr auto REQUESTED_LIMIT = QueryMetric{
+	// NOLINT(readability-identifier-naming)
+	.name = "power.limit.requested",
+	.unit = "W",
+	.description = "Requested power limit: from zesPowerGetLimitsExt2() on the first device-level power domain "
+				   "that reports a limit above 0; where that is unsupported, the same fallback as power.limit",
+	.source = MetricSource::Static,
+	.groups = MetricGroup::POWER,
+	.getter = [](devInfo &d, MetricValue &out, const MetricCache &) -> ze_result_t { return powerLimitW(d, out); }};
 
 constexpr auto MEMORY_INSTANT_DRAW =
 	QueryMetric{// NOLINT(readability-identifier-naming)
@@ -365,9 +448,9 @@ constexpr auto PEAK_LIMIT = QueryMetric{// NOLINT(readability-identifier-naming)
 										.groups = MetricGroup::POWER,
 										.getter = levelLimitW<ZES_POWER_LEVEL_PEAK>};
 
-constexpr auto ALL =
-	std::to_array<QueryMetric>({CARD_DRAW, CARD_DRAW_GPU, INSTANT_DRAW, ENERGY_CONSUMED, ENERGY_CONSUMED_GPU, LIMIT,
-								BURST_LIMIT, PEAK_LIMIT, MAX_LIMIT, DEFAULT_LIMIT, MIN_LIMIT, MEMORY_INSTANT_DRAW});
+constexpr auto ALL = std::to_array<QueryMetric>({CARD_DRAW, CARD_DRAW_GPU, INSTANT_DRAW, ENERGY_CONSUMED,
+												 ENERGY_CONSUMED_GPU, LIMIT, REQUESTED_LIMIT, BURST_LIMIT, PEAK_LIMIT,
+												 MAX_LIMIT, DEFAULT_LIMIT, MIN_LIMIT, MEMORY_INSTANT_DRAW});
 
 } // namespace
 
@@ -380,7 +463,8 @@ constexpr auto ALL =
  * - @c energy.consumed      (Live)   — cumulative card-domain energy in joules
  * - @c energy.consumed.gpu  (Live)   — cumulative package-domain energy in joules
  * - @c power.draw.instant   (Live)   — card-domain draw at this moment in watts
- * - @c power.limit          (Static) — current enforced power limit in watts
+ * - @c power.limit          (Static) — current power limit in watts (zesPowerGetLimitsExt2, else Ext)
+ * - @c power.limit.requested (Static) — requested power limit in watts; same source as power.limit
  * - @c power.limit.burst    (Static) — burst power limit in watts
  * - @c power.limit.peak     (Static) — peak power limit in watts
  * - @c power.max_limit      (Static) — maximum configurable power limit in watts

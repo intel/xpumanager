@@ -512,6 +512,61 @@ ze_result_t power::getProperties(zes_pwr_handle_t powerHandle, zes_power_propert
 	return result;
 }
 
+namespace {
+
+/**
+ * @brief Calls zesPowerGetLimitsExt2 for the power limit of @p handle.
+ *
+ * zesPowerGetLimitsExt2 is a recent Level Zero entry point, so it is looked up at run time: a binary
+ * built against new headers still starts with an older loader, where the call is unsupported.
+ *
+ * @param[in]  handle  Power domain handle.
+ * @param[out] limitMw Receives the limit in milliwatts.
+ *
+ * @retval ZE_RESULT_ERROR_UNSUPPORTED_FEATURE The loader has no zesPowerGetLimitsExt2.
+ * @retval Other                               The result of zesPowerGetLimitsExt2.
+ */
+ze_result_t powerGetLimitsExt2(zes_pwr_handle_t handle, uint32_t *limitMw)
+{
+	using Pfn = ze_result_t (*)(zes_pwr_handle_t, uint32_t *);
+	static_assert(sizeof(void *) == sizeof(Pfn), "function-pointer size must match data-pointer size");
+	static const Pfn fn = []() noexcept -> Pfn {
+		void *raw = resolveL0Sym("zesPowerGetLimitsExt2");
+		return raw != nullptr ? std::bit_cast<Pfn>(raw) : nullptr;
+	}();
+	if (fn == nullptr) {
+		return ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
+	}
+	return fn(handle, limitMw);
+}
+
+} // namespace
+
+/**
+ * @brief Reads the power limit of one power domain with zesPowerGetLimitsExt2(), again while it
+ * returns ZE_RESULT_NOT_READY (see sysman_retry::callUntilReady()).
+ *
+ * The entry point is looked up at run time; a loader without it reports
+ * ZE_RESULT_ERROR_UNSUPPORTED_FEATURE.
+ *
+ * @param[in]  powerHandle The power domain.
+ * @param[out] limitMw     The limit in milliwatts. Unchanged on failure.
+ * @return The result of zesPowerGetLimitsExt2(), or ZE_RESULT_ERROR_UNSUPPORTED_FEATURE when the
+ *         loader does not export it.
+ */
+ze_result_t power::getLimitExt2(zes_pwr_handle_t powerHandle, uint32_t &limitMw)
+{
+	uint32_t limit = 0;
+	const ze_result_t result = sysman_retry::callUntilReady([&] { return powerGetLimitsExt2(powerHandle, &limit); });
+	if (result != ZE_RESULT_SUCCESS) {
+		DBG("zesPowerGetLimitsExt2 failed. 0x{:X} ({})\n", result, l0_error_to_string(result));
+		return result;
+	}
+	DBG("zesPowerGetLimitsExt2: {} mW\n", limit);
+	limitMw = limit;
+	return result;
+}
+
 /**
  * @brief Gets the energy threshold for a power domain
  *
@@ -802,8 +857,7 @@ ze_result_t powerGetInstantUsage(zes_pwr_handle_t handle, uint32_t *milliwatts)
 	if (fn == nullptr) {
 		return ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
 	}
-	// The average is optional by the specification, but the BMG and CRI implementations write it
-	// unconditionally, so a null pointer crashes them. On BMG it also costs a 100 ms sample.
+
 	uint32_t averageMilliwatts = 0;
 	return fn(handle, milliwatts, &averageMilliwatts);
 }
