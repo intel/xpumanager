@@ -45,8 +45,10 @@ Output Columns
      - Compute engine utilisation percentage (200 ms measurement window via ``/proc`` fdinfo)
    * - Rnd%
      - Render engine utilisation percentage
-   * - Med%
-     - Media engine utilisation percentage
+   * - EncDec%
+     - Video encode and decode utilisation percentage; xe reports both on one engine, so they are not shown apart. ``video_pct`` in JSON
+   * - VPP%
+     - Video post-processing utilisation percentage: scaling, color conversion and similar, on the video enhancement engine. ``video_enhancement_pct`` in JSON
    * - Cpy%
      - Copy engine utilisation percentage
    * - EUAct%

@@ -789,3 +789,27 @@ TEST_SUITE("cmd_ps metric groups")
 		CHECK(out.find("workload") != std::string::npos);
 	}
 }
+
+TEST_SUITE("cmd_ps video engines")
+{
+	TEST_CASE("video and video enhancement are reported apart, media kept for existing readers")
+	{
+		psInfo p{};
+		p.util.video = 30.0F;
+		p.util.videoEnhance = 5.0F;
+		p.util.media = 30.0F;
+		const nlohmann::ordered_json j = p;
+		CHECK(j["video_pct"] == 30.0F);
+		CHECK(j["video_enhancement_pct"] == 5.0F);
+		CHECK(j["media_pct"] == 30.0F);
+		CHECK_FALSE(cmdPs::selectMetricGroups(j, PsMetricGroup::Mem).contains("video_pct"));
+	}
+
+	TEST_CASE("the table has an EncDec% and a VPP% column in place of Med%")
+	{
+		const std::string out = render(sampleResult(), false, std::nullopt);
+		CHECK(out.find("EncDec%") != std::string::npos);
+		CHECK(out.find("VPP%") != std::string::npos);
+		CHECK(out.find("Med%") == std::string::npos);
+	}
+}

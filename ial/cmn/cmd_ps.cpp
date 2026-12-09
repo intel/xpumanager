@@ -74,7 +74,11 @@ void cmdPs::help(HELP helpType)
 									  "necessarily be resident on the device at the time of reading) (KiB)"));
 	helpList.push_back(helpCmd(TITLE, "Cmp%:     Compute engine utilisation % (from fdinfo; no root required)"));
 	helpList.push_back(helpCmd(TITLE, "Rnd%:     Render engine utilisation % (from fdinfo; no root required)"));
-	helpList.push_back(helpCmd(TITLE, "Med%:     Media engine utilisation % (from fdinfo; no root required)"));
+	helpList.push_back(
+		helpCmd(TITLE, "EncDec%:  Video encode and decode utilisation %, one engine (from fdinfo; no root required)"));
+	helpList.push_back(helpCmd(
+		TITLE,
+		"VPP%:     Video post-processing utilisation %: scaling, color conversion (from fdinfo; no root required)"));
 	helpList.push_back(helpCmd(TITLE, "Cpy%:     Copy/blitter engine utilisation % (from fdinfo; no root required)"));
 	helpList.push_back(helpCmd(TITLE, "EUAct%:   EU shader execution % (proportional; requires CAP_PERFMON/root)"));
 	helpList.push_back(helpCmd(TITLE, "EUStl%:   EU shader stall % (proportional; requires CAP_PERFMON/root)"));
@@ -103,7 +107,7 @@ PsTextPrinter::PsTextPrinter(PsMetricGroup shown) : TextPrinter(), groups(shown)
 /**
  * @brief Prints per-process GPU information in a formatted text layout.
  *
- * Emits columns: PID, Command, Type, DeviceID, SHR, MEM, Cmp%, Rnd%, Med%, Cpy%.
+ * Emits columns: PID, Command, Type, DeviceID, SHR, MEM, Cmp%, Rnd%, EncDec%, VPP%, Cpy%.
  * EUAct% and EUStl% columns are appended when any process has EU data available.
  *
  * @param jsonObj JSON object containing a "device_util_by_proc_list" array.
@@ -134,7 +138,8 @@ void PsTextPrinter::printDeviceInfo(nlohmann::ordered_json *jsonObj)
 	if (showEngines) {
 		table.addColumn("Cmp%", COL_ENGINE_PCT)
 			.addColumn("Rnd%", COL_ENGINE_PCT)
-			.addColumn("Med%", COL_ENGINE_PCT)
+			.addColumn("EncDec%", COL_ENGINE_PCT)
+			.addColumn("VPP%", COL_ENGINE_PCT)
 			.addColumn("Cpy%", COL_ENGINE_PCT);
 	}
 	if (hasEu) {
@@ -157,7 +162,7 @@ void PsTextPrinter::printDeviceInfo(nlohmann::ordered_json *jsonObj)
 			cells.push_back(std::to_string(item["mem_size"].get<uint64_t>()));
 		}
 		if (showEngines) {
-			for (const char *key : {"compute_pct", "render_pct", "media_pct", "copy_pct"}) {
+			for (const char *key : {"compute_pct", "render_pct", "video_pct", "video_enhancement_pct", "copy_pct"}) {
 				cells.push_back(fmtEu(item[key]));
 			}
 		}
@@ -210,6 +215,8 @@ void to_json(nlohmann::ordered_json &jsonObj, const psInfo &procInfo)
 									 {"compute_pct", euOrNull(procInfo.util.compute)},
 									 {"render_pct", euOrNull(procInfo.util.render)},
 									 {"media_pct", euOrNull(procInfo.util.media)},
+									 {"video_pct", euOrNull(procInfo.util.video)},
+									 {"video_enhancement_pct", euOrNull(procInfo.util.videoEnhance)},
 									 {"copy_pct", euOrNull(procInfo.util.copy)},
 									 {"eu_available", procInfo.euAvailable},
 									 {"eu_active_pct", euOrNull(procInfo.util.euActive)},
@@ -927,12 +934,14 @@ std::optional<PsMetricGroup> cmdPs::parseMetricGroups(std::string_view list)
  */
 nlohmann::ordered_json cmdPs::selectMetricGroups(const nlohmann::ordered_json &proc, PsMetricGroup groups)
 {
-	static constexpr std::array<std::pair<std::string_view, PsMetricGroup>, 9> groupOfKey{{
+	static constexpr std::array<std::pair<std::string_view, PsMetricGroup>, 11> groupOfKey{{
 		{"shared_mem_size", PsMetricGroup::Mem},
 		{"mem_size", PsMetricGroup::Mem},
 		{"compute_pct", PsMetricGroup::Engines},
 		{"render_pct", PsMetricGroup::Engines},
 		{"media_pct", PsMetricGroup::Engines},
+		{"video_pct", PsMetricGroup::Engines},
+		{"video_enhancement_pct", PsMetricGroup::Engines},
 		{"copy_pct", PsMetricGroup::Engines},
 		{"eu_available", PsMetricGroup::Eu},
 		{"eu_active_pct", PsMetricGroup::Eu},
