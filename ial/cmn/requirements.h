@@ -23,7 +23,7 @@ enum class DriverMode
 {
 	None,		// args->sm is never touched
 	SysmanOnly, // zesInit only; the compute runtime (zeInit) is never loaded
-	NoEngines,	// zesInit, and zeInit without engines: core queries and OA metrics, no work submitted
+	NoEngines,	// zesInit, and zeInit for core queries and OA metrics only: no work submitted
 };
 
 /** What reading a value can need beyond what any caller has. */

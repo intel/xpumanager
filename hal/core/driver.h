@@ -22,7 +22,7 @@
 enum class ComputeRuntime : std::uint8_t
 {
 	Off,	   ///< No zeInit: devices are enumerated through sysman alone
-	NoEngines, ///< zeInit without engines: core queries and OA metrics; no work submitted, no EU stall stream opened
+	NoEngines, ///< zeInit for core queries and OA metrics only; no work submitted, no EU stall stream opened
 	Full,	   ///< zeInit as an application gets it
 };
 

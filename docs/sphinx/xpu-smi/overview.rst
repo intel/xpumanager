@@ -87,8 +87,8 @@ The compute runtime
 ~~~~~~~~~~~~~~~~~~~
 
 ``xpu-smi`` reads the GPUs through Sysman alone, except where a value has no Sysman source. Those
-commands also initialize the Level Zero compute runtime (``zeInit``), in a mode that initializes
-no engine, opens no command queue and submits no work to the GPU:
+commands also initialize the Level Zero compute runtime (``zeInit``), but open no command queue
+and submit no work to the GPU:
 
 - the EU metrics (OA metric streams): the EU fields (``eu.active``, ``eu.stall``, ``eu.idle``) of
   ``--query-gpu`` and ``dump``, ``stats --eu``, and ``ps``
@@ -98,15 +98,13 @@ no engine, opens no command queue and submits no work to the GPU:
   the free memory size, the memory type when Sysman cannot name it, and the ECC state when
   Sysman cannot read it
 
-``xpu-smi`` sets ``NEO_L0_SYSMAN_NO_CONTEXT_MODE=1``, so the runtime initializes no engine, and
-refuses the EU stall stream the metrics library opens on every GPU to check IP sampling support;
-this is a workaround for prerelease firmware and drivers. The OA stream itself is unaffected.
-``config --reset`` never initializes the compute runtime on a device it is about to reset.
+``xpu-smi`` refuses the EU stall stream the metrics library opens on every GPU to check IP
+sampling support; this is a workaround for prerelease firmware and drivers. The OA stream itself
+is unaffected. ``config --reset`` never initializes the compute runtime on a device it is about
+to reset.
 
-On Linux, compute runtimes built before April 2026 ignore ``NEO_L0_SYSMAN_NO_CONTEXT_MODE`` and
-initialize their engines as usual. If the compute runtime cannot be initialized, values only it
-reports read ``N/A (needs zeInit)`` in text output and plain ``N/A`` in comma-separated and JSON
-output (``null`` in ``query --json``).
+If the compute runtime cannot be initialized, values only it reports read ``N/A (needs zeInit)``
+in text output and plain ``N/A`` in comma-separated and JSON output (``null`` in ``query --json``).
 
 Privileges
 ~~~~~~~~~~

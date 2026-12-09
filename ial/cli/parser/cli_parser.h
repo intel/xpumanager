@@ -32,7 +32,7 @@ template <typename T> std::unique_ptr<cmds> createInstance() { return std::make_
  *
  * The one path every invocation takes, subcommand or top-level form. A missing
  * required privilege is refused before any driver call. The compute runtime
- * (zeInit) starts, without engines, only for a plan that reads a value Sysman does
+ * (zeInit) starts, submitting no work, only for a plan that reads a value Sysman does
  * not report. After @p body has printed its output and restored the normal screen, each kind
  * of data it found unavailable gets one notice.
  *
