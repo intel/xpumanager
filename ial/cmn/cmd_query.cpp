@@ -375,6 +375,7 @@ constexpr auto LAYOUT_TAIL = std::to_array<Spec>({
 		fieldOf(1, "Graphics", "graphics", "clocks.requested.graphics"),
 	sectionOf(0, "Max Clocks", "max_clocks"),
 		fieldOf(1, "Graphics", "graphics", "clocks.max.graphics"),
+		optionalFieldOf(1, "Memory", "memory", "clocks.max.memory"),
 		fieldOf(1, "Media", "media", "clocks.max.media"),
 	sectionOf(0, "Supported Clocks", "supported_clocks"),
 		fieldOf(1, "Graphics", "graphics", "clocks.supported.graphics"),

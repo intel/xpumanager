@@ -5,7 +5,8 @@
  * Clock metrics: current and maximum GPU/media engine frequencies and throttle reason.
  * clocks.current.graphics, clocks.current.media, and clocks.throttle.reason are Live
  * metrics queried from the frequency HAL at each sampling tick.
- * clocks.max.graphics and clocks.max.media are Static metrics queried once per getter call.
+ * clocks.max.graphics, clocks.max.media and clocks.max.memory are Static metrics queried once
+ * per getter call.
  */
 
 #include "clock.h"
@@ -48,6 +49,25 @@ ze_result_t curFreqOf(devInfo &d, MetricValue &out, zes_freq_domain_t domain)
 	}
 	out = xpum::compat::format("{}", val);
 	return ZE_RESULT_SUCCESS;
+}
+
+/**
+ * @brief Reads the highest clock one frequency domain supports, in MHz.
+ *
+ * A domain the driver reports a maximum of 0 for (it cannot read it) counts as unsupported.
+ */
+ze_result_t maxFreqOf(devInfo &d, MetricValue &out, zes_freq_domain_t domain)
+{
+	auto *freq = d.dev->getFrequency();
+	if (freq == nullptr) {
+		return ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
+	}
+	double maxMHz = 0.0;
+	auto const result = freq->getMaxFreqForDomain(domain, maxMHz);
+	if (result == ZE_RESULT_SUCCESS) {
+		out = xpum::compat::format("{}", maxMHz);
+	}
+	return result;
 }
 
 /**
@@ -183,16 +203,7 @@ ze_result_t memoryCurVoltageGetter(devInfo &d, MetricValue &out, const MetricCac
  */
 ze_result_t gpuMaxFreqGetter(devInfo &d, MetricValue &out, const MetricCache &)
 {
-	auto *freq = d.dev->getFrequency();
-	if (freq == nullptr) {
-		return ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
-	}
-	double maxMHz = 0.0;
-	auto const result = freq->getMaxFreqForDomain(ZES_FREQ_DOMAIN_GPU, maxMHz);
-	if (result == ZE_RESULT_SUCCESS) {
-		out = xpum::compat::format("{}", maxMHz);
-	}
-	return result;
+	return maxFreqOf(d, out, ZES_FREQ_DOMAIN_GPU);
 }
 
 /**
@@ -216,16 +227,29 @@ ze_result_t gpuMaxFreqGetter(devInfo &d, MetricValue &out, const MetricCache &)
  */
 ze_result_t mediaMaxFreqGetter(devInfo &d, MetricValue &out, const MetricCache &)
 {
-	auto *freq = d.dev->getFrequency();
-	if (freq == nullptr) {
-		return ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
-	}
-	double maxMHz = 0.0;
-	auto const result = freq->getMaxFreqForDomain(ZES_FREQ_DOMAIN_MEDIA, maxMHz);
-	if (result == ZE_RESULT_SUCCESS) {
-		out = xpum::compat::format("{}", maxMHz);
-	}
-	return result;
+	return maxFreqOf(d, out, ZES_FREQ_DOMAIN_MEDIA);
+}
+
+/**
+ * @brief Reads the highest memory clock the device supports.
+ *
+ * Queries the frequency HAL for the hardware maximum on @c ZES_FREQ_DOMAIN_MEMORY. The memory
+ * clock cannot be set, so this is the clock the memory runs at when it is not held back.
+ *
+ * @param[in]  d      Device to query.
+ * @param[out] out    On success, set to the maximum memory clock in MHz as a decimal string.
+ *                    Unchanged on failure.
+ * @param      unused Unused metric cache parameter.
+ *
+ * @retval ZE_RESULT_SUCCESS                   The maximum frequency was read and written to @p out.
+ * @retval ZE_RESULT_ERROR_UNSUPPORTED_FEATURE No frequency HAL, no memory domain, or the driver
+ *                                             reports no maximum for it (a runtime or KMD that
+ *                                             does not expose the memory max_freq sysfs node).
+ * @retval Other                               Any error from the frequency HAL.
+ */
+ze_result_t memoryMaxFreqGetter(devInfo &d, MetricValue &out, const MetricCache &)
+{
+	return maxFreqOf(d, out, ZES_FREQ_DOMAIN_MEMORY);
 }
 
 /**
@@ -414,6 +438,7 @@ constexpr auto GRAPHICS_ALIASES = std::to_array<std::string_view>({"clocks.curre
 constexpr auto MEDIA_ALIASES = std::to_array<std::string_view>({"clocks.current.video", "clocks.mem"});
 constexpr auto MAX_GRAPHICS_ALIASES = std::to_array<std::string_view>({"clocks.max.sm"});
 constexpr auto MAX_MEDIA_ALIASES = std::to_array<std::string_view>({"clocks.max.video"});
+constexpr auto MAX_MEMORY_ALIASES = std::to_array<std::string_view>({"clocks.max.mem"});
 
 constexpr auto SCALAR_CLOCK_METRICS = std::to_array<QueryMetric>({
 	{
@@ -512,6 +537,15 @@ constexpr auto SCALAR_CLOCK_METRICS = std::to_array<QueryMetric>({
 		.getter = mediaMaxFreqGetter,
 	},
 	{
+		.name = "clocks.max.memory",
+		.aliases = MAX_MEMORY_ALIASES,
+		.unit = "MHz",
+		.description = "Maximum memory clock",
+		.source = MetricSource::Static,
+		.groups = MetricGroup::CLOCK,
+		.getter = memoryMaxFreqGetter,
+	},
+	{
 		.name = "clocks.supported.graphics",
 		.unit = "MHz",
 		.description = "GPU core clocks the frequency range can be set to (config --frequencyrange): "
@@ -598,6 +632,7 @@ std::string describeClockList(std::span<const double> clocks)
  * - @c clocks.throttle.reason  (Live)   — active throttle reason(s), comma-separated
  * - @c clocks.max.graphics     (Static) — maximum GPU core clock in MHz
  * - @c clocks.max.media        (Static) — maximum media engine clock in MHz
+ * - @c clocks.max.memory       (Static) — maximum memory clock in MHz
  *
  * @return A non-owning @c std::span over the internal @c CLOCK_METRICS array. The span
  *         is valid for the lifetime of the program (the backing array has static storage

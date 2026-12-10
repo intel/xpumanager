@@ -542,6 +542,9 @@ Multi-char combos expand character-by-character (e.g. ``pu`` = POWER + TEMPERATU
    * - ``clocks.max.media`` (alias: ``clocks.max.video``)
      - MHz
      - Max media clock
+   * - ``clocks.max.memory`` (alias: ``clocks.max.mem``)
+     - MHz
+     - Max memory clock
    * - ``clocks.supported.graphics``
      - MHz
      - GPU core clocks the minimum and maximum of ``config --frequencyrange`` can be set

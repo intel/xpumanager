@@ -246,6 +246,7 @@ From an Intel Arc B580.
            Graphics                          : 400 MHz
        Max Clocks
            Graphics                          : 2850 MHz
+           Memory                            : 9500 MHz
            Media                             : 1500 MHz
        Processes
            None
@@ -1348,6 +1349,15 @@ Power and clocks
 
        Source: ``clocks.max.graphics``
      - Highest GPU core clock the device supports.
+   * - Max Clocks > Memory
+
+       ``max_clocks.memory``
+     - Section: ``CLOCK``
+
+       Unit: MHz
+
+       Source: ``clocks.max.memory``
+     - Highest memory clock the device supports. Not printed when the driver does not report it, which needs a Level Zero runtime and KMD that expose the memory domain's maximum frequency.
    * - Max Clocks > Media
 
        ``max_clocks.media``

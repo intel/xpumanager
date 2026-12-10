@@ -486,6 +486,7 @@ TEST_CASE("findMetric resolves clock metric names")
 	CHECK(findMetric("clocks.throttle.reason").has_value());
 	CHECK(findMetric("clocks.max.graphics").has_value());
 	CHECK(findMetric("clocks.max.media").has_value());
+	CHECK(findMetric("clocks.max.memory").has_value());
 }
 
 TEST_CASE("findMetric resolves clock aliases")
@@ -494,6 +495,7 @@ TEST_CASE("findMetric resolves clock aliases")
 	CHECK(findMetric("clocks.current.video").has_value());
 	CHECK(findMetric("clocks.max.sm").has_value());
 	CHECK(findMetric("clocks.max.video").has_value());
+	CHECK(findMetric("clocks.max.mem").has_value());
 }
 
 TEST_CASE("clock aliases do not appear as separate entries in group expansion")
@@ -511,6 +513,7 @@ TEST_CASE("clock aliases do not appear as separate entries in group expansion")
 	CHECK_FALSE(present("clocks.current.video"));
 	CHECK_FALSE(present("clocks.max.sm"));
 	CHECK_FALSE(present("clocks.max.video"));
+	CHECK_FALSE(present("clocks.max.mem"));
 }
 
 TEST_CASE("findMetric resolves Utilization canonical names")

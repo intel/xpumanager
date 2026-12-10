@@ -847,6 +847,41 @@ TEST_CASE("a category row the device does not report is left out of the text and
 	CHECK(aggregate["correctable"].is_null());
 }
 
+TEST_CASE("the max memory clock follows graphics, comes before media, and is left out without a value")
+{
+	MetricValues values;
+	for (const auto name : referencedMetricNames()) {
+		values[name] = std::nullopt;
+	}
+	values["clocks.max.graphics"] = "2850";
+	values["clocks.max.media"] = "1500";
+	values["clocks.max.memory"] = "9500";
+
+	const auto maxClocksOf = [](const QueryNode &device) -> const QueryNode & {
+		const auto it = std::ranges::find(device.children, "Max Clocks", &QueryNode::label);
+		REQUIRE(it != device.children.end());
+		return *it;
+	};
+	const auto withMemory = buildDeviceNode("0000:00:00.0", *parseSelection("CLOCK"), values, {}, {});
+	const auto text = rendered(maxClocksOf(withMemory));
+	const auto graphics = text.find("Graphics");
+	const auto memory = text.find("Memory");
+	const auto media = text.find("Media");
+	REQUIRE(memory != std::string::npos);
+	CHECK(graphics < memory);
+	CHECK(memory < media);
+	CHECK(valueOnLine(text, "Memory") == "9500 MHz");
+	QueryReport report;
+	report.gpus = {withMemory};
+	CHECK(toJson(report)["gpus"][0]["max_clocks"]["memory"] == "9500");
+
+	values["clocks.max.memory"] = std::nullopt;
+	const auto withoutMemory = buildDeviceNode("0000:00:00.0", *parseSelection("CLOCK"), values, {}, {});
+	CHECK_FALSE(valueOnLine(rendered(maxClocksOf(withoutMemory)), "Memory").has_value());
+	report.gpus = {withoutMemory};
+	CHECK_FALSE(toJson(report)["gpus"][0]["max_clocks"].contains("memory"));
+}
+
 TEST_CASE("selecting nothing but processes reads no registry field")
 {
 	CHECK(selectedMetrics(*parseSelection("PIDS")).empty());
