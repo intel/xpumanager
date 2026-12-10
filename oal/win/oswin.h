@@ -130,6 +130,15 @@ struct option
 #define CRASHLOG_EXTRACT(bdf, dir, files, out) (UNUSED_VAR(bdf), UNUSED_VAR(dir), UNUSED_VAR(files), UNUSED_VAR(out), 1)
 #define CRASHLOG_DECODE(in, json, out) (UNUSED_VAR(in), UNUSED_VAR(json), UNUSED_VAR(out), 1)
 #define GETDRMPATH(bdf) ""
+/**
+ * @brief Whether GPUs have DRM device nodes (/dev/dri/cardN) on this OS.
+ *
+ * They do not here, so discovery leaves the DRM Device field out rather than printing it blank.
+ *
+ * @retval false always
+ */
+// NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
+#define DRM_DEVICE_SUPPORTED() false
 #define CREATEVFS(deviceInfoPtr) (UNUSED_VAR(deviceInfoPtr), 0)
 #define REMOVEVFS(deviceInfoPtr) (UNUSED_VAR(deviceInfoPtr), 0)
 #define LISTVFS(deviceInfoPtr, result) (UNUSED_VAR(deviceInfoPtr), UNUSED_VAR(result), 0)

@@ -557,7 +557,10 @@ std::unique_ptr<nlohmann::ordered_json> cmdDiscovery::printDeviceDetail(devInfo 
 	static_cast<void>(readProperty(&cmdDiscovery::deviceType, device, &outputLine));
 	(*jsonObj)["device_type"] = outputLine;
 
-	(*jsonObj)["drm_device"] = device->dev->getDrmDevPath();
+	// Left out of the output altogether where the OS has no DRM device nodes.
+	if (DRM_DEVICE_SUPPORTED()) {
+		(*jsonObj)["drm_device"] = device->dev->getDrmDevPath();
+	}
 
 	outputLine.clear();
 	static_cast<void>(readProperty(&cmdDiscovery::pciBDFAddress, device, &outputLine));
@@ -1021,8 +1024,11 @@ ze_result_t cmdDiscovery::gatherDeviceProperties(devInfo *d, DeviceProperties &p
 	static_cast<void>(readProperty(&cmdDiscovery::kernelVersion, d, &outputLine));
 	props["kernel_version"] = outputLine;
 
-	static_cast<void>(readProperty(&cmdDiscovery::drmDevice, d, &outputLine));
-	props["drm_device"] = outputLine;
+	// Left out of the output altogether where the OS has no DRM device nodes.
+	if (DRM_DEVICE_SUPPORTED()) {
+		static_cast<void>(readProperty(&cmdDiscovery::drmDevice, d, &outputLine));
+		props["drm_device"] = outputLine;
+	}
 
 	static_cast<void>(readProperty(&cmdDiscovery::deviceType, d, &outputLine));
 	props["device_type"] = outputLine;

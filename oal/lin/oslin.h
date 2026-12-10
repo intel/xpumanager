@@ -77,6 +77,13 @@ typedef wchar_t TCHAR;
 #define CRASHLOG_EXTRACT(bdf, dir, files, out) linCrashlogExtract(bdf, dir, files, out)
 #define CRASHLOG_DECODE(in, json, out) linCrashlogDecode(in, json, out)
 #define GETDRMPATH(bdf) getDrmPath(bdf)
+/**
+ * @brief Whether GPUs have DRM device nodes (/dev/dri/cardN) on this OS.
+ *
+ * @retval true always
+ */
+// NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
+#define DRM_DEVICE_SUPPORTED() true
 #define CREATEVFS(deviceInfoPtr) linCreateVFs(deviceInfoPtr)
 #define REMOVEVFS(deviceInfoPtr) removeAllVFs(deviceInfoPtr)
 #define LISTVFS(deviceInfoPtr, result) linListVFs(deviceInfoPtr, result)

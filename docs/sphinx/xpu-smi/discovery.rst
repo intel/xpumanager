@@ -122,7 +122,7 @@ Options
       * - 35
         - Kernel Version
       * - 36
-        - DRM Device
+        - DRM Device (Linux only)
       * - 37
         - Device Type
       * - 38
@@ -182,7 +182,7 @@ grouped and ordered as follows:
        OPROM Data Firmware Version (each OPROM image only when the device
        supports it)
    * - PCIe Information
-     - PCI BDF Address, DRM Device, PCI Slot, OAM Socket ID, PCIe Generation,
+     - PCI BDF Address, DRM Device (Linux only), PCI Slot, OAM Socket ID, PCIe Generation,
        PCIe Max Link Width, PCIe Max Bandwidth
    * - Memory Information
      - Memory Type, Memory Physical Size, Memory Physical Size (Bytes),
