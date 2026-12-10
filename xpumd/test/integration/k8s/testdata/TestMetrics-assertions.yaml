@@ -54,6 +54,24 @@ _templates:
     <<: *dev_common_labels
     hw_name: gpu-1
     hw_type: gpu
+  # VF metrics have the PF hw.id, but the VF pci.bdf
+  vf1_common_labels: &vf1_common_labels
+    hw_id: "12345678-0000-0000-0000-000000000000"
+    pci_bdf: "0000:05:00.1"
+    com_intel_vf_id: "1"
+  vf2_common_labels: &vf2_common_labels
+    hw_id: "12345678-0000-0000-0000-000000000000"
+    pci_bdf: "0000:05:00.2"
+    com_intel_vf_id: "2"
+  # VF device memory quota series, covering all the VF device memories
+  vf1_quota_labels: &vf1_quota_labels
+    <<: *vf1_common_labels
+    hw_memory_location: device
+    hw_name: vf-1-mem-device
+  vf2_quota_labels: &vf2_quota_labels
+    <<: *vf2_common_labels
+    hw_memory_location: device
+    hw_name: vf-2-mem-device
 
 # common covers metrics whose values are identical across all configurations/test cases.
 common:
@@ -78,6 +96,49 @@ common:
     - name: hw_memory_size_bytes
       value: 17179869184
       labels: *mem_common_labels
+
+    # hw.gpu.vf.info
+    - name: hw_gpu_vf_info
+      value: 1
+      labels:
+        <<: *vf1_common_labels
+        hw_name: gpu-1-vf-1
+    - name: hw_gpu_vf_info
+      value: 1
+      labels:
+        <<: *vf2_common_labels
+        hw_name: gpu-1-vf-2
+
+    # VF memory usage per memory, size is the VF device memory quota
+    - name: hw_memory_size_bytes
+      value: 2147483648
+      labels: *vf1_quota_labels
+    - name: hw_memory_usage_bytes
+      value: 1073741824
+      labels:
+        <<: *vf1_common_labels
+        hw_memory_location: device
+        hw_name: vf-1-mem-1
+    - name: hw_memory_utilization_ratio
+      value: 0.5
+      labels: *vf1_quota_labels
+    # no quota for VF system memory, only usage
+    - name: hw_memory_usage_bytes
+      value: 268435456
+      labels:
+        <<: *vf1_common_labels
+        hw_memory_location: system
+        hw_name: vf-1-mem-2
+    # quota utilization from the summed device memory usage
+    - name: hw_memory_usage_bytes
+      value: 268435456
+      labels:
+        <<: *vf2_common_labels
+        hw_memory_location: device
+        hw_name: vf-2-mem-2
+    - name: hw_memory_utilization_ratio
+      value: 0.25
+      labels: *vf2_quota_labels
 
 InitialValues:
   # metrics_sentinel is polled by waitFor. No value means any hw_frequency_hertz suffices.
@@ -601,6 +662,25 @@ UpdatedValues:
     - name: hw_gpu_utilization_ratio
       value: 0.1
       labels: *engine_copy_labels
+    # VF engine utilization, active over sampling counter diffs
+    - name: hw_gpu_utilization_ratio
+      value: 0.25
+      labels:
+        <<: *vf1_common_labels
+        hw_gpu_task: compute-all
+        hw_name: vf-1-engine-1-compute-all
+    - name: hw_gpu_utilization_ratio
+      value: 0.1
+      labels:
+        <<: *vf1_common_labels
+        hw_gpu_task: copy-all
+        hw_name: vf-1-engine-2-copy-all
+    - name: hw_gpu_utilization_ratio
+      value: 0.5
+      labels:
+        <<: *vf2_common_labels
+        hw_gpu_task: compute-all
+        hw_name: vf-2-engine-1-compute-all
 
     # hw.memory
     - name: hw_memory_io_bytes_total

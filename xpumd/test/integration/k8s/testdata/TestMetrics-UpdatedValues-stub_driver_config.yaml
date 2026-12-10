@@ -12,6 +12,8 @@ Drivers:
         Version: 65536
       - Name: "ZES_extension_oem_serial_id"
         Version: 65536
+      - Name: "ZES_experimental_virtual_function_management"
+        Version: 65538
     Devices:
       - Properties:
           Core:
@@ -270,3 +272,44 @@ Drivers:
               IsThreshold1Supported: true
               IsThreshold2Supported: true
             Temperature: 105.0  # no status rule for memory sensors, temperature only
+
+        # zesDeviceEnumEnabledVFExp
+        VirtualFunctions:
+          - Capabilities:
+              Address:
+                Domain: 0
+                Bus: 5
+                Device: 0
+                Function: 1
+              VfDeviceMemSize: 2147483648  # 2 GiB
+              VfID: 1
+            MemoryUtilization:
+              - VfMemLocation: 1  # ZES_MEM_LOC_DEVICE
+                VfMemUtilized: 1073741824  # 1 GiB
+              - VfMemLocation: 0  # ZES_MEM_LOC_SYSTEM
+                VfMemUtilized: 268435456  # 256 MiB
+            EngineUtilization:
+              - VfEngineType: 1  # ZES_ENGINE_GROUP_COMPUTE_ALL
+                ActiveCounterValue: 3500
+                SamplingCounterValue: 20000
+              - VfEngineType: 3  # ZES_ENGINE_GROUP_COPY_ALL
+                ActiveCounterValue: 1000
+                SamplingCounterValue: 20000
+          - Capabilities:
+              Address:
+                Domain: 0
+                Bus: 5
+                Device: 0
+                Function: 2
+              VfDeviceMemSize: 2147483648  # 2 GiB
+              VfID: 2
+            MemoryUtilization:
+              # multiple device memories share the VF quota
+              - VfMemLocation: 1  # ZES_MEM_LOC_DEVICE
+                VfMemUtilized: 268435456  # 256 MiB
+              - VfMemLocation: 1  # ZES_MEM_LOC_DEVICE
+                VfMemUtilized: 268435456  # 256 MiB
+            EngineUtilization:
+              - VfEngineType: 1  # ZES_ENGINE_GROUP_COMPUTE_ALL
+                ActiveCounterValue: 5000
+                SamplingCounterValue: 20000
