@@ -618,22 +618,36 @@ def cyaml_field(f: Field, container: str) -> str:  # pylint: disable=too-many-re
 
 def render_schemas(
     mappings: Sequence[MappingType],
-    root: str,
+    roots: Iterable[str],
     enum_tables: MappingABC[str, list[tuple[str, str]]],
-) -> list[str]:
-    """Return the schema definitions for mappings.
+    provided: frozenset[str] = frozenset(),
+) -> tuple[list[str], frozenset[str]]:
+    """Return the schema definitions for mappings and the value schemas defined.
 
-    A value schema is defined for a sequence element or the root. The root's
-    value schema is a pointer one, so that cyaml allocates the document on load.
+    A value schema is defined for a sequence element or a root, unless provided
+    by an earlier file. A root's value schema is a pointer one, so that cyaml
+    allocates the document on load.
     """
-    refs = {f.type for m in mappings for f in m.fields if f.storage in SEQ_STORAGES} | {root}
+    roots = frozenset(roots)
+    refs = set(roots)
+    for m in mappings:
+        for f in m.fields:
+            if f.storage in SEQ_STORAGES:
+                refs.add(f.type)
+    refs -= provided
+
+    defined_here = {m.name for m in mappings}
+    undefined = refs - defined_here - enum_tables.keys() - SCALAR_ELEM_TYPES.keys()
+    if undefined:
+        missing = sorted(schema_var(r) for r in undefined)
+        raise GenError(f"value schemas that nothing defines: {missing}")
 
     out = []
     for ctype, macro in SCALAR_ELEM_TYPES.items():
         if ctype in refs:
             value = f"{macro}(CYAML_FLAG_DEFAULT, {ctype})"
             out.append(f"static const cyaml_schema_value_t {schema_var(ctype)} = {{{value}}};")
-    for enum in sorted(enum_tables):
+    for enum in sorted(refs & enum_tables.keys()):
         strvals = var_name(enum, "_strvals")
         out.append(f"static const cyaml_strval_t {strvals}[] = {{")
         out += [f'\t{{"{string}", {enumerator}}},' for string, enumerator in enum_tables[enum]]
@@ -648,13 +662,13 @@ def render_schemas(
         out += [f"\t{cyaml_field(f, m.name)}," for f in m.fields]
         out.append("\tCYAML_FIELD_END};")
         if m.name in refs:
-            flag = "CYAML_FLAG_POINTER" if m.name == root else "CYAML_FLAG_DEFAULT"
+            flag = "CYAML_FLAG_POINTER" if m.name in roots else "CYAML_FLAG_DEFAULT"
             out.append(
                 f"static const cyaml_schema_value_t {schema_var(m.name)} = "
                 f"{{CYAML_VALUE_MAPPING({flag}, {m.name}, {fields_var(m.name)})}};"
             )
         out.append("")
-    return out
+    return out, frozenset(refs)
 
 
 def _c_banner() -> str:
@@ -675,10 +689,11 @@ def _join(*blocks: str | Iterable[str]) -> str:
     return "\n".join(b if isinstance(b, str) else "\n".join(b) for b in blocks).rstrip("\n") + "\n"
 
 
-def render_state_schemas(model: Model, files: GenFiles) -> str:
-    """Return the state schema header."""
+def render_state_schemas(model: Model, files: GenFiles) -> tuple[str, frozenset[str]]:
+    """Return the state schema header and the value schemas it defines."""
+    schemas, defined = render_schemas(model.state, [model.root], model.enum_tables)
     guard = include_guard(files.state_schemas)
-    return _join(
+    text = _join(
         _c_banner(),
         "",
         f"#ifndef {guard}",
@@ -690,11 +705,12 @@ def render_state_schemas(model: Model, files: GenFiles) -> str:
         "",
         NULLABLE_DEFINE,
         "",
-        render_schemas(model.state, model.root, model.enum_tables),
+        schemas,
         f"#undef {NULLABLE}",
         "",
         f"#endif /* {guard} */",
     )
+    return text, defined
 
 
 # ---------------------------------------------------------------------------
@@ -753,7 +769,7 @@ def run(args: argparse.Namespace) -> None:
         len(model.enum_tables),
     )
 
-    text = render_state_schemas(model, files)
+    text, _ = render_state_schemas(model, files)
     if args.output_file:
         _write(args.output_file, text)
     else:
