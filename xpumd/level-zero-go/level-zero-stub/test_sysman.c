@@ -1932,6 +1932,43 @@ static void test_info_logs(void)
 // Main
 // ------------------------------------------------------------------
 
+static void test_state_dump(void)
+{
+	printf("test_state_dump\n");
+
+	sysman_state_reset();
+	sysman_state_load(YAML_UNSUPPORTED_FEATURES);
+
+	char *dump = sysman_state_dump();
+	ASSERT("state dump succeeds", dump != NULL);
+	if (!dump)
+		return;
+	// Unsupported features are dumped by name, not enum value.
+	ASSERT("state dump writes an unsupported feature symbolically", strstr(dump, "- Device.GetState") != NULL);
+
+	// A dump must reload and dump identically.
+	char tmp_path[] = "/tmp/stub_dump_XXXXXX";
+	int fd = mkstemp(tmp_path);
+	if (fd < 0) {
+		perror("mkstemp");
+		ASSERT("state dump setup", false);
+		free(dump);
+		return;
+	}
+	close(fd);
+	ASSERT("state save succeeds", sysman_state_save(tmp_path) == 0);
+
+	sysman_state_reset();
+	ASSERT("dumped state loads", sysman_state_load(tmp_path) == 0);
+	char *dump2 = sysman_state_dump();
+	ASSERT("dump is stable across a round trip", dump2 && strcmp(dump, dump2) == 0);
+	free(dump2);
+	free(dump);
+	unlink(tmp_path);
+
+	sysman_state_reset();
+}
+
 int main(void)
 {
 	printf("=== stub handle persistence tests ===\n");
@@ -1956,6 +1993,7 @@ int main(void)
 	test_intel_driver_events();
 	test_driver_events_ext();
 	test_info_logs();
+	test_state_dump();
 
 	printf("\n%d passed, %d failed\n", g_pass, g_fail);
 	return g_fail ? 1 : 0;

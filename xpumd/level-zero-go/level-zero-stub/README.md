@@ -15,7 +15,8 @@ tests.
 ## Control API
 
 The stub driver exposes a control API (declared in `zes_stub.h`) for
-loading a configuration and managing the background file watcher.
+loading and dumping the configuration and managing the background file
+watcher.
 
 ```c
 // Load state from path, or from SYSMAN_STUB_CONFIG environment variable
@@ -35,6 +36,14 @@ void sysman_state_reset(void);
 // Returns NULL on allocation failure.
 // Thread-safe.
 char *sysman_get_config_path(void);
+
+// Serialize the live state as config-file YAML. Caller free()s the result.
+// Returns NULL on error. Thread-safe.
+char *sysman_state_dump(void);
+
+// Like sysman_state_dump(), but write to path. Returns 0 on success, -1 on
+// error. Thread-safe.
+int sysman_state_save(const char *path);
 
 // Start a background inotify thread watching the currently-loaded config file.
 // Automatically resets state and reloads from the watched file when it changes.

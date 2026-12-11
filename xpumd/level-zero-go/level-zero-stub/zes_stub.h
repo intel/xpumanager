@@ -26,6 +26,14 @@ void sysman_state_reset(void);
 // Thread-safe.
 char *sysman_get_config_path(void);
 
+// Serialize the live state as config-file YAML. Caller free()s the result.
+// Returns NULL on error. Thread-safe.
+char *sysman_state_dump(void);
+
+// Like sysman_state_dump(), but write to path. Returns 0 on success, -1 on
+// error. Thread-safe.
+int sysman_state_save(const char *path);
+
 // Start a background inotify thread watching the currently-loaded config file.
 // Automatically resets state and reloads from the watched file when it changes.
 // Returns 0 on success, -1 if no config file path is known or it is already

@@ -741,6 +741,23 @@ static int sysman_state_load_locked(const char *path)
 	return 0;
 }
 
+// Serialize a document into a malloc()'ed, NUL-terminated string, or NULL on error.
+static char *yaml_save_string(const cyaml_schema_value_t *schema, const void *data, const char *what)
+{
+	char *out = NULL;
+	size_t len = 0;
+	cyaml_err_t err = cyaml_save_data(&out, &len, &g_sysman_cyaml_cfg, schema, data, 0);
+	if (err != CYAML_OK) {
+		LOG_ERROR("failed to serialize %s: %s", what, cyaml_strerror(err));
+		return NULL;
+	}
+	char *copy = strndup(out, len);
+	g_sysman_cyaml_cfg.mem_fn(g_sysman_cyaml_cfg.mem_ctx, out, 0);
+	if (!copy)
+		LOG_ERROR("failed to serialize %s: out of memory", what);
+	return copy;
+}
+
 // ------------------------------------------------------------------
 // Public API
 // ------------------------------------------------------------------
@@ -791,6 +808,29 @@ char *sysman_get_config_path(void)
 	char *path_c = strdup(g_config_path);
 	pthread_mutex_unlock(&g_state_lock);
 	return path_c;
+}
+
+char *sysman_state_dump(void)
+{
+	sysman_state_lock();
+	char *out = yaml_save_string(&sysman_state_schema, &g_sysman_state, "state");
+	sysman_state_unlock();
+	return out;
+}
+
+int sysman_state_save(const char *path)
+{
+	if (!path)
+		return -1;
+
+	sysman_state_lock();
+	cyaml_err_t err = cyaml_save_file(path, &g_sysman_cyaml_cfg, &sysman_state_schema, &g_sysman_state, 0);
+	sysman_state_unlock();
+	if (err != CYAML_OK) {
+		LOG_ERROR("failed to save state to '%s': %s", path, cyaml_strerror(err));
+		return -1;
+	}
+	return 0;
 }
 
 int sysman_watch_start(void)
