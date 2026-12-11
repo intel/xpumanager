@@ -510,22 +510,6 @@ static void free_device(sysman_device_state_t *dev)
 	memset(dev, 0, sizeof(*dev));
 }
 
-static void free_intel_info_logs(sysman_drivers_state_t *drv)
-{
-	if (drv->intel_info_logs) {
-		for (uint32_t i = 0; i < drv->intel_info_logs_count; i++) {
-			free(drv->intel_info_logs[i].properties);
-			if (drv->intel_info_logs[i].collection) {
-				free(drv->intel_info_logs[i].collection->status);
-				free(drv->intel_info_logs[i].collection->records);
-				free(drv->intel_info_logs[i].collection);
-			}
-			memset(&drv->intel_info_logs[i], 0, sizeof(drv->intel_info_logs[i]));
-		}
-		free(drv->intel_info_logs);
-	}
-}
-
 static void free_info_logs(sysman_drivers_state_t *drv)
 {
 	if (drv->info_logs) {
@@ -547,7 +531,6 @@ static void free_driver(sysman_drivers_state_t *drv)
 	for (uint32_t i = 0; i < drv->devices_count; i++)
 		free_device(&drv->devices[i]);
 	free(drv->devices);
-	free_intel_info_logs(drv);
 	free_info_logs(drv);
 	free(drv->properties);
 	free(drv->extension_properties);
@@ -634,29 +617,6 @@ static bool resolve_parsed_state(sysman_state_t *state)
 			// only the string itself is configurable via YAML.
 			p->oem_serial_id.length =
 				(uint16_t)strnlen(p->oem_serial_id.oemSerialId, sizeof(p->oem_serial_id.oemSerialId));
-		}
-	}
-	return true;
-}
-
-// Special post-parse handler for the Intel experimental info log records: resolves the UUID strings
-// of the record metadata into the binary field of the zes struct.
-// Must be called on the freshly parsed tree before it is donated to g_sysman_state.
-static bool resolve_intel_info_log_records(sysman_state_t *state)
-{
-	for (uint32_t d = 0; d < state->system.drivers_count; d++) {
-		sysman_drivers_state_t *drv = &state->system.drivers[d];
-		for (uint32_t l = 0; l < drv->intel_info_logs_count; l++) {
-			sysman_intel_info_log_t *log = &drv->intel_info_logs[l];
-			if (!log->collection)
-				continue;
-			for (uint32_t r = 0; r < log->collection->records_count; r++) {
-				sysman_intel_info_log_record_t *record = &log->collection->records[r];
-				if (!parse_uuid(record->uuid.id, &record->metadata.uuid.id)) {
-					LOG_ERROR("invalid Uuid '%s' in record %u of info log %u of driver %u", record->uuid.id, r, l, d);
-					return false;
-				}
-			}
 		}
 	}
 	return true;
@@ -769,7 +729,7 @@ void sysman_state_unlock(void) { pthread_mutex_unlock(&g_state_lock); }
 // Must be called with g_state_lock held.
 bool sysman_state_set_locked(sysman_state_t *parsed)
 {
-	if (!resolve_parsed_state(parsed) || !resolve_intel_info_log_records(parsed) || !resolve_info_log_records(parsed)) {
+	if (!resolve_parsed_state(parsed) || !resolve_info_log_records(parsed)) {
 		free_system_state(&parsed->system);
 		free(parsed);
 		return false;

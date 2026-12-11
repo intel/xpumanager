@@ -94,12 +94,9 @@ MEMBER_ANNOTATION_OVERRIDES: dict[tuple[str, str], Annotations] = {
     # Handled through sysman_uuid_t wrapper members.
     ("ze_device_properties_t", "uuid"): Annotations(ignore=True),
     ("zes_device_ext_properties_t", "uuid"): Annotations(ignore=True),
-    ("zes_intel_info_log_metadata_exp", "uuid"): Annotations(ignore=True),
     ("zes_driver_properties_t", "uuid"): Annotations(ignore=True),
     ("zes_info_log_metadata_ext_t", "uuid"): Annotations(ignore=True),
     # Computed by the stub from the configured record data.
-    ("zes_intel_info_log_metadata_exp", "lengthOfData"): Annotations(ignore=True),
-    ("zes_intel_info_log_metadata_exp", "offset"): Annotations(ignore=True),
     ("zes_info_log_metadata_ext_t", "lengthOfData"): Annotations(ignore=True),
     ("zes_info_log_metadata_ext_t", "offset"): Annotations(ignore=True),
     # Derived from the OemSerialId and VendorName strings.

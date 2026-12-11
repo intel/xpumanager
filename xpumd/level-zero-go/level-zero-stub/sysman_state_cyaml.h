@@ -59,8 +59,6 @@ static const cyaml_strval_t sysman_unsupported_feature_strvals[] = {
 	{"Device.EventRegister", UNSUPPORTED_FEATURE_EVENT_REGISTER},
 	{"Driver.EventListen", UNSUPPORTED_FEATURE_EVENT_LISTEN},
 	{"Driver.EventListenEx", UNSUPPORTED_FEATURE_EVENT_LISTEN_EX},
-	{"Driver.EventRegister", UNSUPPORTED_FEATURE_DRIVER_EVENT_REGISTER},
-	{"Driver.EventListenExp", UNSUPPORTED_FEATURE_DRIVER_EVENT_LISTEN_EXP},
 	{"FabricPort.GetMultiPortThroughput", UNSUPPORTED_FEATURE_FABRIC_PORT_MULTI_THROUGHPUT},
 	{"OverclockDomain.GetProperties", UNSUPPORTED_FEATURE_OC_GET_DOMAIN_PROPERTIES},
 	{"OverclockDomain.GetVFProperties", UNSUPPORTED_FEATURE_OC_GET_DOMAIN_VF_PROPERTIES},
@@ -145,12 +143,6 @@ static const cyaml_strval_t sysman_unsupported_feature_strvals[] = {
 	{"TemperatureSensor.SetConfig", UNSUPPORTED_FEATURE_TEMP_SET_CONFIG},
 	{"TemperatureSensor.GetState", UNSUPPORTED_FEATURE_TEMP_GET_STATE},
 	{"GetExtensionFunctionAddress", UNSUPPORTED_FEATURE_GET_EXT_FUNCTION_ADDRESS},
-	{"IntelInfoLogs", UNSUPPORTED_FEATURE_INTEL_INFO_LOGS},
-	{"IntelInfoLog.GetProperties", UNSUPPORTED_FEATURE_INTEL_INFO_LOG_GET_PROPERTIES},
-	{"IntelInfoLog.CreateInstance", UNSUPPORTED_FEATURE_INTEL_INFO_LOG_CREATE_INSTANCE},
-	{"IntelInfoLogInstance.ReadWithMetadata", UNSUPPORTED_FEATURE_INTEL_INFO_LOG_INSTANCE_READ},
-	{"IntelInfoLogInstance.PeekWithMetadata", UNSUPPORTED_FEATURE_INTEL_INFO_LOG_INSTANCE_PEEK},
-	{"IntelInfoLogInstance.Delete", UNSUPPORTED_FEATURE_INTEL_INFO_LOG_INSTANCE_DELETE},
 	{"Driver.GetProperties", UNSUPPORTED_FEATURE_DRIVER_GET_PROPERTIES},
 	{"Driver.EventRegisterExt", UNSUPPORTED_FEATURE_DRIVER_EVENT_REGISTER_EXT},
 	{"Driver.EventListenExt", UNSUPPORTED_FEATURE_DRIVER_EVENT_LISTEN_EXT},
@@ -173,12 +165,6 @@ static const cyaml_schema_field_t sysman_driver_rv_fields[] = {
 	CYAML_FIELD_UINT("zesDeviceGet", CYAML_FLAG_OPTIONAL, sysman_driver_rv_t, zesDeviceGet),
 	CYAML_FIELD_UINT("zesDriverEventListen", CYAML_FLAG_OPTIONAL, sysman_driver_rv_t, zesDriverEventListen),
 	CYAML_FIELD_UINT("zesDriverEventListenEx", CYAML_FLAG_OPTIONAL, sysman_driver_rv_t, zesDriverEventListenEx),
-	CYAML_FIELD_UINT("zesIntelDriverEnumInfoLogsExp", CYAML_FLAG_OPTIONAL, sysman_driver_rv_t,
-					 zesIntelDriverEnumInfoLogsExp),
-	CYAML_FIELD_UINT("zesIntelDriverEventRegisterExp", CYAML_FLAG_OPTIONAL, sysman_driver_rv_t,
-					 zesIntelDriverEventRegisterExp),
-	CYAML_FIELD_UINT("zesIntelDriverEventListenExp", CYAML_FLAG_OPTIONAL, sysman_driver_rv_t,
-					 zesIntelDriverEventListenExp),
 	CYAML_FIELD_UINT("zesDriverGetProperties", CYAML_FLAG_OPTIONAL, sysman_driver_rv_t, zesDriverGetProperties),
 	CYAML_FIELD_UINT("zesDriverEventRegisterExt", CYAML_FLAG_OPTIONAL, sysman_driver_rv_t, zesDriverEventRegisterExt),
 	CYAML_FIELD_UINT("zesDriverEventListenExt", CYAML_FLAG_OPTIONAL, sysman_driver_rv_t, zesDriverEventListenExt),
@@ -1199,65 +1185,6 @@ static const cyaml_schema_field_t sysman_device_state_fields[] = {
 static const cyaml_schema_value_t sysman_device_state_schema = {
 	CYAML_VALUE_MAPPING(CYAML_FLAG_DEFAULT, sysman_device_state_t, sysman_device_state_fields)};
 
-static const cyaml_schema_field_t sysman_intel_info_log_rv_fields[] = {
-	CYAML_FIELD_UINT("zesIntelInfoLogGetPropertiesExp", CYAML_FLAG_OPTIONAL, sysman_intel_info_log_rv_t,
-					 zesIntelInfoLogGetPropertiesExp),
-	CYAML_FIELD_UINT("zesIntelInfoLogCreateInstanceExp", CYAML_FLAG_OPTIONAL, sysman_intel_info_log_rv_t,
-					 zesIntelInfoLogCreateInstanceExp),
-	CYAML_FIELD_UINT("zesIntelInfoLogInstanceReadWithMetadataExp", CYAML_FLAG_OPTIONAL, sysman_intel_info_log_rv_t,
-					 zesIntelInfoLogInstanceReadWithMetadataExp),
-	CYAML_FIELD_UINT("zesIntelInfoLogInstancePeekWithMetadataExp", CYAML_FLAG_OPTIONAL, sysman_intel_info_log_rv_t,
-					 zesIntelInfoLogInstancePeekWithMetadataExp),
-	CYAML_FIELD_UINT("zesIntelInfoLogInstanceDeleteExp", CYAML_FLAG_OPTIONAL, sysman_intel_info_log_rv_t,
-					 zesIntelInfoLogInstanceDeleteExp),
-	CYAML_FIELD_END};
-
-static const cyaml_schema_field_t zes_intel_info_log_properties_exp_fields[] = {
-	CYAML_FIELD_UINT("InfoLogType", CYAML_FLAG_OPTIONAL, zes_intel_info_log_properties_exp_t, infoLogType),
-	CYAML_FIELD_UINT("InfoLogFormat", CYAML_FLAG_OPTIONAL, zes_intel_info_log_properties_exp_t, infoLogFormat),
-	CYAML_FIELD_BOOL("IsNamedInstancedCollectionSupported", CYAML_FLAG_OPTIONAL, zes_intel_info_log_properties_exp_t,
-					 isNamedInstancedCollectionSupported),
-	CYAML_FIELD_BOOL("IsPeekSupported", CYAML_FLAG_OPTIONAL, zes_intel_info_log_properties_exp_t, isPeekSupported),
-	CYAML_FIELD_END};
-
-static const cyaml_schema_field_t zes_intel_info_log_read_status_exp_fields[] = {
-	CYAML_FIELD_UINT("DroppedRecordCount", CYAML_FLAG_OPTIONAL, zes_intel_info_log_read_status_exp_t,
-					 droppedRecordCount),
-	CYAML_FIELD_BOOL("IsDroppedRecordCountValid", CYAML_FLAG_OPTIONAL, zes_intel_info_log_read_status_exp_t,
-					 isDroppedRecordCountValid),
-	CYAML_FIELD_BOOL("HasDataToRead", CYAML_FLAG_OPTIONAL, zes_intel_info_log_read_status_exp_t, hasDataToRead),
-	CYAML_FIELD_END};
-
-static const cyaml_schema_field_t sysman_intel_info_log_record_fields[] = {
-	CYAML_FIELD_STRING("Data", CYAML_FLAG_OPTIONAL, sysman_intel_info_log_record_t, data, 0),
-	CYAML_FIELD_MAPPING("Address", CYAML_FLAG_OPTIONAL, sysman_intel_info_log_record_t, metadata.address,
-						zes_pci_address_fields),
-	CYAML_FIELD_UINT("Timestamp", CYAML_FLAG_OPTIONAL, sysman_intel_info_log_record_t, metadata.timestamp),
-	CYAML_FIELD_UINT("RecordType", CYAML_FLAG_OPTIONAL, sysman_intel_info_log_record_t, metadata.recordType),
-	CYAML_FIELD_MAPPING("Uuid", CYAML_FLAG_OPTIONAL, sysman_intel_info_log_record_t, uuid, sysman_uuid_fields),
-	CYAML_FIELD_END};
-static const cyaml_schema_value_t sysman_intel_info_log_record_schema = {
-	CYAML_VALUE_MAPPING(CYAML_FLAG_DEFAULT, sysman_intel_info_log_record_t, sysman_intel_info_log_record_fields)};
-
-static const cyaml_schema_field_t sysman_intel_info_log_collection_fields[] = {
-	CYAML_FIELD_MAPPING_PTR("Status", SYSMAN_NULLABLE_PTR_FLAGS, sysman_intel_info_log_collection_t, status,
-							zes_intel_info_log_read_status_exp_fields),
-	CYAML_FIELD_SEQUENCE_COUNT("Records", SYSMAN_NULLABLE_PTR_FLAGS, sysman_intel_info_log_collection_t, records,
-							   records_count, &sysman_intel_info_log_record_schema, 0, CYAML_UNLIMITED),
-	CYAML_FIELD_END};
-
-static const cyaml_schema_field_t sysman_intel_info_log_fields[] = {
-	CYAML_FIELD_MAPPING("ReturnValues", CYAML_FLAG_OPTIONAL, sysman_intel_info_log_t, return_values,
-						sysman_intel_info_log_rv_fields),
-	CYAML_FIELD_MAPPING_PTR("Properties", SYSMAN_NULLABLE_PTR_FLAGS, sysman_intel_info_log_t, properties,
-							zes_intel_info_log_properties_exp_fields),
-	CYAML_FIELD_UINT("BufferSizeInKb", CYAML_FLAG_OPTIONAL, sysman_intel_info_log_t, buffer_size_in_kb),
-	CYAML_FIELD_MAPPING_PTR("Collection", SYSMAN_NULLABLE_PTR_FLAGS, sysman_intel_info_log_t, collection,
-							sysman_intel_info_log_collection_fields),
-	CYAML_FIELD_END};
-static const cyaml_schema_value_t sysman_intel_info_log_schema = {
-	CYAML_VALUE_MAPPING(CYAML_FLAG_DEFAULT, sysman_intel_info_log_t, sysman_intel_info_log_fields)};
-
 static const cyaml_schema_field_t sysman_driver_properties_info_fields[] = {
 	CYAML_FIELD_UINT("DriverVersion", CYAML_FLAG_OPTIONAL, sysman_driver_properties_info_t, base.driverVersion),
 	CYAML_FIELD_MAPPING("Uuid", CYAML_FLAG_OPTIONAL, sysman_driver_properties_info_t, uuid, sysman_uuid_fields),
@@ -1331,8 +1258,6 @@ static const cyaml_schema_field_t sysman_drivers_state_fields[] = {
 							   &zes_driver_extension_properties_schema, 0, CYAML_UNLIMITED),
 	CYAML_FIELD_SEQUENCE_COUNT("Devices", SYSMAN_NULLABLE_PTR_FLAGS, sysman_drivers_state_t, devices, devices_count,
 							   &sysman_device_state_schema, 0, CYAML_UNLIMITED),
-	CYAML_FIELD_SEQUENCE_COUNT("IntelInfoLogs", SYSMAN_NULLABLE_PTR_FLAGS, sysman_drivers_state_t, intel_info_logs,
-							   intel_info_logs_count, &sysman_intel_info_log_schema, 0, CYAML_UNLIMITED),
 	CYAML_FIELD_MAPPING_PTR("Properties", SYSMAN_NULLABLE_PTR_FLAGS, sysman_drivers_state_t, properties,
 							sysman_driver_properties_info_fields),
 	CYAML_FIELD_SEQUENCE_COUNT("InfoLogs", SYSMAN_NULLABLE_PTR_FLAGS, sysman_drivers_state_t, info_logs,

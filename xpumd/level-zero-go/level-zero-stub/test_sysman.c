@@ -49,7 +49,6 @@ static int g_fail = 0;
 #define YAML_INVALID_UUID "testdata/invalid_uuid.yaml"
 #define YAML_INVALID_DRIVER_UUID "testdata/invalid_driver_uuid.yaml"
 #define YAML_UNSUPPORTED_FEATURES "testdata/unsupported_features.yaml"
-#define YAML_INTEL_EXTENSIONS "testdata/intel_extensions.yaml"
 #define YAML_INFO_LOGS "testdata/info_logs.yaml"
 
 // Info log records (from the testdata)
@@ -268,9 +267,9 @@ static void test_wrong_handle_type_rejected(void)
 				  ZE_RESULT_ERROR_INVALID_NULL_HANDLE);
 
 	// Pass device handle where info log handle is expected.
-	zes_intel_info_log_properties_exp_t lproperties = {.stype = ZES_INTEL_STRUCTURE_TYPE_INFO_LOG_PROPERTIES_EXP};
+	zes_info_log_ext_properties_t lproperties = {.stype = ZES_STRUCTURE_TYPE_INFO_LOG_EXT_PROPERTIES};
 	ASSERT_ZE_RET("device handle rejected as info log handle",
-				  zesIntelInfoLogGetPropertiesExp((zes_intel_info_log_handle_t)devs[0], &lproperties),
+				  zesInfoLogGetPropertiesExt((zes_info_log_handle_t)devs[0], &lproperties),
 				  ZE_RESULT_ERROR_INVALID_NULL_HANDLE);
 
 	free(drvs);
@@ -613,10 +612,6 @@ static void test_error_cases(void)
 	zes_engine_handle_t eng0 = NULL;
 	ASSERT_ZE_OK("zesDeviceEnumEngineGroups", zesDeviceEnumEngineGroups(dev, &eng_n, &eng0));
 
-	uint32_t log_n = 1;
-	zes_intel_info_log_handle_t log = NULL;
-	ASSERT_ZE_OK("zesIntelDriverEnumInfoLogsExp", zesIntelDriverEnumInfoLogsExp(drv, &log_n, &log));
-
 	uint32_t ext_log_n = 1;
 	zes_info_log_handle_t ext_log = NULL;
 	ASSERT_ZE_OK("zesDriverEnumInfoLogsExt", zesDriverEnumInfoLogsExt(drv, &ext_log_n, &ext_log));
@@ -624,7 +619,6 @@ static void test_error_cases(void)
 	ze_driver_handle_t bad_drv = NULL;
 	zes_device_handle_t bad_dev = NULL;
 	zes_engine_handle_t bad_eng = NULL;
-	zes_intel_info_log_handle_t bad_log = NULL;
 	zes_info_log_handle_t bad_ext_log = NULL;
 
 	// zesDriverGet
@@ -646,14 +640,13 @@ static void test_error_cases(void)
 	// zesDriverGetExtensionFunctionAddress
 	{
 		void *addr = NULL;
-		ASSERT_ZE_RET(
-			"zesDriverGetExtensionFunctionAddress: NULL handle",
-			zesDriverGetExtensionFunctionAddress(bad_drv, "zesIntelInfoLogInstanceReadWithMetadataExp", &addr),
-			ZE_RESULT_ERROR_INVALID_NULL_HANDLE);
+		ASSERT_ZE_RET("zesDriverGetExtensionFunctionAddress: NULL handle",
+					  zesDriverGetExtensionFunctionAddress(bad_drv, "zesFooBarExp", &addr),
+					  ZE_RESULT_ERROR_INVALID_NULL_HANDLE);
 		ASSERT_ZE_RET("zesDriverGetExtensionFunctionAddress: NULL name",
 					  zesDriverGetExtensionFunctionAddress(drv, NULL, &addr), ZE_RESULT_ERROR_INVALID_NULL_POINTER);
 		ASSERT_ZE_RET("zesDriverGetExtensionFunctionAddress: NULL ppFunctionAddress",
-					  zesDriverGetExtensionFunctionAddress(drv, "zesIntelInfoLogInstanceReadWithMetadataExp", NULL),
+					  zesDriverGetExtensionFunctionAddress(drv, "zesFooBarExp", NULL),
 					  ZE_RESULT_ERROR_INVALID_NULL_POINTER);
 	}
 
@@ -871,27 +864,6 @@ static void test_error_cases(void)
 					  ZE_RESULT_ERROR_INVALID_NULL_POINTER);
 	}
 
-	// Driver scoped events (Intel experimental extension)
-	ASSERT_ZE_RET("zesIntelDriverEventRegisterExp: NULL handle", zesIntelDriverEventRegisterExp(bad_drv, 0),
-				  ZE_RESULT_ERROR_INVALID_NULL_HANDLE);
-	{
-		uint32_t n = 0;
-		zes_event_type_flags_t ev = 0;
-		zes_event_type_flags_t drv_ev = 0;
-		ASSERT_ZE_RET("zesIntelDriverEventListenExp: NULL handle",
-					  zesIntelDriverEventListenExp(bad_drv, 0, 0, NULL, &n, NULL, &drv_ev),
-					  ZE_RESULT_ERROR_INVALID_NULL_HANDLE);
-		ASSERT_ZE_RET("zesIntelDriverEventListenExp: NULL pNumDeviceEvents",
-					  zesIntelDriverEventListenExp(drv, 0, 1, &dev, NULL, &ev, &drv_ev),
-					  ZE_RESULT_ERROR_INVALID_NULL_POINTER);
-		ASSERT_ZE_RET("zesIntelDriverEventListenExp: NULL phDevices",
-					  zesIntelDriverEventListenExp(drv, 0, 1, NULL, &n, &ev, &drv_ev),
-					  ZE_RESULT_ERROR_INVALID_NULL_POINTER);
-		ASSERT_ZE_RET("zesIntelDriverEventListenExp: NULL pEvents",
-					  zesIntelDriverEventListenExp(drv, 0, 1, &dev, &n, NULL, &drv_ev),
-					  ZE_RESULT_ERROR_INVALID_NULL_POINTER);
-	}
-
 	// Driver scoped events
 	ASSERT_ZE_RET("zesDriverEventRegisterExt: NULL handle", zesDriverEventRegisterExt(bad_drv, 0),
 				  ZE_RESULT_ERROR_INVALID_NULL_HANDLE);
@@ -908,69 +880,11 @@ static void test_error_cases(void)
 		ASSERT_ZE_RET("zesDriverEventListenExt: NULL pNumDeviceEvents",
 					  zesDriverEventListenExt(drv, 0, 1, &dev, NULL, &ev, &drv_ev),
 					  ZE_RESULT_ERROR_INVALID_NULL_POINTER);
-		// Unlike with the Intel Exp variant, phDevices and pEvents are not optional
 		ASSERT_ZE_RET("zesDriverEventListenExt: NULL phDevices",
 					  zesDriverEventListenExt(drv, 0, 1, NULL, &n, &ev, &drv_ev), ZE_RESULT_ERROR_INVALID_NULL_POINTER);
 		ASSERT_ZE_RET("zesDriverEventListenExt: NULL pEvents",
 					  zesDriverEventListenExt(drv, 0, 1, &dev, &n, NULL, &drv_ev),
 					  ZE_RESULT_ERROR_INVALID_NULL_POINTER);
-	}
-
-	// Info logs (Intel experimental extension)
-	ASSERT_ZE_RET("zesIntelDriverEnumInfoLogsExp: NULL handle", zesIntelDriverEnumInfoLogsExp(bad_drv, NULL, NULL),
-				  ZE_RESULT_ERROR_INVALID_NULL_HANDLE);
-	ASSERT_ZE_RET("zesIntelDriverEnumInfoLogsExp: NULL pCount", zesIntelDriverEnumInfoLogsExp(drv, NULL, NULL),
-				  ZE_RESULT_ERROR_INVALID_NULL_POINTER);
-	ASSERT_ZE_RET("zesIntelInfoLogGetPropertiesExp: NULL handle", zesIntelInfoLogGetPropertiesExp(bad_log, NULL),
-				  ZE_RESULT_ERROR_INVALID_NULL_HANDLE);
-	ASSERT_ZE_RET("zesIntelInfoLogGetPropertiesExp: NULL pProperties", zesIntelInfoLogGetPropertiesExp(log, NULL),
-				  ZE_RESULT_ERROR_INVALID_NULL_POINTER);
-	{
-		zes_intel_info_log_instance_exp_desc_t desc = {.stype = ZES_INTEL_STRUCTURE_TYPE_INFO_LOG_INSTANCE_EXP_DESC};
-		zes_intel_info_log_instance_handle_t inst = NULL;
-		zes_intel_info_log_instance_handle_t bad_inst = NULL;
-		ASSERT_ZE_RET("zesIntelInfoLogCreateInstanceExp: NULL handle",
-					  zesIntelInfoLogCreateInstanceExp(bad_log, NULL, &desc, &inst),
-					  ZE_RESULT_ERROR_INVALID_NULL_HANDLE);
-		ASSERT_ZE_RET("zesIntelInfoLogCreateInstanceExp: NULL pDesc",
-					  zesIntelInfoLogCreateInstanceExp(log, NULL, NULL, &inst), ZE_RESULT_ERROR_INVALID_NULL_POINTER);
-		ASSERT_ZE_RET("zesIntelInfoLogCreateInstanceExp: NULL phInfoLogInstance",
-					  zesIntelInfoLogCreateInstanceExp(log, NULL, &desc, NULL), ZE_RESULT_ERROR_INVALID_NULL_POINTER);
-		ASSERT_ZE_OK("zesIntelInfoLogCreateInstanceExp", zesIntelInfoLogCreateInstanceExp(log, NULL, &desc, &inst));
-
-		// Only the argument checks are exercised, any non-zero buffer size is fine
-		uint8_t log_buf[1];
-		uint32_t log_size = sizeof(log_buf);
-		uint32_t log_count = 1;
-		zes_intel_info_log_metadata_exp descriptors[1] = {{.stype = ZES_INTEL_STRUCTURE_TYPE_INFO_LOG_METADATA_EXP}};
-		zes_intel_info_log_read_status_exp_t read_status = {.stype = ZES_INTEL_STRUCTURE_TYPE_INFO_LOG_READ_STATUS_EXP};
-		ASSERT_ZE_RET("zesIntelInfoLogInstanceReadWithMetadataExp: NULL handle",
-					  zesIntelInfoLogInstanceReadWithMetadataExp(bad_inst, 0, &log_size, log_buf, &log_count,
-																 descriptors, &read_status),
-					  ZE_RESULT_ERROR_INVALID_NULL_HANDLE);
-		ASSERT_ZE_RET(
-			"zesIntelInfoLogInstanceReadWithMetadataExp: NULL pSize",
-			zesIntelInfoLogInstanceReadWithMetadataExp(inst, 0, NULL, log_buf, &log_count, descriptors, &read_status),
-			ZE_RESULT_ERROR_INVALID_NULL_POINTER);
-		ASSERT_ZE_RET(
-			"zesIntelInfoLogInstanceReadWithMetadataExp: NULL pRecordCount",
-			zesIntelInfoLogInstanceReadWithMetadataExp(inst, 0, &log_size, log_buf, NULL, descriptors, &read_status),
-			ZE_RESULT_ERROR_INVALID_NULL_POINTER);
-		ASSERT_ZE_RET(
-			"zesIntelInfoLogInstanceReadWithMetadataExp: NULL pBuffer",
-			zesIntelInfoLogInstanceReadWithMetadataExp(inst, 0, &log_size, NULL, &log_count, descriptors, &read_status),
-			ZE_RESULT_ERROR_INVALID_ARGUMENT);
-		// The read status is optional
-		ASSERT_ZE_OK(
-			"zesIntelInfoLogInstanceReadWithMetadataExp: NULL pReadStatus",
-			zesIntelInfoLogInstanceReadWithMetadataExp(inst, 0, &log_size, log_buf, &log_count, descriptors, NULL));
-
-		ASSERT_ZE_RET("zesIntelInfoLogInstancePeekWithMetadataExp: NULL handle",
-					  zesIntelInfoLogInstancePeekWithMetadataExp(bad_inst, 0, &log_size, log_buf, &log_count,
-																 descriptors, &read_status),
-					  ZE_RESULT_ERROR_INVALID_NULL_HANDLE);
-		ASSERT_ZE_RET("zesIntelInfoLogInstanceDeleteExp: NULL handle", zesIntelInfoLogInstanceDeleteExp(bad_inst),
-					  ZE_RESULT_ERROR_INVALID_NULL_HANDLE);
 	}
 
 	// Info logs
@@ -1450,14 +1364,6 @@ static void test_unsupported_features(void)
 		UNSUPPORTED_FEATURE_DRIVER_DEVICE_GET,
 		UNSUPPORTED_FEATURE_EVENT_LISTEN,
 		UNSUPPORTED_FEATURE_GET_EXT_FUNCTION_ADDRESS,
-		UNSUPPORTED_FEATURE_DRIVER_EVENT_REGISTER,
-		UNSUPPORTED_FEATURE_DRIVER_EVENT_LISTEN_EXP,
-		UNSUPPORTED_FEATURE_INTEL_INFO_LOGS,
-		UNSUPPORTED_FEATURE_INTEL_INFO_LOG_GET_PROPERTIES,
-		UNSUPPORTED_FEATURE_INTEL_INFO_LOG_CREATE_INSTANCE,
-		UNSUPPORTED_FEATURE_INTEL_INFO_LOG_INSTANCE_READ,
-		UNSUPPORTED_FEATURE_INTEL_INFO_LOG_INSTANCE_PEEK,
-		UNSUPPORTED_FEATURE_INTEL_INFO_LOG_INSTANCE_DELETE,
 		UNSUPPORTED_FEATURE_DRIVER_GET_PROPERTIES,
 		UNSUPPORTED_FEATURE_DRIVER_EVENT_REGISTER_EXT,
 		UNSUPPORTED_FEATURE_DRIVER_EVENT_LISTEN_EXT,
@@ -1516,41 +1422,33 @@ static void test_loader_translate_handle(void)
 }
 
 // ------------------------------------------------------------------
-// Intel experimental extensions
+// Extension functions
 // ------------------------------------------------------------------
 
-static void test_intel_extension_function_address(void)
+static void test_extension_function_address(void)
 {
-	printf("test_intel_extension_function_address\n");
+	printf("test_extension_function_address\n");
 
 	sysman_state_reset();
-	ASSERT("load intel_extensions.yaml", sysman_state_load(YAML_INTEL_EXTENSIONS) == 0);
+	ASSERT("load info_logs.yaml", sysman_state_load(YAML_INFO_LOGS) == 0);
 
 	uint32_t drv_n = 1;
 	ze_driver_handle_t drv = NULL;
 	ASSERT_ZE_OK("zesDriverGet", zesDriverGet(&drv_n, &drv));
 
-	// Every function of the extensions is resolvable by its name
+	// The implemented extension functions are resolvable by their name
 	static const struct
 	{
 		const char *name;
 		void *address;
 	} functions[] = {
-		{"zesIntelDriverEnumInfoLogsExp", (void *)zesIntelDriverEnumInfoLogsExp},
-		{"zesIntelInfoLogGetPropertiesExp", (void *)zesIntelInfoLogGetPropertiesExp},
-		{"zesIntelInfoLogCreateInstanceExp", (void *)zesIntelInfoLogCreateInstanceExp},
-		{"zesIntelInfoLogInstanceReadWithMetadataExp", (void *)zesIntelInfoLogInstanceReadWithMetadataExp},
-		{"zesIntelInfoLogInstancePeekWithMetadataExp", (void *)zesIntelInfoLogInstancePeekWithMetadataExp},
-		{"zesIntelInfoLogInstanceDeleteExp", (void *)zesIntelInfoLogInstanceDeleteExp},
-		{"zesIntelDriverEventRegisterExp", (void *)zesIntelDriverEventRegisterExp},
-		{"zesIntelDriverEventListenExp", (void *)zesIntelDriverEventListenExp},
+		{NULL, NULL},
 	};
-	for (size_t i = 0; i < ARRAY_SIZE(functions); i++) {
+	for (size_t i = 0; functions[i].name; i++) {
 		void *addr = NULL;
-		ze_result_t result = zesDriverGetExtensionFunctionAddress(drv, functions[i].name, &addr);
 		char label[128];
 		snprintf(label, sizeof(label), "zesDriverGetExtensionFunctionAddress: %s", functions[i].name);
-		ASSERT_ZE_OK(label, result);
+		ASSERT_ZE_OK(label, zesDriverGetExtensionFunctionAddress(drv, functions[i].name, &addr));
 		snprintf(label, sizeof(label), "zesDriverGetExtensionFunctionAddress: %s address", functions[i].name);
 		ASSERT(label, addr == functions[i].address);
 	}
@@ -1561,191 +1459,6 @@ static void test_intel_extension_function_address(void)
 				  zesDriverGetExtensionFunctionAddress(drv, "zesFooBarExp", &addr),
 				  ZE_RESULT_ERROR_UNSUPPORTED_FEATURE);
 	ASSERT("zesDriverGetExtensionFunctionAddress: unknown name address", addr == NULL);
-
-	sysman_state_reset();
-}
-
-static void test_intel_info_logs(void)
-{
-	printf("test_intel_info_logs\n");
-
-	sysman_state_reset();
-	ASSERT("load intel_extensions.yaml", sysman_state_load(YAML_INTEL_EXTENSIONS) == 0);
-
-	uint32_t drv_n = 1;
-	ze_driver_handle_t drv = NULL;
-	ASSERT_ZE_OK("zesDriverGet", zesDriverGet(&drv_n, &drv));
-
-	// Enumeration
-	uint32_t count = 0;
-	ASSERT_ZE_OK("zesIntelDriverEnumInfoLogsExp: count", zesIntelDriverEnumInfoLogsExp(drv, &count, NULL));
-	ASSERT("zesIntelDriverEnumInfoLogsExp: count value", count == 3);
-	zes_intel_info_log_handle_t logs[3] = {NULL, NULL, NULL};
-	ASSERT_ZE_OK("zesIntelDriverEnumInfoLogsExp: handles", zesIntelDriverEnumInfoLogsExp(drv, &count, logs));
-	ASSERT("zesIntelDriverEnumInfoLogsExp: first handle", logs[0] != NULL);
-	ASSERT("zesIntelDriverEnumInfoLogsExp: second handle", logs[1] != NULL);
-	ASSERT("zesIntelDriverEnumInfoLogsExp: third handle", logs[2] != NULL);
-	zes_intel_info_log_handle_t log = logs[0];
-
-	// A collection instance reports the configured buffer size as applied, the
-	// requested one is accepted as is when no size is configured
-	uint32_t buffer_size = 6;
-	zes_intel_info_log_instance_exp_desc_t desc = {.stype = ZES_INTEL_STRUCTURE_TYPE_INFO_LOG_INSTANCE_EXP_DESC,
-												   .pBufferSize = &buffer_size};
-	zes_intel_info_log_instance_handle_t instance = NULL;
-	ASSERT_ZE_OK("zesIntelInfoLogCreateInstanceExp",
-				 zesIntelInfoLogCreateInstanceExp(log, "level-zero-go", &desc, &instance));
-	ASSERT("zesIntelInfoLogCreateInstanceExp: applied buffer size", buffer_size == 8);
-	buffer_size = 6;
-	zes_intel_info_log_instance_handle_t other = NULL;
-	ASSERT_ZE_OK("zesIntelInfoLogCreateInstanceExp: second log",
-				 zesIntelInfoLogCreateInstanceExp(logs[1], NULL, &desc, &other));
-	ASSERT("zesIntelInfoLogCreateInstanceExp: requested buffer size", buffer_size == 6);
-
-	// Without the output buffers, only what the instance holds is reported
-	uint32_t size = 0;
-	uint32_t records = 0;
-	zes_intel_info_log_read_status_exp_t status = {.stype = ZES_INTEL_STRUCTURE_TYPE_INFO_LOG_READ_STATUS_EXP};
-	ASSERT_ZE_OK(
-		"zesIntelInfoLogInstanceReadWithMetadataExp: pending",
-		zesIntelInfoLogInstanceReadWithMetadataExp(instance, UINT64_MAX, &size, NULL, &records, NULL, &status));
-	ASSERT("zesIntelInfoLogInstanceReadWithMetadataExp: pending count", records == 2);
-	ASSERT("zesIntelInfoLogInstanceReadWithMetadataExp: pending size", size == strlen(INFO_LOG_RECORDS_ALL));
-
-	// Only whole records are read: the second record doesn't fit in the buffer
-	uint8_t buf[sizeof(INFO_LOG_RECORD_1) * 3 / 2];
-	zes_intel_info_log_metadata_exp descriptors[2] = {{.stype = ZES_INTEL_STRUCTURE_TYPE_INFO_LOG_METADATA_EXP},
-													  {.stype = ZES_INTEL_STRUCTURE_TYPE_INFO_LOG_METADATA_EXP}};
-	size = sizeof(buf);
-	records = ARRAY_SIZE(descriptors);
-	ASSERT_ZE_OK(
-		"zesIntelInfoLogInstanceReadWithMetadataExp: whole records",
-		zesIntelInfoLogInstanceReadWithMetadataExp(instance, UINT64_MAX, &size, buf, &records, descriptors, &status));
-	ASSERT("zesIntelInfoLogInstanceReadWithMetadataExp: whole records count", records == 1);
-	ASSERT("zesIntelInfoLogInstanceReadWithMetadataExp: whole records size", size == strlen(INFO_LOG_RECORD_1));
-	ASSERT("zesIntelInfoLogInstanceReadWithMetadataExp: whole records data", memcmp(buf, INFO_LOG_RECORD_1, size) == 0);
-	ASSERT("zesIntelInfoLogInstanceReadWithMetadataExp: whole records hasDataToRead", status.hasDataToRead);
-	ASSERT("zesIntelInfoLogInstanceReadWithMetadataExp: whole records stype preserved",
-		   status.stype == ZES_INTEL_STRUCTURE_TYPE_INFO_LOG_READ_STATUS_EXP);
-
-	// A zero timeout returns immediately, without searching for records
-	size = sizeof(buf);
-	records = ARRAY_SIZE(descriptors);
-	ASSERT_ZE_OK("zesIntelInfoLogInstanceReadWithMetadataExp: zero timeout",
-				 zesIntelInfoLogInstanceReadWithMetadataExp(instance, 0, &size, buf, &records, descriptors, &status));
-	ASSERT("zesIntelInfoLogInstanceReadWithMetadataExp: zero timeout count", records == 0);
-	ASSERT("zesIntelInfoLogInstanceReadWithMetadataExp: zero timeout size", size == 0);
-
-	// Read all. Note: reading does not consume the records, all of them are read again
-	uint8_t big_buf[sizeof(INFO_LOG_RECORDS_ALL)];
-	size = sizeof(big_buf);
-	records = ARRAY_SIZE(descriptors);
-	ASSERT_ZE_OK("zesIntelInfoLogInstanceReadWithMetadataExp: all records",
-				 zesIntelInfoLogInstanceReadWithMetadataExp(instance, UINT64_MAX, &size, big_buf, &records, descriptors,
-															&status));
-	ASSERT("zesIntelInfoLogInstanceReadWithMetadataExp: all records count", records == 2);
-	ASSERT("zesIntelInfoLogInstanceReadWithMetadataExp: all records size", size == strlen(INFO_LOG_RECORDS_ALL));
-	ASSERT("zesIntelInfoLogInstanceReadWithMetadataExp: all records data",
-		   memcmp(big_buf, INFO_LOG_RECORDS_ALL, size) == 0);
-	// hasDataToRead is handed out as configured, also when every record was read
-	ASSERT("zesIntelInfoLogInstanceReadWithMetadataExp: all records hasDataToRead", status.hasDataToRead);
-	// The metadata comes from the configuration, the offset and the length of the
-	// record are computed by the stub
-	ASSERT("zesIntelInfoLogInstanceReadWithMetadataExp: stype preserved",
-		   descriptors[0].stype == ZES_INTEL_STRUCTURE_TYPE_INFO_LOG_METADATA_EXP);
-	ASSERT("zesIntelInfoLogInstanceReadWithMetadataExp: record type",
-		   descriptors[0].recordType == ZES_INTEL_INFO_LOG_RECORD_TYPE_EXP_ERROR_CORRECTED);
-	ASSERT("zesIntelInfoLogInstanceReadWithMetadataExp: second offset",
-		   descriptors[1].offset == strlen(INFO_LOG_RECORD_1));
-	ASSERT("zesIntelInfoLogInstanceReadWithMetadataExp: second length",
-		   descriptors[1].lengthOfData == strlen(INFO_LOG_RECORD_2));
-	ASSERT("zesIntelInfoLogInstanceReadWithMetadataExp: second metadata",
-		   descriptors[1].address.bus == 4 && descriptors[1].address.device == 5 &&
-			   descriptors[1].address.function == 6 && descriptors[1].timestamp == 7654321);
-
-	// The descriptor array bounds the read, too
-	size = sizeof(big_buf);
-	records = 1;
-	ASSERT_ZE_OK("zesIntelInfoLogInstanceReadWithMetadataExp: one descriptor",
-				 zesIntelInfoLogInstanceReadWithMetadataExp(instance, UINT64_MAX, &size, big_buf, &records, descriptors,
-															&status));
-	ASSERT("zesIntelInfoLogInstanceReadWithMetadataExp: one descriptor count", records == 1);
-	ASSERT("zesIntelInfoLogInstanceReadWithMetadataExp: one descriptor size", size == strlen(INFO_LOG_RECORD_1));
-
-	// Peeking hands out the same records as reading
-	size = sizeof(big_buf);
-	records = ARRAY_SIZE(descriptors);
-	ASSERT_ZE_OK("zesIntelInfoLogInstancePeekWithMetadataExp",
-				 zesIntelInfoLogInstancePeekWithMetadataExp(instance, UINT64_MAX, &size, big_buf, &records, descriptors,
-															&status));
-	ASSERT("zesIntelInfoLogInstancePeekWithMetadataExp: count", records == 2);
-	ASSERT("zesIntelInfoLogInstancePeekWithMetadataExp: data", memcmp(big_buf, INFO_LOG_RECORDS_ALL, size) == 0);
-
-	// The dropped records are reported in the configured read status
-	size = sizeof(big_buf);
-	records = ARRAY_SIZE(descriptors);
-	ASSERT_ZE_OK(
-		"zesIntelInfoLogInstanceReadWithMetadataExp: dropped records",
-		zesIntelInfoLogInstanceReadWithMetadataExp(other, UINT64_MAX, &size, big_buf, &records, descriptors, &status));
-	ASSERT("zesIntelInfoLogInstanceReadWithMetadataExp: dropped records data",
-		   memcmp(big_buf, INFO_LOG_RECORD_3, size) == 0);
-	ASSERT("zesIntelInfoLogInstanceReadWithMetadataExp: dropped records count", status.droppedRecordCount == 5);
-	ASSERT("zesIntelInfoLogInstanceReadWithMetadataExp: dropped records valid", status.isDroppedRecordCountValid);
-	// The status fields left out of the configuration are reported as zero
-	ASSERT("zesIntelInfoLogInstanceReadWithMetadataExp: dropped records hasDataToRead", !status.hasDataToRead);
-
-	// A log without a configured collection hands out nothing, with a zeroed status
-	zes_intel_info_log_instance_handle_t empty = NULL;
-	ASSERT_ZE_OK("zesIntelInfoLogCreateInstanceExp: third log",
-				 zesIntelInfoLogCreateInstanceExp(logs[2], NULL, &desc, &empty));
-	size = sizeof(big_buf);
-	records = ARRAY_SIZE(descriptors);
-	ASSERT_ZE_OK(
-		"zesIntelInfoLogInstanceReadWithMetadataExp: no collection configured",
-		zesIntelInfoLogInstanceReadWithMetadataExp(empty, UINT64_MAX, &size, big_buf, &records, descriptors, &status));
-	ASSERT("zesIntelInfoLogInstanceReadWithMetadataExp: no collection configured count", records == 0);
-	ASSERT("zesIntelInfoLogInstanceReadWithMetadataExp: no collection configured size", size == 0);
-	ASSERT("zesIntelInfoLogInstanceReadWithMetadataExp: no collection configured status",
-		   !status.hasDataToRead && status.droppedRecordCount == 0 && !status.isDroppedRecordCountValid);
-
-	ASSERT_ZE_OK("zesIntelInfoLogInstanceDeleteExp", zesIntelInfoLogInstanceDeleteExp(instance));
-	ASSERT_ZE_OK("zesIntelInfoLogInstanceDeleteExp: second log", zesIntelInfoLogInstanceDeleteExp(other));
-	ASSERT_ZE_OK("zesIntelInfoLogInstanceDeleteExp: third log", zesIntelInfoLogInstanceDeleteExp(empty));
-
-	sysman_state_reset();
-}
-
-static void test_intel_driver_events(void)
-{
-	printf("test_intel_driver_events\n");
-
-	sysman_state_reset();
-	ASSERT("load intel_extensions.yaml", sysman_state_load(YAML_INTEL_EXTENSIONS) == 0);
-
-	uint32_t drv_n = 1;
-	ze_driver_handle_t drv = NULL;
-	ASSERT_ZE_OK("zesDriverGet", zesDriverGet(&drv_n, &drv));
-	uint32_t dev_n = 2;
-	zes_device_handle_t devs[2] = {NULL, NULL};
-	ASSERT_ZE_OK("zesDeviceGet", zesDeviceGet(drv, &dev_n, devs));
-
-	// Both the device and the driver scoped pending events are reported, only the devices that have events pending are
-	// counted
-	uint32_t num = UINT32_MAX;
-	zes_event_type_flags_t drv_events = 0;
-	zes_event_type_flags_t events[2] = {UINT32_MAX, UINT32_MAX};
-	ASSERT_ZE_OK("zesIntelDriverEventListenExp",
-				 zesIntelDriverEventListenExp(drv, 0, 2, devs, &num, events, &drv_events));
-	ASSERT("zesIntelDriverEventListenExp: num", num == 1);
-	ASSERT("zesIntelDriverEventListenExp: first device events", events[0] == ZES_EVENT_TYPE_FLAG_DEVICE_DETACH);
-	ASSERT("zesIntelDriverEventListenExp: second device events", events[1] == 0);
-	ASSERT("zesIntelDriverEventListenExp: driver events", drv_events == ZES_INTEL_CPER_DATA_AVAILABLE);
-
-	// Reporting the driver scoped events is optional
-	num = UINT32_MAX;
-	ASSERT_ZE_OK("zesIntelDriverEventListenExp: NULL pDriverEvents",
-				 zesIntelDriverEventListenExp(drv, 0, 2, devs, &num, events, NULL));
-	ASSERT("zesIntelDriverEventListenExp: NULL pDriverEvents num", num == 1);
 
 	sysman_state_reset();
 }
@@ -1988,9 +1701,7 @@ int main(void)
 	test_uuid_invalid_load();
 	test_unsupported_features();
 	test_loader_translate_handle();
-	test_intel_extension_function_address();
-	test_intel_info_logs();
-	test_intel_driver_events();
+	test_extension_function_address();
 	test_driver_events_ext();
 	test_info_logs();
 	test_state_dump();

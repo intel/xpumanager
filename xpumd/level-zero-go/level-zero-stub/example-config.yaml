@@ -31,10 +31,6 @@ Drivers:
         Version: 65536
       - Name: "ZES_extension_oem_serial_id"
         Version: 65536
-      - Name: "ZES_intel_experimental_driver_info_logs"
-        Version: 131072  # ZES_INTEL_DRIVER_INFO_LOGS_EXP_VERSION_2_0
-      - Name: "ZES_intel_experimental_driver_event"
-        Version: 65536
       - Name: "ZES_extension_device_health"
         Version: 65536
       - Name: "ZES_extension_memory_vendor_info"
@@ -50,8 +46,8 @@ Drivers:
         Id: "12345678-0000-0000-0000-000000000000"
       DriverVersion: 1
 
-    # Pending driver scoped events reported by zesIntelDriverEventListenExp and zesDriverEventListenExt
-    Events: 65536  # ZES_INTEL_CPER_DATA_AVAILABLE / ZES_EVENT_TYPE_FLAG_INFO_LOG_CPER_DATA_AVAILABLE_EXT
+    # Pending driver scoped events reported by zesDriverEventListenExt
+    Events: 65536  # ZES_EVENT_TYPE_FLAG_INFO_LOG_CPER_DATA_AVAILABLE_EXT
 
     # Function-level return-value overrides for driver-scoped calls.
     # Set a non-zero ze_result_t value to inject an error.
@@ -61,9 +57,6 @@ Drivers:
       zesDeviceGet: 0
       zesDriverEventListen: 0
       zesDriverEventListenEx: 0
-      zesIntelDriverEnumInfoLogsExp: 0
-      zesIntelDriverEventRegisterExp: 0
-      zesIntelDriverEventListenExp: 0
       zesDriverGetProperties: 0
       zesDriverEventRegisterExt: 0
       zesDriverEventListenExt: 0
@@ -77,14 +70,6 @@ Drivers:
     #   - Driver.DeviceGet
     #   - Driver.EventListen
     #   - Driver.EventListenEx
-    #   - Driver.EventRegister
-    #   - Driver.EventListenExp
-    #   - IntelInfoLogs
-    #   - IntelInfoLog.GetProperties
-    #   - IntelInfoLog.CreateInstance
-    #   - IntelInfoLogInstance.ReadWithMetadata
-    #   - IntelInfoLogInstance.PeekWithMetadata
-    #   - IntelInfoLogInstance.Delete
     #   - Driver.GetProperties
     #   - Driver.EventRegisterExt
     #   - Driver.EventListenExt
@@ -295,7 +280,7 @@ Drivers:
             Engines: 2  # ZES_ENGINE_TYPE_FLAG_COMPUTE
 
         # zesDriverEventListen / zesDriverEventListenEx /
-        # zesIntelDriverEventListenExp (0 == no pending events)
+        # zesDriverEventListenExt (0 == no pending events)
         Events: 1  # ZES_EVENT_TYPE_FLAG_DEVICE_DETACH
 
         # Function-level return-value overrides for device-scoped calls.
@@ -973,48 +958,6 @@ Drivers:
           ReturnValues:
             zesDiagnosticsGetProperties: 0
             zesDiagnosticsRunTests: 0
-
-    # -------------------------------------------------------------------
-    # Info logs (zesIntelDriverEnumInfoLogsExp)
-    # -------------------------------------------------------------------
-    IntelInfoLogs:
-      - # zesIntelInfoLogGetPropertiesExp (nullable)
-        Properties:
-          InfoLogType: 0  # ZES_INTEL_INFO_LOG_TYPE_EXP_DEVICE
-          InfoLogFormat: 0  # ZES_INTEL_INFO_LOG_FORMAT_CPER
-          IsNamedInstancedCollectionSupported: true
-          IsPeekSupported: true
-        # Collection buffer size, in kilobytes, reported as applied by
-        # zesIntelInfoLogCreateInstanceExp (the requested one is applied when unset)
-        BufferSizeInKb: 8
-        # What zesIntelInfoLogInstanceReadWithMetadataExp and
-        # zesIntelInfoLogInstancePeekWithMetadataExp hand out
-        Collection:
-          # Status of the read and of the peek (nullable)
-          Status:
-            DroppedRecordCount: 0
-            IsDroppedRecordCountValid: true  # false: records may have been dropped, count unknown
-            HasDataToRead: false
-          # Log records, copied out verbatim
-          Records:
-            - Data: "CPER-RECORD-1"
-              # Per-record metadata, handed out with the record
-              Address:
-                Domain: 0
-                Bus: 1
-                Device: 0
-                Function: 0
-              Uuid:
-                Id: "12345678-000a-00b0-0c00-00000000d000"
-              Timestamp: 1234567  # nanoseconds
-              RecordType: 2  # ZES_INTEL_INFO_LOG_RECORD_TYPE_EXP_ERROR_CORRECTED
-            - Data: "CPER-RECORD-2"
-        ReturnValues:
-          zesIntelInfoLogGetPropertiesExp: 0
-          zesIntelInfoLogCreateInstanceExp: 0
-          zesIntelInfoLogInstanceReadWithMetadataExp: 0
-          zesIntelInfoLogInstancePeekWithMetadataExp: 0
-          zesIntelInfoLogInstanceDeleteExp: 0
 
     # -------------------------------------------------------------------
     # Info logs (zesDriverEnumInfoLogsExt)

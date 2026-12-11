@@ -49,14 +49,6 @@ static void *resolve_handle(const void *zes_handle, stub_handle_type_t expected_
 	if (expected_type == STUB_HANDLE_DRIVER)
 		return driver;
 
-	// Driver level components. A collection instance of an info log has no state of
-	// its own, its handle resolves to the info log that it collects from.
-	if (expected_type == STUB_HANDLE_INTEL_INFOLOG || expected_type == STUB_HANDLE_INTEL_INFOLOG_INSTANCE) {
-		if (handle.bits.comp >= driver->intel_info_logs_count)
-			return NULL;
-		return &driver->intel_info_logs[handle.bits.comp];
-	}
-
 	// Collection instances of info logs have no state of their own, their handle
 	// resolves to the info log that they collect from.
 	if (expected_type == STUB_HANDLE_INFOLOG || expected_type == STUB_HANDLE_INFOLOG_INSTANCE) {
@@ -157,8 +149,7 @@ static bool is_unsupported(const void *zes_handle, sysman_unsupported_feature_t 
 	sysman_drivers_state_t *drv = &system->drivers[handle.bits.drv];
 
 	// Driver features
-	if (handle.bits.type == STUB_HANDLE_DRIVER || handle.bits.type == STUB_HANDLE_INTEL_INFOLOG ||
-		handle.bits.type == STUB_HANDLE_INTEL_INFOLOG_INSTANCE || handle.bits.type == STUB_HANDLE_INFOLOG ||
+	if (handle.bits.type == STUB_HANDLE_DRIVER || handle.bits.type == STUB_HANDLE_INFOLOG ||
 		handle.bits.type == STUB_HANDLE_INFOLOG_INSTANCE) {
 		for (uint32_t i = 0; i < drv->unsupported_features_count; i++)
 			if (drv->unsupported_features[i] == flag)
@@ -273,22 +264,16 @@ ze_result_t zesDriverGetExtensionFunctionAddress(zes_driver_handle_t hDriver, co
 	if (drv->return_values.zesDriverGetExtensionFunctionAddress)
 		return sysman_unlock_and_return(drv->return_values.zesDriverGetExtensionFunctionAddress);
 
+	// NULL-terminated so that it can be empty
 	static const struct
 	{
 		const char *name;
 		void *address;
 	} functions[] = {
-		{"zesIntelDriverEnumInfoLogsExp", (void *)zesIntelDriverEnumInfoLogsExp},
-		{"zesIntelInfoLogGetPropertiesExp", (void *)zesIntelInfoLogGetPropertiesExp},
-		{"zesIntelInfoLogInstanceReadWithMetadataExp", (void *)zesIntelInfoLogInstanceReadWithMetadataExp},
-		{"zesIntelInfoLogInstancePeekWithMetadataExp", (void *)zesIntelInfoLogInstancePeekWithMetadataExp},
-		{"zesIntelInfoLogCreateInstanceExp", (void *)zesIntelInfoLogCreateInstanceExp},
-		{"zesIntelInfoLogInstanceDeleteExp", (void *)zesIntelInfoLogInstanceDeleteExp},
-		{"zesIntelDriverEventRegisterExp", (void *)zesIntelDriverEventRegisterExp},
-		{"zesIntelDriverEventListenExp", (void *)zesIntelDriverEventListenExp},
+		{NULL, NULL},
 	};
 
-	for (size_t i = 0; i < ARRAY_SIZE(functions); i++) {
+	for (size_t i = 0; functions[i].name; i++) {
 		if (strcmp(name, functions[i].name) == 0) {
 			*ppFunctionAddress = functions[i].address;
 			return sysman_unlock_and_return(ZE_RESULT_SUCCESS);
@@ -1249,7 +1234,6 @@ typedef enum
 {
 	EVENT_LISTEN_VARIANT_BASE, // zesDriverEventListen
 	EVENT_LISTEN_VARIANT_EX,   // zesDriverEventListenEx
-	EVENT_LISTEN_VARIANT_EXP,  // zesIntelDriverEventListenExp
 	EVENT_LISTEN_VARIANT_EXT,  // zesDriverEventListenExt
 } event_listen_variant_t;
 
@@ -1268,10 +1252,6 @@ static ze_result_t driver_event_listen_check(ze_driver_handle_t hDriver, event_l
 	case EVENT_LISTEN_VARIANT_EX:
 		feature = UNSUPPORTED_FEATURE_EVENT_LISTEN_EX;
 		rv = drv->return_values.zesDriverEventListenEx;
-		break;
-	case EVENT_LISTEN_VARIANT_EXP:
-		feature = UNSUPPORTED_FEATURE_DRIVER_EVENT_LISTEN_EXP;
-		rv = drv->return_values.zesIntelDriverEventListenExp;
 		break;
 	case EVENT_LISTEN_VARIANT_EXT:
 		feature = UNSUPPORTED_FEATURE_DRIVER_EVENT_LISTEN_EXT;
@@ -1299,9 +1279,7 @@ static ze_result_t driver_event_listen_peek(ze_driver_handle_t hDriver, event_li
 		return result;
 	if (!pNumDeviceEvents)
 		return ZE_RESULT_ERROR_INVALID_NULL_POINTER;
-	// The Exp variant allows listening for driver scoped events only, i.e. without any devices.
-	bool devices_optional = variant == EVENT_LISTEN_VARIANT_EXP && count == 0;
-	if ((!phDevices || !pEvents) && !devices_optional)
+	if (!phDevices || !pEvents)
 		return ZE_RESULT_ERROR_INVALID_NULL_POINTER;
 	stub_handle_t drv_h = decode_handle(hDriver);
 	uint32_t num_events = 0;
@@ -3172,206 +3150,6 @@ ze_result_t zesTemperatureGetState(zes_temp_handle_t hTemperature, double *pTemp
 }
 
 // ------------------------------------------------------------------
-// Info logs (Intel experimental extension)
-// ------------------------------------------------------------------
-
-ze_result_t zesIntelDriverEnumInfoLogsExp(zes_driver_handle_t hDriver, uint32_t *pCount,
-										  zes_intel_info_log_handle_t *phInfoLogs)
-{
-	sysman_state_lock();
-	sysman_drivers_state_t *drv = (sysman_drivers_state_t *)resolve_handle(hDriver, STUB_HANDLE_DRIVER);
-	if (!drv)
-		return sysman_unlock_and_return(ZE_RESULT_ERROR_INVALID_NULL_HANDLE);
-	if (is_unsupported(hDriver, UNSUPPORTED_FEATURE_INTEL_INFO_LOGS))
-		return sysman_unlock_and_return(ZE_RESULT_ERROR_UNSUPPORTED_FEATURE);
-	if (drv->return_values.zesIntelDriverEnumInfoLogsExp)
-		return sysman_unlock_and_return(drv->return_values.zesIntelDriverEnumInfoLogsExp);
-	uint32_t n = drv->intel_info_logs_count;
-	if (!pCount)
-		return sysman_unlock_and_return(ZE_RESULT_ERROR_INVALID_NULL_POINTER);
-	if (!phInfoLogs || *pCount == 0) {
-		*pCount = n;
-		return sysman_unlock_and_return(ZE_RESULT_SUCCESS);
-	}
-	n = (*pCount < n) ? *pCount : n;
-	stub_handle_t driver_handle = decode_handle(hDriver);
-	for (uint32_t i = 0; i < n; i++)
-		phInfoLogs[i] =
-			MAKE_COMPONENT_HANDLE(zes_intel_info_log_handle_t, STUB_HANDLE_INTEL_INFOLOG, driver_handle.bits.drv, 0, i);
-	*pCount = n;
-	return sysman_unlock_and_return(ZE_RESULT_SUCCESS);
-}
-
-ze_result_t zesIntelInfoLogGetPropertiesExp(zes_intel_info_log_handle_t hInfoLog,
-											zes_intel_info_log_properties_exp_t *pProperties)
-{
-	sysman_state_lock();
-	sysman_intel_info_log_t *log = (sysman_intel_info_log_t *)resolve_handle(hInfoLog, STUB_HANDLE_INTEL_INFOLOG);
-	if (!log)
-		return sysman_unlock_and_return(ZE_RESULT_ERROR_INVALID_NULL_HANDLE);
-	if (is_unsupported(hInfoLog, UNSUPPORTED_FEATURE_INTEL_INFO_LOG_GET_PROPERTIES))
-		return sysman_unlock_and_return(ZE_RESULT_ERROR_UNSUPPORTED_FEATURE);
-	if (log->return_values.zesIntelInfoLogGetPropertiesExp)
-		return sysman_unlock_and_return(log->return_values.zesIntelInfoLogGetPropertiesExp);
-	if (!(log->properties))
-		return sysman_unlock_and_return(ZE_RESULT_ERROR_UNSUPPORTED_FEATURE);
-	if (!pProperties)
-		return sysman_unlock_and_return(ZE_RESULT_ERROR_INVALID_NULL_POINTER);
-	zes_structure_type_ext_t stype = pProperties->stype;
-	void *pNext = pProperties->pNext;
-	*pProperties = *log->properties;
-	pProperties->stype = stype;
-	pProperties->pNext = pNext;
-	return sysman_unlock_and_return(ZE_RESULT_SUCCESS);
-}
-
-// Collects the records that log holds, always starting from the first one. Shared
-// by zesIntelInfoLogInstanceReadWithMetadataExp() and
-// zesIntelInfoLogInstancePeekWithMetadataExp().
-static ze_result_t intel_info_log_collect(sysman_intel_info_log_t *log, uint64_t timeout, uint32_t *pSize,
-										  uint8_t *pBuffer, uint32_t *pRecordCount,
-										  zes_intel_info_log_metadata_exp *pDescriptors,
-										  zes_intel_info_log_read_status_exp_t *pReadStatus)
-{
-	if (!pSize || !pRecordCount)
-		return ZE_RESULT_ERROR_INVALID_NULL_POINTER;
-	// A call without room for both the data and the metadata only reports the totals
-	bool query = (*pSize == 0 || *pRecordCount == 0);
-	if (!query && (!pBuffer || !pDescriptors))
-		return ZE_RESULT_ERROR_INVALID_ARGUMENT;
-
-	uint32_t size = 0;
-	uint32_t count = 0;
-	// A log without a collection hands out nothing, with a zeroed status
-	const sysman_intel_info_log_collection_t *collection = log->collection;
-
-	// A zero timeout returns immediately, without searching for records
-	if (collection && timeout > 0) {
-		for (uint32_t i = 0; i < collection->records_count; i++) {
-			const sysman_intel_info_log_record_t *record = &collection->records[i];
-			// NOTE: unlike the records from the real driver, the records from the stub
-			// are null-terminated strings (from its config)
-			uint32_t len = (uint32_t)sysman_strnlen(record->data, SYSMAN_INFO_LOG_RECORD_SIZE);
-			// A query call reports the totals of the records held
-			if (query) {
-				size += len;
-				count++;
-				continue;
-			}
-			// Records are handed out whole, one that does not fit is left out
-			if (count >= *pRecordCount || len > *pSize - size)
-				break;
-			memcpy(pBuffer + size, record->data, len);
-
-			zes_structure_type_ext_t stype = pDescriptors[count].stype;
-			void *pNext = pDescriptors[count].pNext;
-			pDescriptors[count] = record->metadata;
-			pDescriptors[count].stype = stype;
-			pDescriptors[count].pNext = pNext;
-			// The location of the record in the buffer is not configured but computed
-			pDescriptors[count].offset = size;
-			pDescriptors[count].lengthOfData = len;
-
-			size += len;
-			count++;
-		}
-	}
-	*pSize = size;
-	*pRecordCount = count;
-
-	// The status is returned as configured, nothing in it is derived from the records
-	if (pReadStatus) {
-		zes_structure_type_ext_t stype = pReadStatus->stype;
-		void *pNext = pReadStatus->pNext;
-		if (collection && collection->status)
-			*pReadStatus = *collection->status;
-		else
-			memset(pReadStatus, 0, sizeof(*pReadStatus));
-		pReadStatus->stype = stype;
-		pReadStatus->pNext = pNext;
-	}
-	return ZE_RESULT_SUCCESS;
-}
-
-ze_result_t zesIntelInfoLogInstanceReadWithMetadataExp(zes_intel_info_log_instance_handle_t hInfoLogInstance,
-													   uint64_t timeout, uint32_t *pSize, uint8_t *pBuffer,
-													   uint32_t *pRecordCount,
-													   zes_intel_info_log_metadata_exp *pDescriptors,
-													   zes_intel_info_log_read_status_exp_t *pReadStatus)
-{
-	sysman_state_lock();
-	sysman_intel_info_log_t *log =
-		(sysman_intel_info_log_t *)resolve_handle(hInfoLogInstance, STUB_HANDLE_INTEL_INFOLOG_INSTANCE);
-	if (!log)
-		return sysman_unlock_and_return(ZE_RESULT_ERROR_INVALID_NULL_HANDLE);
-	if (is_unsupported(hInfoLogInstance, UNSUPPORTED_FEATURE_INTEL_INFO_LOG_INSTANCE_READ))
-		return sysman_unlock_and_return(ZE_RESULT_ERROR_UNSUPPORTED_FEATURE);
-	if (log->return_values.zesIntelInfoLogInstanceReadWithMetadataExp)
-		return sysman_unlock_and_return(log->return_values.zesIntelInfoLogInstanceReadWithMetadataExp);
-	return sysman_unlock_and_return(
-		intel_info_log_collect(log, timeout, pSize, pBuffer, pRecordCount, pDescriptors, pReadStatus));
-}
-
-ze_result_t zesIntelInfoLogInstancePeekWithMetadataExp(zes_intel_info_log_instance_handle_t hInfoLogInstance,
-													   uint64_t timeout, uint32_t *pSize, uint8_t *pBuffer,
-													   uint32_t *pRecordCount,
-													   zes_intel_info_log_metadata_exp *pDescriptors,
-													   zes_intel_info_log_read_status_exp_t *pReadStatus)
-{
-	sysman_state_lock();
-	sysman_intel_info_log_t *log =
-		(sysman_intel_info_log_t *)resolve_handle(hInfoLogInstance, STUB_HANDLE_INTEL_INFOLOG_INSTANCE);
-	if (!log)
-		return sysman_unlock_and_return(ZE_RESULT_ERROR_INVALID_NULL_HANDLE);
-	if (is_unsupported(hInfoLogInstance, UNSUPPORTED_FEATURE_INTEL_INFO_LOG_INSTANCE_PEEK))
-		return sysman_unlock_and_return(ZE_RESULT_ERROR_UNSUPPORTED_FEATURE);
-	if (log->return_values.zesIntelInfoLogInstancePeekWithMetadataExp)
-		return sysman_unlock_and_return(log->return_values.zesIntelInfoLogInstancePeekWithMetadataExp);
-	return sysman_unlock_and_return(
-		intel_info_log_collect(log, timeout, pSize, pBuffer, pRecordCount, pDescriptors, pReadStatus));
-}
-
-ze_result_t zesIntelInfoLogCreateInstanceExp(zes_intel_info_log_handle_t hInfoLog, const char *pInstanceName,
-											 zes_intel_info_log_instance_exp_desc_t *pDesc,
-											 zes_intel_info_log_instance_handle_t *phInfoLogInstance)
-{
-	sysman_state_lock();
-	(void)pInstanceName;
-	sysman_intel_info_log_t *log = (sysman_intel_info_log_t *)resolve_handle(hInfoLog, STUB_HANDLE_INTEL_INFOLOG);
-	if (!log)
-		return sysman_unlock_and_return(ZE_RESULT_ERROR_INVALID_NULL_HANDLE);
-	if (is_unsupported(hInfoLog, UNSUPPORTED_FEATURE_INTEL_INFO_LOG_CREATE_INSTANCE))
-		return sysman_unlock_and_return(ZE_RESULT_ERROR_UNSUPPORTED_FEATURE);
-	if (log->return_values.zesIntelInfoLogCreateInstanceExp)
-		return sysman_unlock_and_return(log->return_values.zesIntelInfoLogCreateInstanceExp);
-	if (!pDesc || !phInfoLogInstance)
-		return sysman_unlock_and_return(ZE_RESULT_ERROR_INVALID_NULL_POINTER);
-	// NOTE: the requested configuration is accepted as is, only the applied buffer
-	// size is reported back, and only when one is configured
-	if (pDesc->pBufferSize && log->buffer_size_in_kb)
-		*pDesc->pBufferSize = log->buffer_size_in_kb;
-
-	stub_handle_t info_log_handle = decode_handle(hInfoLog);
-	*phInfoLogInstance = MAKE_COMPONENT_HANDLE(zes_intel_info_log_instance_handle_t, STUB_HANDLE_INTEL_INFOLOG_INSTANCE,
-											   info_log_handle.bits.drv, 0, info_log_handle.bits.comp);
-	return sysman_unlock_and_return(ZE_RESULT_SUCCESS);
-}
-
-ze_result_t zesIntelInfoLogInstanceDeleteExp(zes_intel_info_log_instance_handle_t hInfoLogInstance)
-{
-	sysman_state_lock();
-	sysman_intel_info_log_t *log =
-		(sysman_intel_info_log_t *)resolve_handle(hInfoLogInstance, STUB_HANDLE_INTEL_INFOLOG_INSTANCE);
-	if (!log)
-		return sysman_unlock_and_return(ZE_RESULT_ERROR_INVALID_NULL_HANDLE);
-	if (is_unsupported(hInfoLogInstance, UNSUPPORTED_FEATURE_INTEL_INFO_LOG_INSTANCE_DELETE))
-		return sysman_unlock_and_return(ZE_RESULT_ERROR_UNSUPPORTED_FEATURE);
-	if (log->return_values.zesIntelInfoLogInstanceDeleteExp)
-		return sysman_unlock_and_return(log->return_values.zesIntelInfoLogInstanceDeleteExp);
-	return sysman_unlock_and_return(ZE_RESULT_SUCCESS);
-}
-
-// ------------------------------------------------------------------
 // Info logs
 // ------------------------------------------------------------------
 
@@ -3570,35 +3348,4 @@ ze_result_t zesInfoLogInstanceDeleteExt(zes_info_log_instance_handle_t hInfoLogI
 	if (log->return_values.zesInfoLogInstanceDeleteExt)
 		return sysman_unlock_and_return(log->return_values.zesInfoLogInstanceDeleteExt);
 	return sysman_unlock_and_return(ZE_RESULT_SUCCESS);
-}
-
-// ------------------------------------------------------------------
-// Driver scoped events (Intel experimental extension)
-// ------------------------------------------------------------------
-
-ze_result_t zesIntelDriverEventRegisterExp(zes_driver_handle_t hDriver, zes_event_type_flags_t events)
-{
-	sysman_state_lock();
-	sysman_drivers_state_t *drv = (sysman_drivers_state_t *)resolve_handle(hDriver, STUB_HANDLE_DRIVER);
-	if (!drv)
-		return sysman_unlock_and_return(ZE_RESULT_ERROR_INVALID_NULL_HANDLE);
-	if (is_unsupported(hDriver, UNSUPPORTED_FEATURE_DRIVER_EVENT_REGISTER))
-		return sysman_unlock_and_return(ZE_RESULT_ERROR_UNSUPPORTED_FEATURE);
-	if (drv->return_values.zesIntelDriverEventRegisterExp)
-		return sysman_unlock_and_return(drv->return_values.zesIntelDriverEventRegisterExp);
-	// Only driver scoped events can be registered, the device ones are registered with zesDeviceEventRegister().
-	if (events & ~(zes_event_type_flags_t)ZES_INTEL_CPER_DATA_AVAILABLE)
-		return sysman_unlock_and_return(ZE_RESULT_ERROR_INVALID_ENUMERATION);
-	return sysman_unlock_and_return(ZE_RESULT_SUCCESS);
-}
-
-ze_result_t zesIntelDriverEventListenExp(zes_driver_handle_t hDriver, uint64_t timeout, uint32_t count,
-										 zes_device_handle_t *phDevices, uint32_t *pNumDeviceEvents,
-										 zes_event_type_flags_t *pEvents, zes_event_type_flags_t *pDriverEvents)
-{
-	sysman_state_lock();
-	if (pDriverEvents)
-		*pDriverEvents = 0;
-	return sysman_unlock_and_return(driver_event_listen_poll(hDriver, EVENT_LISTEN_VARIANT_EXP, timeout, count,
-															 phDevices, pNumDeviceEvents, pEvents, pDriverEvents));
 }

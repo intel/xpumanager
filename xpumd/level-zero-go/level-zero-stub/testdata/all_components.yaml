@@ -7,11 +7,6 @@
 Drivers:
   - ExtensionProperties: []
     Events: 0
-    IntelInfoLogs:
-      - Properties: {}
-        Collection:
-          Status: {}
-          Records: []
     Properties: {}
     InfoLogs:
       - Properties: {}
