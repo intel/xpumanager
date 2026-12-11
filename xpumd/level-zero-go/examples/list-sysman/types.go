@@ -19,11 +19,8 @@ type SystemInfo struct {
 	Drivers []DriverInfo `yaml:"Drivers"`
 }
 
-// BaseDriverInfo holds the driver fields that are always available,
-// regardless of whether the experimental (Exp) Sysman API extensions are
-// used. See types_stable.go/types_exp.go for the DriverInfo variants that
-// embed this.
-type BaseDriverInfo struct {
+// DriverInfo describes an enumerated Sysman driver.
+type DriverInfo struct {
 	BaseInfo            `yaml:",inline"`
 	Properties          *sysman.DriverProperties           `yaml:"Properties"`
 	ExtensionProperties []sysman.DriverExtensionProperties `yaml:"ExtensionProperties"`

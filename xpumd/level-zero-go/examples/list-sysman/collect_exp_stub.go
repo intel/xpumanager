@@ -15,6 +15,4 @@ import "github.com/intel/level-zero-go/sysman"
 
 func (d *DeviceInfo) collectRasInfoExp(ras *sysman.Ras, info *RasInfo) {}
 
-func (d *DriverInfo) collectInfoLogsExp(driver *sysman.Driver) {}
-
 func (d *DeviceInfo) collectVFInfoExp(device *sysman.Device) {}

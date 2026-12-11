@@ -84,7 +84,6 @@ func collectDriverInfo(driver *sysman.Driver) *DriverInfo {
 	}
 
 	driverInfo.collectInfoLogsExt(driver)
-	driverInfo.collectInfoLogsExp(driver)
 
 	devices, err := driver.DeviceGet()
 	if err != nil {
