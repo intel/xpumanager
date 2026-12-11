@@ -62,7 +62,7 @@ type DeviceInfo struct {
 	BaseInfo           `yaml:",inline"`
 	Properties         *sysman.DeviceProperties      `yaml:"Properties"`
 	State              *sysman.DeviceState           `yaml:"State"`
-	HealthStatus       *sysman.DeviceHealthStatusExt `yaml:"HealthStatus"`
+	Health             *sysman.DeviceHealthStatusExt `yaml:"Health"`
 	Processes          []sysman.ProcessState         `yaml:"Processes"`
 	PCI                PCIInfo                       `yaml:"PCI"`
 	Overclock          *OverclockInfo                `yaml:"Overclock"`

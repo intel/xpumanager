@@ -186,7 +186,7 @@ func (d *DeviceInfo) collect(device *sysman.Device) {
 	if health, err := device.GetHealthStatusExt(); err != nil {
 		d.recordError("Device.GetHealthStatusExt", err)
 	} else {
-		d.HealthStatus = &health
+		d.Health = &health
 	}
 
 	if procs, err := device.ProcessesGetState(); err != nil {
