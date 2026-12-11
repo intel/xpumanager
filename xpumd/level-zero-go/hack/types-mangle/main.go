@@ -423,8 +423,8 @@ func (cr *commentRewriter) rewriteComment(cmap ast.CommentMap, genDecl *ast.GenD
 		}
 		text = strings.Join(lines, "\n")
 
-		if len(genDecl.Specs) > 1 {
-			// For multi-spec declarations, attach comment to the spec
+		if genDecl.Lparen.IsValid() {
+			// For parenthesized declarations, attach comment to the spec
 			pos := spec.Pos() - 1
 			switch spec := spec.(type) {
 			// Replace existing comment, if exists
@@ -441,7 +441,7 @@ func (cr *commentRewriter) rewriteComment(cmap ast.CommentMap, genDecl *ast.GenD
 			cmap[spec] = []*ast.CommentGroup{newComment}
 			return nil
 		} else {
-			// For single-spec declarations, attach comment to the genDecl
+			// For unparenthesized declarations, attach comment to the genDecl
 			pos := genDecl.Pos() - 1
 			// Replace existing comment, if exists
 			if genDecl.Doc != nil {
