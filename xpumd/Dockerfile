@@ -253,10 +253,9 @@ FROM backend-deb AS backend-local
 
 # --- The backend built from the compute-runtime sources (BACKEND=src) ---
 #
-# The sources are pinned to the revision that the Intel headers in
-# level-zero-go/include/intel/ are vendored from, and the dependencies to the versions
-# that the compute-runtime manifests/manifest.yml pins for that revision. The build
-# args of this stage are pinned by level-zero-go/hack/vendor-intel-header.sh, in
+# The sources are pinned to a compute-runtime revision, and the dependencies to the
+# versions that its manifests/manifest.yml pins. The build args of this stage are
+# pinned by level-zero-go/hack/pin-backend-src.sh, in
 # level-zero-go/examples/Dockerfile, and copied over from there by
 # scripts/sync-dockerfile-args.sh.
 FROM builder-base AS backend-src
