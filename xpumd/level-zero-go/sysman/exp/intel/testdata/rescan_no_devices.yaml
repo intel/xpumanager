@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Intel Corporation
+#
+# Driver with the device rescan extension but without devices.
+
+Drivers:
+  - ExtensionProperties:
+      - Name: "ZES_intel_experimental_driver_rescan_devices"
+        Version: 65536 # ZES_INTEL_DRIVER_RESCAN_DEVICES_EXP_VERSION_1_0

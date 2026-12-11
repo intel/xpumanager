@@ -12,6 +12,11 @@ package intel
 // that the driver loaded at runtime advertises.
 //
 // The bitwise XOR is zero if and only if the versions are equal, otherwise non-zero and we get a negative array size.
-const ()
+const (
+	driver_rescan_devices_exp_version_mismatch = -(int(DRIVER_RESCAN_DEVICES_EXP_VERSION_CURRENT) ^
+		int(DRIVER_RESCAN_DEVICES_EXP_VERSION_1_0))
+)
 
-var ()
+var (
+	_ [driver_rescan_devices_exp_version_mismatch]struct{}
+)

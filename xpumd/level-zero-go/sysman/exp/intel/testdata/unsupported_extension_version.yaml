@@ -5,5 +5,9 @@
 # bindings do not support.
 
 Drivers:
-  - Devices:
+  - ExtensionProperties:
+      - Name: "ZES_intel_experimental_driver_rescan_devices"
+        Version: 131072 # ZE_MAKE_VERSION(2, 0)
+
+    Devices:
       - Properties: {}

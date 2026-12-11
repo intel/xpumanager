@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Intel Corporation
+#
+# Error stub: zesDeviceGet fails, the extension function lookup succeeds.
+
+Drivers:
+  - ReturnValues:
+      zesDeviceGet: 0x70010000 # ZE_RESULT_ERROR_INSUFFICIENT_PERMISSIONS
+
+    ExtensionProperties:
+      - Name: "ZES_intel_experimental_driver_rescan_devices"
+        Version: 65536 # ZES_INTEL_DRIVER_RESCAN_DEVICES_EXP_VERSION_1_0
+
+    Devices:
+      - Properties: {}

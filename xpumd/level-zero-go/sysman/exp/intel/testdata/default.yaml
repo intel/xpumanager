@@ -4,5 +4,10 @@
 # Default stub state for unit testing the Intel experimental sysman Go bindings.
 
 Drivers:
-  - Devices:
+  - ExtensionProperties:
+      # to get the Intel experimental device rescan API enabled
+      - Name: "ZES_intel_experimental_driver_rescan_devices"
+        Version: 65536 # ZES_INTEL_DRIVER_RESCAN_DEVICES_EXP_VERSION_1_0
+
+    Devices:
       - Properties: {}

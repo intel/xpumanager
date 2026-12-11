@@ -16,6 +16,9 @@ type Driver struct {
 	*sysman.Driver
 	// handle is the Level Zero handle of the embedded sysman.Driver
 	handle driverHandle
+
+	// State of the extensions, tracked separately as the driver may implement only a subset
+	driverRescan extensionState
 }
 
 // extensionState caches the result of resolving the functions of one extension.

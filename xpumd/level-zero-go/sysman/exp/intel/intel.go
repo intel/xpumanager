@@ -19,3 +19,26 @@ package intel
 #include "cgo_helpers.h"
 */
 import "C"
+import (
+	"unsafe"
+
+	"github.com/intel/level-zero-go/core"
+)
+
+// driverRescanResolveFunctions function as declared in intel/shim.h:19
+func driverRescanResolveFunctions(HDriver driverHandle) core.Result {
+	cHDriver, _ := *(*C.zes_driver_handle_t)(unsafe.Pointer(&HDriver)), cgoAllocsUnknown
+	__ret := C.ze_go_driverRescanResolveFunctions(cHDriver)
+	__v := (core.Result)(__ret)
+	return __v
+}
+
+// zesIntelDriverRescanDevicesExp function as declared in intel/shim.h:22
+func zesIntelDriverRescanDevicesExp(HDriver driverHandle, PCount *uint32, PhDevices []deviceHandle) core.Result {
+	cHDriver, _ := *(*C.zes_driver_handle_t)(unsafe.Pointer(&HDriver)), cgoAllocsUnknown
+	cPCount, _ := (*C.uint32_t)(unsafe.Pointer(PCount)), cgoAllocsUnknown
+	cPhDevices, _ := (*C.zes_device_handle_t)(unsafe.Pointer((*sliceHeader)(unsafe.Pointer(&PhDevices)).Data)), cgoAllocsUnknown
+	__ret := C.ze_go_zesIntelDriverRescanDevicesExp(cHDriver, cPCount, cPhDevices)
+	__v := (core.Result)(__ret)
+	return __v
+}

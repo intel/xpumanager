@@ -32,6 +32,7 @@ TRANSLATOR:
   ConstRules:
   Rules:
     const:
+      - {action: accept, from: "^ZES_INTEL_DRIVER_RESCAN_DEVICES_EXP_"}
       # Structure types are set by the bindings, not by the user
       - {action: replace, from: "^ZES_INTEL_STRUCTURE_TYPE_", to: "_STRUCTURE_TYPE_"}
       - {action: replace, from: "^ZES_INTEL_"}
@@ -41,6 +42,7 @@ TRANSLATOR:
       - {action: replace, from: "^ze_go_"}
       - {transform: unexport}
     type:
+      - {action: accept, from: "^zes_intel_driver_rescan_devices_exp_version_t$"}
       - {action: accept, from: "^zes_driver_handle_t$"}
       - {action: accept, from: "^zes_device_handle_t$"}
       - {action: replace, from: "^zes_intel_"}
@@ -54,6 +56,7 @@ TRANSLATOR:
       - {action: replace, from: "^Ze([A-Z])", to: "core.$1"}
   PtrTips:
     function:
+      - {target: "^ze_go_zesIntelDriverRescanDevicesExp$", tips: [ref, ref, arr]}
       # Default tip, everything is ref
       - {target: ., tips: [ref, ref, ref, ref]}
   MemTips:
