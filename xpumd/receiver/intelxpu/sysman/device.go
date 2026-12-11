@@ -18,7 +18,6 @@ import (
 	"go.uber.org/zap"
 
 	l0sysman "github.com/intel/level-zero-go/sysman"
-	l0intel "github.com/intel/level-zero-go/sysman/exp/intel"
 	"github.com/intel/xpumanager/xpumd/receiver/intelxpu/sysman/internal/metadata"
 )
 
@@ -43,14 +42,10 @@ type deviceRegistry struct {
 	drivers []*driver
 }
 
-// driver is one Sysman driver and everything enumerated from it. It is wrapped
-// for the Intel experimental extensions that provide also the non-experimental
-// Sysman functionality.
+// driver is one Sysman driver and everything enumerated from it.
 type driver struct {
-	*l0intel.Driver
+	*l0sysman.Driver
 	devices []*device
-	// infoLogAPI is the API that the info logs are collected with.
-	infoLogAPI infoLogAPI
 	// infoLogs are the info logs of the driver whose records can be collected,
 	// empty when it has none or when their collection is disabled.
 	infoLogs []*infoLogSource
@@ -155,11 +150,10 @@ func newDeviceRegistry(logger *zap.SugaredLogger, cfg *Config) (*deviceRegistry,
 			return nil, fmt.Errorf("failed to enumerate devices for driver %d/%d: %w", i+1, len(drivers), err)
 		}
 
-		d := &driver{Driver: l0intel.NewDriver(drv), devices: devs}
+		d := &driver{Driver: drv, devices: devs}
 		// We only enumerate info logs if collection is enabled
-		// TODO: consider simplifying (always enumerate) when the extension is stable
 		if cfg.InfoLogs.Enabled {
-			d.infoLogAPI, d.infoLogs = enumInfoLogs(d, i, cfg.InfoLogs, logger)
+			d.infoLogs = enumInfoLogs(drv, i, cfg.InfoLogs, logger)
 		}
 
 		reg.drivers = append(reg.drivers, d)

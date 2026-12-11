@@ -4,10 +4,8 @@ Drivers:
   - ExtensionProperties:
       - Name: "ZES_extension_power_limits"
         Version: 65536
-      - Name: "ZES_intel_experimental_driver_info_logs"
-        Version: 131072  # ZES_INTEL_DRIVER_INFO_LOGS_EXP_VERSION_2_0
-      - Name: "ZES_intel_experimental_driver_event"
-        Version: 65536
+      - Name: "ZES_extension_info_logs"
+        Version: 65536  # ZES_INFO_LOGS_EXT_VERSION_1_0
     Devices:
       - Properties:
           Core:
@@ -141,11 +139,11 @@ Drivers:
               IsThreshold2Supported: true
             Temperature: 48.0
 
-    IntelInfoLogs:
+    InfoLogs:
       - Properties:
-          InfoLogType: 0  # ZES_INTEL_INFO_LOG_TYPE_EXP_DEVICE
-          InfoLogFormat: 0  # ZES_INTEL_INFO_LOG_FORMAT_CPER
-          IsNamedInstancedCollectionSupported: true
+          InfoLogType: 0  # ZES_INFO_LOG_TYPE_EXT_DEVICE
+          InfoLogFormat: 0  # ZES_INFO_LOG_FORMAT_EXT_CPER
+          IsNamedInstanceSupported: true
         BufferSizeInKb: 4096  # reported as the effective size for the collection instance
         Collection:
           Records:
@@ -159,4 +157,4 @@ Drivers:
               Uuid:
                 Id: "12345678-000a-00b0-0c00-00000000d000"
               Timestamp: 1234567  # nanoseconds, driver specific reference point
-              RecordType: 3  # ZES_INTEL_INFO_LOG_RECORD_TYPE_EXP_ERROR_RECOVERABLE
+              RecordType: 3  # ZES_INFO_LOG_RECORD_TYPE_EXT_ERROR_RECOVERABLE

@@ -225,7 +225,7 @@ func (l *driverEventListener) run(ctx context.Context) {
 
 		infoLogRecords := 0
 		// Check for infoLogsEnabled too, just in case a sporadic driver event is received
-		if driverEvents&l.drv.cperDataAvailableEvent() != 0 && l.infoLogsEnabled {
+		if driverEvents&cperDataAvailableEvent != 0 && l.infoLogsEnabled {
 			infoLogRecords = l.readInfoLogs(ctx)
 		}
 
@@ -325,7 +325,7 @@ func (l *driverEventListener) dropUnavailableEvents() bool {
 		return dropped != 0
 	}
 	l.logger.Errorw("Listening for the CPER data available event failed, info log records not collected",
-		"infoLogAPI", l.drv.infoLogAPI, "driverIndex", l.drvIdx)
+		"driverIndex", l.drvIdx)
 	// NOTE: no need to unregister, EventListenEx in listen() ignores the driver events
 	l.infoLogsEnabled = false
 	l.stopInfoLogCollection()
@@ -399,14 +399,8 @@ func (l *driverEventListener) listen(timeout time.Duration) (hasDeviceEvents boo
 	}
 
 	if l.infoLogsEnabled {
-		switch l.drv.infoLogAPI {
-		case infoLogAPIStable:
-			deviceCount, events, driverEvents, err := l.drv.EventListenExt(timeout, devices)
-			return deviceCount != 0, toDeviceEvents(events), driverEvents, listenErr(err)
-		case infoLogAPIIntelExp:
-			hasDeviceEvents, events, driverEvents, err := l.drv.EventListenExp(timeout, devices)
-			return hasDeviceEvents, toDeviceEvents(events), driverEvents, listenErr(err)
-		}
+		deviceCount, events, driverEvents, err := l.drv.EventListenExt(timeout, devices)
+		return deviceCount != 0, toDeviceEvents(events), driverEvents, listenErr(err)
 	}
 	if len(devices) == 0 {
 		// Nothing to listen for
@@ -518,10 +512,10 @@ func (l *driverEventListener) startInfoLogCollection() error {
 		return nil
 	}
 
-	if err := l.drv.registerCPERDataAvailableEvent(); err != nil {
+	if err := l.drv.EventRegisterExt(cperDataAvailableEvent); err != nil {
 		// Records can't be collected if the event triggering the reads is not available
-		l.logger.Errorw("Driver EventRegister() failed: info log records not collected", zap.Error(err),
-			"infoLogAPI", l.drv.infoLogAPI)
+		l.logger.Errorw("Driver EventRegisterExt() failed: info log records not collected", zap.Error(err),
+			"driverIndex", l.drvIdx)
 		l.infoLogsEnabled = false
 		return nil
 	}
@@ -597,7 +591,7 @@ func (l *driverEventListener) readInfoLogs(ctx context.Context) int {
 }
 
 // emitInfoLogs emits the given info log records of the driver as logs.
-func (l *driverEventListener) emitInfoLogs(ctx context.Context, records []infoLogRecord) {
+func (l *driverEventListener) emitInfoLogs(ctx context.Context, records []l0sysman.InfoLogRecord) {
 	ld := plog.NewLogs()
 	rl := ld.ResourceLogs().AppendEmpty()
 	sl := rl.ScopeLogs().AppendEmpty()
@@ -607,7 +601,7 @@ func (l *driverEventListener) emitInfoLogs(ctx context.Context, records []infoLo
 	devices := deviceAttributesByBDF(l.drv)
 
 	for _, rec := range records {
-		bdf := pciBDF(rec.address)
+		bdf := pciBDF(rec.Metadata.Address)
 		appendInfoLogRecord(sl, rec, bdf, devices[bdf], observed)
 	}
 
@@ -630,7 +624,7 @@ func deviceAttributesByBDF(drv *driver) map[string]*deviceAttributes {
 }
 
 // appendInfoLogRecord appends one info log record to scope logs.
-func appendInfoLogRecord(sl plog.ScopeLogs, rec infoLogRecord, bdf string,
+func appendInfoLogRecord(sl plog.ScopeLogs, rec l0sysman.InfoLogRecord, bdf string,
 	dev *deviceAttributes, observed pcommon.Timestamp) {
 	lr := sl.LogRecords().AppendEmpty()
 
@@ -640,17 +634,17 @@ func appendInfoLogRecord(sl plog.ScopeLogs, rec infoLogRecord, bdf string,
 	// timestamp is added as an attribute and the observation time is used as the
 	// timestamp of the record.
 	lr.SetTimestamp(observed)
-	sev := infoLogSeverity(rec.recordType)
+	sev := infoLogSeverity(rec.Metadata.RecordType)
 	lr.SetSeverityNumber(sev)
 	lr.SetSeverityText(sev.String())
 	lr.SetEventName(infoLogEventName)
 	// The record is passed on as-is
-	lr.Body().SetEmptyBytes().FromRaw(rec.data)
+	lr.Body().SetEmptyBytes().FromRaw(rec.Data)
 
 	attrs := lr.Attributes()
-	attrs.PutInt("cper.timestamp_ns", int64(rec.timestamp))
-	attrs.PutStr("cper.fru_id", rec.fruID)
-	attrs.PutStr("cper.record_type", rec.recordType.String())
+	attrs.PutInt("cper.timestamp_ns", int64(rec.Metadata.Timestamp))
+	attrs.PutStr("cper.fru_id", rec.Metadata.Uuid.Id.String())
+	attrs.PutStr("cper.record_type", rec.Metadata.RecordType.String())
 	attrs.PutStr("pci.bdf", bdf)
 
 	if dev != nil {

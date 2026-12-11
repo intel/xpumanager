@@ -4,12 +4,6 @@ Drivers:
   - ExtensionProperties:
       - Name: "ZES_extension_info_logs"
         Version: 65536  # ZES_INFO_LOGS_EXT_VERSION_1_0
-      # The Intel experimental extensions are advertised as well, the stable
-      # one above is preferred over them
-      - Name: "ZES_intel_experimental_driver_info_logs"
-        Version: 131072  # ZES_INTEL_DRIVER_INFO_LOGS_EXP_VERSION_2_0
-      - Name: "ZES_intel_experimental_driver_event"
-        Version: 65536
 
     # CPER data is pending from the start, i.e. the records are read as soon as
     # the collection instance has been created.
@@ -74,19 +68,3 @@ Drivers:
         ReturnValues:
           # The dropped record count is only reported with this warning
           zesInfoLogInstanceReadWithMetadataExt: 0x70020001  # ZE_RESULT_WARNING_DROPPED_DATA
-
-    # Not collected, as the stable info logs above are preferred
-    IntelInfoLogs:
-      - Properties:
-          InfoLogType: 0  # ZES_INTEL_INFO_LOG_TYPE_EXP_DEVICE
-          InfoLogFormat: 0  # ZES_INTEL_INFO_LOG_FORMAT_CPER
-          IsNamedInstancedCollectionSupported: true
-          IsPeekSupported: false
-        Collection:
-          Records:
-            - Data: "CPER-RECORD-INTEL-EXP"
-              Address:
-                Domain: 0
-                Bus: 5
-                Device: 0
-                Function: 0

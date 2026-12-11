@@ -498,20 +498,12 @@ func TestCrashlog(t *testing.T) {
 //
 // Like in TestCrashlog, the emitted records are collected with a stock
 // opentelemetry-collector receiving them through our OTLP exporter.
-//
-// The stable Sysman info log API is verified, the driver implements the Intel
-// experimental one as well (see TestInfoLogsExperimental) but the stable one
-// is preferred.
 func TestInfoLogs(t *testing.T) {
 	tc := newTestConfig(t)
 	t.Cleanup(func() { tc.cleanup(t) })
 	tc.setup(t)
 
 	records := waitForInfoLogRecords(t, tc, 2, 60*time.Second)
-	for _, rec := range records {
-		assert.NotEqual(t, []byte("CPER-RECORD-INTEL-EXP"), rec.Body,
-			"info log record of the Intel experimental API emitted, the stable API should be preferred")
-	}
 
 	// Keep the first record of each PCI address, the rest are repeats of them.
 	recordByBDF := map[string]logRecord{}
