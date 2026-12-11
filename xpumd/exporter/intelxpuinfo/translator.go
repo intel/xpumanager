@@ -23,7 +23,6 @@ const (
 	hwIDAttribute              = "hw.id"
 	hwParentAttribute          = "hw.parent"
 	hwModelAttribute           = "hw.model"
-	hwStateAttribute           = "hw.state"
 	hwFirmwareVersionAttribute = "hw.firmware_version"
 	hwMemoryLocationAttribute  = "hw.memory.location"
 	hwMemoryTypeAttribute      = "hw.memory.type"
@@ -42,6 +41,8 @@ type metricsTranslator struct {
 	health   map[string]healthStatuses
 	memory   map[string][]*pb.MemoryInfo
 	mappings []HwStatusMapping
+	// healthMetrics are the metric names handled by the status mappings
+	healthMetrics map[string]struct{}
 }
 
 type healthStatusKey struct {
@@ -53,16 +54,16 @@ type healthStatusKey struct {
 type healthStatuses map[healthStatusKey]*pb.HealthStatus
 
 func newMetricsTranslator(logger *zap.SugaredLogger, cfg *Config) *metricsTranslator {
-	var mappings []HwStatusMapping
-	if cfg != nil {
-		mappings = cfg.HwStatusMappings
+	if cfg == nil {
+		cfg = &Config{}
 	}
 	return &metricsTranslator{
-		logger:   logger,
-		resp:     make(map[string]*pb.DeviceHealth),
-		health:   make(map[string]healthStatuses),
-		memory:   make(map[string][]*pb.MemoryInfo),
-		mappings: mappings,
+		logger:        logger,
+		resp:          make(map[string]*pb.DeviceHealth),
+		health:        make(map[string]healthStatuses),
+		memory:        make(map[string][]*pb.MemoryInfo),
+		mappings:      cfg.HwStatusMappings,
+		healthMetrics: cfg.healthMetrics(),
 	}
 }
 
@@ -141,13 +142,17 @@ func (t *metricsTranslator) processMetric(metric pmetric.Metric) {
 		return
 	}
 
-	switch name := metric.Name(); name {
+	name := metric.Name()
+	switch name {
 	case "hw.gpu.info":
 		t.updateMetadata(name, dps)
-	case "hw.status":
-		t.updateHealthStatus(name, dps)
 	case "hw.memory.size":
 		t.updateMemoryInfo(name, dps)
+	}
+
+	// Any metric, including the ones above, can be a status mapping source
+	if _, ok := t.healthMetrics[name]; ok {
+		t.updateHealthStatus(name, dps)
 	}
 }
 
@@ -258,7 +263,7 @@ func (t *metricsTranslator) updateHealthStatus(metricName string, dps pmetric.Nu
 }
 
 func (t *metricsTranslator) updateDeviceHealthStatus(statuses healthStatuses, metricName string, attrs pcommon.Map, mappings []HwStatusMapping) {
-	m, ok := matchHwStatusMapping(mappings, attrs)
+	m, ok := matchHwStatusMapping(mappings, metricName, attrs)
 	if !ok {
 		return
 	}
@@ -271,21 +276,22 @@ func (t *metricsTranslator) updateDeviceHealthStatus(statuses healthStatuses, me
 		return
 	}
 
-	hwStateVal, _ := attrs.Get(hwStateAttribute)
-	hwState := hwStateVal.Str()
-	sm, ok := m.healthStatusFor(hwState)
+	// A missing attribute gives an empty state, matched only by "*"
+	stateVal, _ := attrs.Get(m.stateAttribute())
+	state := stateVal.Str()
+	sm, ok := m.healthStatusFor(state)
 	if !ok {
 		return
 	}
 
 	reason := sm.Reason
 	if reason == "" {
-		reason = hwState
+		reason = state
 	}
 
 	key := healthStatusKey{domain: healthDomain}
 	if m.ShowAllStates {
-		key.state = hwState
+		key.state = state
 	}
 
 	if status, exists := statuses[key]; !exists {
@@ -303,8 +309,13 @@ func (t *metricsTranslator) updateDeviceHealthStatus(statuses healthStatuses, me
 	}
 }
 
-func matchHwStatusMapping(mappings []HwStatusMapping, attrs pcommon.Map) (*HwStatusMapping, bool) {
+// matchHwStatusMapping returns the first mapping for metricName whose
+// filters match attrs.
+func matchHwStatusMapping(mappings []HwStatusMapping, metricName string, attrs pcommon.Map) (*HwStatusMapping, bool) {
 	for i := range mappings {
+		if mappings[i].metricName() != metricName {
+			continue
+		}
 		if mappings[i].Filters.Match(attrs) {
 			return &mappings[i], true
 		}

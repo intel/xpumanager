@@ -6,11 +6,14 @@
 package intelxpuinfo
 
 import (
+	"maps"
+	"slices"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.uber.org/zap"
 	"google.golang.org/protobuf/testing/protocmp"
@@ -153,6 +156,78 @@ func TestTranslate(t *testing.T) {
 	}
 }
 
+// TestTranslateHealthStatus checks that the metrics referenced by the mappings
+// are routed to the health status handling, also ones handled otherwise.
+func TestTranslateHealthStatus(t *testing.T) {
+	cfg := defaultConfig().(*Config)
+	cfg.HwStatusMappings = []HwStatusMapping{
+		{
+			Metric:         "hw.frequency.throttle_status",
+			StateAttribute: "com.intel.speed.throttle_reason",
+			HealthDomain:   "gpu.throttle",
+			StateMapping: map[string]HwStateMapping{
+				"thermal_limit": {Severity: "critical"},
+			},
+		},
+		{
+			Metric:         "hw.memory.size",
+			StateAttribute: "hw.memory.type",
+			HealthDomain:   "memory",
+			StateMapping: map[string]HwStateMapping{
+				"*": {Severity: "ok"},
+			},
+		},
+		{
+			HealthDomain: "{{ .hw_type }}",
+			StateMapping: map[string]HwStateMapping{
+				"*": {Severity: "warning"},
+			},
+		},
+	}
+	require.NoError(t, confmap.Validate(cfg))
+
+	md := pmetric.NewMetrics()
+	metrics := md.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty().Metrics()
+
+	info := metrics.AppendEmpty()
+	info.SetName("hw.gpu.info")
+	infoDP := info.SetEmptyGauge().DataPoints().AppendEmpty()
+	infoDP.SetIntValue(1)
+	infoDP.Attributes().PutStr("hw.id", "gpu0")
+
+	addStatusMetric := func(name string, attrs map[string]string) {
+		m := metrics.AppendEmpty()
+		m.SetName(name)
+		dp := m.SetEmptyGauge().DataPoints().AppendEmpty()
+		dp.SetIntValue(1)
+		dp.Attributes().PutStr("hw.parent", "gpu0")
+		for k, v := range attrs {
+			dp.Attributes().PutStr(k, v)
+		}
+	}
+	addStatusMetric("hw.status", map[string]string{"hw.type": "gpu", "hw.state": "degraded"})
+	addStatusMetric("hw.frequency.throttle_status", map[string]string{"com.intel.speed.throttle_reason": "thermal_limit"})
+	addStatusMetric("hw.memory.size", map[string]string{"hw.memory.type": "hbm", "hw.memory.location": "device"})
+	// Not referenced by any mapping
+	addStatusMetric("hw.other.status", nil)
+
+	translator := newMetricsTranslator(zap.NewNop().Sugar(), cfg)
+
+	resp := translator.translate(md)
+
+	require.Len(t, resp.Devices, 1)
+	want := []*pb.HealthStatus{
+		{Name: "gpu", Severity: pb.SeverityLevel_SEVERITY_LEVEL_WARNING, Reason: "degraded"},
+		{Name: "gpu.throttle", Severity: pb.SeverityLevel_SEVERITY_LEVEL_CRITICAL, Reason: "thermal_limit"},
+		{Name: "memory", Severity: pb.SeverityLevel_SEVERITY_LEVEL_OK, Reason: "hbm"},
+	}
+	if diff := cmp.Diff(want, resp.Devices[0].Health, protocmp.Transform()); diff != "" {
+		t.Errorf("unexpected health statuses (-want +got):\n%s", diff)
+	}
+	// Memory info is still collected
+	assert.Len(t, resp.Devices[0].Info.Memory, 1)
+}
+
 func TestTranslateWithoutDeviceMetadata(t *testing.T) {
 	translator := newMetricsTranslator(zap.NewNop().Sugar(), nil)
 	translator.health["gpu0"] = healthStatuses{
@@ -166,7 +241,9 @@ func TestTranslateWithoutDeviceMetadata(t *testing.T) {
 }
 
 func TestUpdateHealthStatus(t *testing.T) {
-	addStatusDP := func(dps pmetric.NumberDataPointSlice, hwParent, hwState string, active bool) {
+	const throttleMetric = "hw.frequency.throttle_status"
+
+	addStateDP := func(dps pmetric.NumberDataPointSlice, hwParent string, active bool, attrs map[string]string) {
 		dp := dps.AppendEmpty()
 		if active {
 			dp.SetIntValue(1)
@@ -174,7 +251,12 @@ func TestUpdateHealthStatus(t *testing.T) {
 			dp.SetIntValue(0)
 		}
 		dp.Attributes().PutStr("hw.parent", hwParent)
-		dp.Attributes().PutStr("hw.state", hwState)
+		for k, v := range attrs {
+			dp.Attributes().PutStr(k, v)
+		}
+	}
+	addStatusDP := func(dps pmetric.NumberDataPointSlice, hwParent, hwState string, active bool) {
+		addStateDP(dps, hwParent, active, map[string]string{"hw.state": hwState})
 	}
 
 	makeStateMapping := func(state, severity string) HwStateMapping {
@@ -196,8 +278,9 @@ func TestUpdateHealthStatus(t *testing.T) {
 	tests := []struct {
 		name           string
 		statusMappings []HwStatusMapping
-		setup          func(pmetric.NumberDataPointSlice)
-		wantStatuses   map[string]healthStatuses
+		// dataPoints adds data points, by metric name
+		dataPoints   map[string]func(pmetric.NumberDataPointSlice)
+		wantStatuses map[string]healthStatuses
 	}{
 		{
 			name: "zero data points",
@@ -206,7 +289,9 @@ func TestUpdateHealthStatus(t *testing.T) {
 					"degraded": makeStateMapping("degraded", "warning"),
 				}),
 			},
-			setup:        func(dps pmetric.NumberDataPointSlice) {},
+			dataPoints: map[string]func(pmetric.NumberDataPointSlice){
+				"hw.status": func(dps pmetric.NumberDataPointSlice) {},
+			},
 			wantStatuses: nil,
 		},
 		{
@@ -216,8 +301,10 @@ func TestUpdateHealthStatus(t *testing.T) {
 					"degraded": makeStateMapping("degraded", "warning"),
 				}),
 			},
-			setup: func(dps pmetric.NumberDataPointSlice) {
-				addStatusDP(dps, "gpu0", "unknown_state", true)
+			dataPoints: map[string]func(pmetric.NumberDataPointSlice){
+				"hw.status": func(dps pmetric.NumberDataPointSlice) {
+					addStatusDP(dps, "gpu0", "unknown_state", true)
+				},
 			},
 			wantStatuses: map[string]healthStatuses{
 				"gpu0": {},
@@ -231,10 +318,12 @@ func TestUpdateHealthStatus(t *testing.T) {
 					"failed":   makeStateMapping("failed", "critical"),
 				}),
 			},
-			setup: func(dps pmetric.NumberDataPointSlice) {
-				addStatusDP(dps, "gpu0", "degraded", true)
-				addStatusDP(dps, "gpu0", "failed", true)
-				addStatusDP(dps, "gpu0", "degraded", false) // inactive, should be skipped
+			dataPoints: map[string]func(pmetric.NumberDataPointSlice){
+				"hw.status": func(dps pmetric.NumberDataPointSlice) {
+					addStatusDP(dps, "gpu0", "degraded", true)
+					addStatusDP(dps, "gpu0", "failed", true)
+					addStatusDP(dps, "gpu0", "degraded", false) // inactive, should be skipped
+				},
 			},
 			wantStatuses: map[string]healthStatuses{
 				"gpu0": {
@@ -253,11 +342,13 @@ func TestUpdateHealthStatus(t *testing.T) {
 					"unknown": makeStateMapping("unknown", "unknown"),
 				}),
 			},
-			setup: func(dps pmetric.NumberDataPointSlice) {
-				addStatusDP(dps, "gpu0", "ok", true)
-				addStatusDP(dps, "gpu0", "unknown", true)
-				addStatusDP(dps, "gpu1", "unknown", true)
-				addStatusDP(dps, "gpu1", "ok", true)
+			dataPoints: map[string]func(pmetric.NumberDataPointSlice){
+				"hw.status": func(dps pmetric.NumberDataPointSlice) {
+					addStatusDP(dps, "gpu0", "ok", true)
+					addStatusDP(dps, "gpu0", "unknown", true)
+					addStatusDP(dps, "gpu1", "unknown", true)
+					addStatusDP(dps, "gpu1", "ok", true)
+				},
 			},
 			wantStatuses: map[string]healthStatuses{
 				"gpu0": {
@@ -282,9 +373,11 @@ func TestUpdateHealthStatus(t *testing.T) {
 					"failed":   makeStateMapping("failed", "critical"),
 				}),
 			},
-			setup: func(dps pmetric.NumberDataPointSlice) {
-				addStatusDP(dps, "gpu0", "degraded", true)
-				addStatusDP(dps, "gpu0", "failed", false) // inactive, should be skipped
+			dataPoints: map[string]func(pmetric.NumberDataPointSlice){
+				"hw.status": func(dps pmetric.NumberDataPointSlice) {
+					addStatusDP(dps, "gpu0", "degraded", true)
+					addStatusDP(dps, "gpu0", "failed", false) // inactive, should be skipped
+				},
 			},
 			wantStatuses: map[string]healthStatuses{
 				"gpu0": {
@@ -303,9 +396,11 @@ func TestUpdateHealthStatus(t *testing.T) {
 					"failed":   makeStateMapping("failed", "critical"),
 				}),
 			},
-			setup: func(dps pmetric.NumberDataPointSlice) {
-				addStatusDP(dps, "gpu0", "degraded", true)
-				addStatusDP(dps, "gpu0", "failed", true)
+			dataPoints: map[string]func(pmetric.NumberDataPointSlice){
+				"hw.status": func(dps pmetric.NumberDataPointSlice) {
+					addStatusDP(dps, "gpu0", "degraded", true)
+					addStatusDP(dps, "gpu0", "failed", true)
+				},
 			},
 			wantStatuses: map[string]healthStatuses{
 				"gpu0": {
@@ -328,8 +423,10 @@ func TestUpdateHealthStatus(t *testing.T) {
 					"failed":   makeStateMapping("failed", "critical"),
 				}),
 			},
-			setup: func(dps pmetric.NumberDataPointSlice) {
-				addStatusDP(dps, "gpu0", "failed", true)
+			dataPoints: map[string]func(pmetric.NumberDataPointSlice){
+				"hw.status": func(dps pmetric.NumberDataPointSlice) {
+					addStatusDP(dps, "gpu0", "failed", true)
+				},
 			},
 			wantStatuses: map[string]healthStatuses{
 				"gpu0": {
@@ -347,11 +444,13 @@ func TestUpdateHealthStatus(t *testing.T) {
 					"degraded": makeStateMapping("degraded", "warning"),
 				}),
 			},
-			setup: func(dps pmetric.NumberDataPointSlice) {
-				dp := dps.AppendEmpty()
-				dp.SetDoubleValue(1)
-				dp.Attributes().PutStr("hw.parent", "gpu0")
-				dp.Attributes().PutStr("hw.state", "degraded")
+			dataPoints: map[string]func(pmetric.NumberDataPointSlice){
+				"hw.status": func(dps pmetric.NumberDataPointSlice) {
+					dp := dps.AppendEmpty()
+					dp.SetDoubleValue(1)
+					dp.Attributes().PutStr("hw.parent", "gpu0")
+					dp.Attributes().PutStr("hw.state", "degraded")
+				},
 			},
 			wantStatuses: nil,
 		},
@@ -362,8 +461,10 @@ func TestUpdateHealthStatus(t *testing.T) {
 					"degraded": makeStateMapping("degraded", "warning"),
 				}),
 			},
-			setup: func(dps pmetric.NumberDataPointSlice) {
-				addStatusDP(dps, "", "degraded", true)
+			dataPoints: map[string]func(pmetric.NumberDataPointSlice){
+				"hw.status": func(dps pmetric.NumberDataPointSlice) {
+					addStatusDP(dps, "", "degraded", true)
+				},
 			},
 			wantStatuses: nil,
 		},
@@ -379,8 +480,10 @@ func TestUpdateHealthStatus(t *testing.T) {
 					},
 				},
 			},
-			setup: func(dps pmetric.NumberDataPointSlice) {
-				addStatusDP(dps, "gpu0", "degraded", true)
+			dataPoints: map[string]func(pmetric.NumberDataPointSlice){
+				"hw.status": func(dps pmetric.NumberDataPointSlice) {
+					addStatusDP(dps, "gpu0", "degraded", true)
+				},
 			},
 			wantStatuses: map[string]healthStatuses{
 				"gpu0": {},
@@ -394,24 +497,134 @@ func TestUpdateHealthStatus(t *testing.T) {
 					"degraded": makeStateMapping("degraded", "warning"),
 				}),
 			},
-			setup: func(dps pmetric.NumberDataPointSlice) {
-				addStatusDP(dps, "gpu0", "degraded", true)
+			dataPoints: map[string]func(pmetric.NumberDataPointSlice){
+				"hw.status": func(dps pmetric.NumberDataPointSlice) {
+					addStatusDP(dps, "gpu0", "degraded", true)
+				},
 			},
 			wantStatuses: map[string]healthStatuses{
 				"gpu0": {},
+			},
+		},
+		{
+			// The hw.status mapping is a catch-all, which must not pick up throttleMetric
+			name: "metric mapping ignores hw.status data points and vice versa",
+			statusMappings: []HwStatusMapping{
+				{
+					Metric:       throttleMetric,
+					HealthDomain: "gpu.throttle",
+					StateMapping: map[string]HwStateMapping{
+						"degraded": makeStateMapping("degraded", "critical"),
+					},
+				},
+				makeStatusMapping("gpu.health", false, map[string]HwStateMapping{
+					"degraded": makeStateMapping("degraded", "warning"),
+				}),
+			},
+			dataPoints: map[string]func(pmetric.NumberDataPointSlice){
+				"hw.status": func(dps pmetric.NumberDataPointSlice) {
+					addStatusDP(dps, "gpu0", "degraded", true)
+				},
+				throttleMetric: func(dps pmetric.NumberDataPointSlice) {
+					addStatusDP(dps, "gpu0", "degraded", true)
+				},
+			},
+			wantStatuses: map[string]healthStatuses{
+				"gpu0": {
+					{domain: "gpu.throttle"}: {
+						Name:     "gpu.throttle",
+						Severity: pb.SeverityLevel_SEVERITY_LEVEL_CRITICAL,
+						Reason:   "degraded"},
+					{domain: "gpu.health"}: {
+						Name:     "gpu.health",
+						Severity: pb.SeverityLevel_SEVERITY_LEVEL_WARNING,
+						Reason:   "degraded"},
+				},
+			},
+		},
+		{
+			name: "state_attribute: state, default reason and show_all_states key",
+			statusMappings: []HwStatusMapping{
+				{
+					Metric:         throttleMetric,
+					StateAttribute: "com.intel.speed.throttle_reason",
+					HealthDomain:   "throttle.{{ .hw_frequency_domain }}",
+					ShowAllStates:  true,
+					StateMapping: map[string]HwStateMapping{
+						"ave_pwr_cap":   makeStateMapping("ave_pwr_cap", "warning"),
+						"thermal_limit": makeStateMapping("thermal_limit", "critical"),
+					},
+				},
+			},
+			dataPoints: map[string]func(pmetric.NumberDataPointSlice){
+				throttleMetric: func(dps pmetric.NumberDataPointSlice) {
+					addStateDP(dps, "gpu0", true, map[string]string{
+						"com.intel.speed.throttle_reason": "ave_pwr_cap",
+						"hw.frequency.domain":             "gpu",
+					})
+					addStateDP(dps, "gpu0", true, map[string]string{
+						"com.intel.speed.throttle_reason": "thermal_limit",
+						"hw.frequency.domain":             "gpu",
+					})
+				},
+			},
+			wantStatuses: map[string]healthStatuses{
+				"gpu0": {
+					{domain: "throttle.gpu", state: "ave_pwr_cap"}: {
+						Name:     "throttle.gpu",
+						Severity: pb.SeverityLevel_SEVERITY_LEVEL_WARNING,
+						Reason:   "ave_pwr_cap"},
+					{domain: "throttle.gpu", state: "thermal_limit"}: {
+						Name:     "throttle.gpu",
+						Severity: pb.SeverityLevel_SEVERITY_LEVEL_CRITICAL,
+						Reason:   "thermal_limit"},
+				},
+			},
+		},
+		{
+			name: "missing state attribute matched only by catch-all wildcard",
+			statusMappings: []HwStatusMapping{
+				{
+					Metric:         throttleMetric,
+					StateAttribute: "com.intel.speed.throttle_reason",
+					HealthDomain:   "gpu.throttle",
+					StateMapping: map[string]HwStateMapping{
+						"ave_pwr_cap": makeStateMapping("ave_pwr_cap", "warning"),
+						"*":           {Severity: "unknown", Reason: "missing"},
+					},
+				},
+			},
+			dataPoints: map[string]func(pmetric.NumberDataPointSlice){
+				throttleMetric: func(dps pmetric.NumberDataPointSlice) {
+					// hw.state is not the state attribute here
+					addStatusDP(dps, "gpu0", "ave_pwr_cap", true)
+				},
+			},
+			wantStatuses: map[string]healthStatuses{
+				"gpu0": {
+					{domain: "gpu.throttle"}: {
+						Name:     "gpu.throttle",
+						Severity: pb.SeverityLevel_SEVERITY_LEVEL_UNKNOWN,
+						Reason:   "missing"},
+				},
 			},
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			// Compile derived fields
+			for i := range tt.statusMappings {
+				require.NoError(t, tt.statusMappings[i].Validate())
+			}
 			translator := newMetricsTranslator(zap.NewNop().Sugar(), nil)
 			translator.mappings = tt.statusMappings
 
-			dps := pmetric.NewNumberDataPointSlice()
-			tt.setup(dps)
-
-			translator.updateHealthStatus("hw.status", dps)
+			for _, name := range slices.Sorted(maps.Keys(tt.dataPoints)) {
+				dps := pmetric.NewNumberDataPointSlice()
+				tt.dataPoints[name](dps)
+				translator.updateHealthStatus(name, dps)
+			}
 
 			require.Len(t, translator.health, len(tt.wantStatuses))
 			for devID, wantDevStatuses := range tt.wantStatuses {

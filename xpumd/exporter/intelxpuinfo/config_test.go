@@ -137,6 +137,22 @@ func TestConfigValidate(t *testing.T) {
 	}
 }
 
+func TestHealthMetrics(t *testing.T) {
+	cfg := &Config{HwStatusMappings: []HwStatusMapping{
+		{Metric: "hw.frequency.throttle_status"},
+		{Metric: "hw.frequency.throttle_status"},
+		{Metric: "hw.foo.status"},
+		{},
+	}}
+	want := map[string]struct{}{
+		"hw.status":                    {},
+		"hw.frequency.throttle_status": {},
+		"hw.foo.status":                {},
+	}
+	assert.Equal(t, want, cfg.healthMetrics())
+	assert.Equal(t, map[string]struct{}{"hw.status": {}}, (&Config{}).healthMetrics())
+}
+
 func TestConfigValidateServer(t *testing.T) {
 	tests := []struct {
 		name      string

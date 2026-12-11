@@ -7,6 +7,7 @@ package intelxpuinfo
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"maps"
 	"regexp"
@@ -36,14 +37,20 @@ var severityNames = map[string]pb.SeverityLevel{
 // validReasonRe matches a single-word reason: alphanumerics plus '.', '-', '_'.
 var validReasonRe = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 
-// HwStateMapping maps a single hw.state attribute value to health status.
-// The map key in HwStatusMapping.StateMapping is the hw.state value to match.
+// Defaults for the HwStatusMapping metric and state attribute.
+const (
+	defaultStatusMetric   = "hw.status"
+	defaultStateAttribute = "hw.state"
+)
+
+// HwStateMapping maps a single state attribute value to health status.
+// The map key in HwStatusMapping.StateMapping is the state value to match.
 type HwStateMapping struct {
 	// Severity is the resulting health severity level. Valid values are:
 	// "unknown", "ok", "warning", "critical", "failed".
 	Severity string `mapstructure:"severity"`
 	// Reason is a short (single word) reason for the status. Defaults to the
-	// hw.state attribute value (the map key) when empty.
+	// state attribute (state_attribute) value (the map key in state_mapping) when empty.
 	Reason string `mapstructure:"reason"`
 	// Message is an optional detailed human-readable message included in the
 	// health status. Defaults to empty string (no message) when not set.
@@ -57,6 +64,12 @@ type HwStateMapping struct {
 // All filters must match for the mapping to apply (AND semantics). An empty
 // Filters slice matches unconditionally and acts as a default/catch-all.
 type HwStatusMapping struct {
+	// Metric is the status metric the mapping applies to. Defaults to
+	// "hw.status".
+	Metric string `mapstructure:"metric"`
+	// StateAttribute is the attribute whose value is looked up in
+	// StateMapping. Defaults to "hw.state".
+	StateAttribute string `mapstructure:"state_attribute"`
 	// Filters are the attribute filters that must all match for this
 	// mapping to apply. An empty slice matches any data point.
 	Filters common.AttributeFilterList `mapstructure:"filters"`
@@ -64,12 +77,12 @@ type HwStatusMapping struct {
 	// values are available as template variables (with dots in the name
 	// replaced by underscores, e.g.  "hw.type" -> .hw_type).
 	HealthDomain string `mapstructure:"health_domain"`
-	// StateMapping maps hw.state attribute values to their health status
-	// output. The map key is the hw.state value to match. The special key
+	// StateMapping maps state attribute values to their health status
+	// output. The map key is the state value to match. The special key
 	// "*" acts as a default catch-all for any state not matched by an
 	// exact key.
 	StateMapping map[string]HwStateMapping `mapstructure:"state_mapping"`
-	// ShowAllStates, if true, includes all active hw.state values in the
+	// ShowAllStates, if true, includes all active state values in the
 	// output, not just the one with the highest severity for each health domain.
 	ShowAllStates bool `mapstructure:"show_all_states"`
 
@@ -107,10 +120,10 @@ type Config struct {
 	// https://github.com/open-telemetry/opentelemetry-collector/tree/main/config/configgrpc/configgrpc.go
 	configgrpc.ServerConfig `mapstructure:",squash"`
 
-	// HwStatusMappings specifies hw.status to health status mappings.
-	// Order matters: the first entry that applies (the attribute filters
-	// match) is used. The default case (catch-all entry with empty Filters),
-	// if any, should be the last entry.
+	// HwStatusMappings specifies status metrics to health status mappings.
+	// Order matters: the first entry that applies (the metric and the
+	// attribute filters match) is used. The default case (catch-all entry
+	// with empty Filters), if any, should be the last entry.
 	HwStatusMappings []HwStatusMapping `mapstructure:"hw_status_mappings"`
 }
 
@@ -130,6 +143,26 @@ func (cfg *Config) Validate() error {
 		return fmt.Errorf("middlewares are not supported for local gRPC")
 	}
 	return nil
+}
+
+// healthMetrics returns the names of the metrics referenced by the status
+// mappings, always including "hw.status".
+func (cfg *Config) healthMetrics() map[string]struct{} {
+	metrics := map[string]struct{}{defaultStatusMetric: {}}
+	for i := range cfg.HwStatusMappings {
+		metrics[cfg.HwStatusMappings[i].metricName()] = struct{}{}
+	}
+	return metrics
+}
+
+// metricName returns Metric, or the default if empty.
+func (m *HwStatusMapping) metricName() string {
+	return cmp.Or(m.Metric, defaultStatusMetric)
+}
+
+// stateAttribute returns StateAttribute, or the default if empty.
+func (m *HwStatusMapping) stateAttribute() string {
+	return cmp.Or(m.StateAttribute, defaultStateAttribute)
 }
 
 // Validate checks if the mapping is valid and compiles derived fields.
@@ -157,7 +190,7 @@ func (m *HwStatusMapping) Validate() error {
 	return nil
 }
 
-// healthStatusFor looks up the health status for the given hw.state value.
+// healthStatusFor looks up the health status for the given state value.
 // Exact keys are tried first, then the special key "*" acts as a default
 // catch-all. Returns the zero HwStateMapping and false if nothing matches.
 func (m *HwStatusMapping) healthStatusFor(hwState string) (HwStateMapping, bool) {
