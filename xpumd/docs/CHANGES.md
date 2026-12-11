@@ -2,7 +2,7 @@
 
 Contents:
 
-* [XPUM 2.x.x](#xpum-2xx)
+* [XPUM 2.4.1](#xpum-241)
 * [XPUM 2.4.0](#xpum-240)
 * [XPUM 2.3.0](#xpum-230)
 * [XPUM 2.2.0](#xpum-220)
@@ -31,7 +31,7 @@ Changes are listed in the following order:
 * Dashboard updates
 
 
-## XPUM 2.x.x
+## XPUM 2.4.1
 
 * OTel metric updates:
   * Disabling metrics skips also the GPU driver queries needed only by them
