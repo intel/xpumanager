@@ -97,11 +97,9 @@ FROM builder AS backend-deb
 
 # The backend built from the compute-runtime sources (BACKEND=src)
 #
-# The sources are pinned to the revision that the Intel headers in include/intel/ are
-# vendored from, and the dependencies to the versions that the compute-runtime
-# manifests/manifest.yml pins for that revision. The build args of this stage are
-# pinned by hack/vendor-intel-header.sh, together with the vendored headers, the ones
-# at the top of this file by hand.
+# The sources are pinned to a compute-runtime revision, and the dependencies to the
+# versions that its manifests/manifest.yml pins. The build args of this stage are
+# pinned by hack/pin-backend-src.sh, the ones at the top of this file by hand.
 FROM golang:1.27-trixie AS backend-src
 
 # Compute-runtime commit date 2026-11-12

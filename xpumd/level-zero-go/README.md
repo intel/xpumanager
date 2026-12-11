@@ -56,7 +56,7 @@ By default, the image is built with a released and packaged version of the
 Level-Zero backend GPU driver. However, the container image also supports
 building the backend driver from sources
 ([Intel Graphics Compute Runtime](https://github.com/intel/compute-runtime),
-pinned to the revision that the vendored Intel headers come from):
+pinned to a known-good revision):
 
 ```bash
 make -C examples docker-build BACKEND=src
@@ -107,6 +107,16 @@ make generate-dockerized
 4. Use [stringer](https://pkg.go.dev/golang.org/x/tools/cmd/stringer) to
    generate stringers for enums.
 
+### Source backend
+
+The `BACKEND=src` build in `examples/Dockerfile` is pinned to a compute-runtime
+commit, and its dependencies to the versions that the compute-runtime manifest
+pins. Bump it with
+
+```bash
+./hack/pin-backend-src.sh <path-to-compute-runtime>
+```
+
 ### Intel extension headers
 
 The Intel-specific experimental extensions (the `sysman/exp/intel` package) are
@@ -118,8 +128,8 @@ Copies of the required headers are vendored in `include/intel/`. Update them aga
 ./hack/vendor-intel-header.sh <path-to-compute-runtime>
 ```
 
-The script also updates the `examples/Dockerfile` so that the same git commit
-and correct dependencies are used when doing the `BACKEND=src` build.
+The script also runs `hack/pin-backend-src.sh` (see [Source backend](#source-backend))
+to pin the `BACKEND=src` build to the same commit.
 
 ## FAQ
 
