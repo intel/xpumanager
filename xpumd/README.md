@@ -170,14 +170,18 @@ metrics:
   - Needed for all metrics
 * User or group that can write to GPU device files:
   - Docker options: `--user 65534:$(awk -F: '/render/{print $3}' /etc/group)`
-  - Adds metrics: power, frequency, memory usage
+  - Adds metrics: frequency, memory usage
+    - With some kernel versions, also: power
 * User `0`:
   - Docker options: `--user 0`
-  - Adds metrics: temperature, memory + PCIe bandwidth
-    - Some setups may require user `0` also for power metrics
+  - Adds metrics: temperature, memory, power
+    - With kernel < 7.0, also: PCIe bandwidth / attributes
 * `PERFMON` (or `SYS_ADMIN`) capability:
   - Docker options: `--cap-add PERFMON`
   - Adds PMU metrics: GPU engine utilization
+* `SYS_ADMIN` capability:
+  - Docker options: `--cap-add SYS_ADMIN`
+  - With kernel >= 7.0: PCIe bandwidth + attributes
 * `NET_ADMIN` capability:
   - Docker options: `--cap-add NET_ADMIN`
   - Adds DRM netlink access: RAS metrics / events

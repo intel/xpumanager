@@ -47,6 +47,8 @@ Changes are listed in the following order:
   * GPU info log collection requires running without AppArmor /
     SELinux confinement, as those deny tracefs changes. The Helm chart
     does that (AppArmor `Unconfined`, SELinux `spc_t`) with `infoLogs.enabled`
+  * PCI metrics require `SYS_ADMIN` capability with >= 7.0 kernels used in
+    latest LTS kernels, so Helm chart enables it by default
 * Dashboard:
   * Node GPU selector and fan metrics panel added
 * XPUMD image:
