@@ -87,8 +87,9 @@ typedef struct _zes_intel_pci_link_speed_downgrade_exp_properties_t {
 ///////////////////////////////////////////////////////////////////////////////
 /// @brief Query pci configuration space extension Version(s)
 typedef enum _zes_intel_pci_config_exp_properties_version_t {
-    ZES_INTEL_PCI_CONFIG_EXP_PROPERTIES_VERSION_1_0 = ZE_MAKE_VERSION(1, 0),     ///< version 1.0
-    ZES_INTEL_PCI_CONFIG_EXP_PROPERTIES_VERSION_CURRENT = ZE_MAKE_VERSION(1, 0), ///< latest known version
+    ZES_INTEL_PCI_CONFIG_EXP_PROPERTIES_VERSION_1_0 = ZE_MAKE_VERSION(1, 0),                               ///< version 1.0
+    ZES_INTEL_PCI_CONFIG_EXP_PROPERTIES_VERSION_1_1 = ZE_MAKE_VERSION(1, 1),                               ///< version 1.1
+    ZES_INTEL_PCI_CONFIG_EXP_PROPERTIES_VERSION_CURRENT = ZES_INTEL_PCI_CONFIG_EXP_PROPERTIES_VERSION_1_1, ///< latest known version
     ZES_INTEL_PCI_CONFIG_EXP_PROPERTIES_VERSION_FORCE_UINT32 = 0x7fffffff
 } zes_intel_pci_config_exp_properties_version_t;
 
@@ -122,6 +123,7 @@ typedef struct _zes_intel_pci_config_exp_properties_t {
     zes_intel_pci_link_speed_exp_flags_t supportedLinkSpeeds; ///< [out] Returns the supported link speeds, a
                                                               ///< combination of ::zes_intel_pci_link_speed_exp_flag_t. Zero if the
                                                               ///< capability could not be read.
+    uint8_t revision;                                         ///< [out] Returns the PCI revision id.
 } zes_intel_pci_config_exp_properties_t;
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -271,6 +273,31 @@ typedef struct _zes_intel_device_index_exp_properties_t {
     uint32_t deviceIndex;           ///< [out] Index of the device in the driver's device enumeration. The
                                     ///< first device enumerated reports 0, the second reports 1, and so on.
 } zes_intel_device_index_exp_properties_t;
+
+///////////////////////////////////////////////////////////////////////////////
+#ifndef ZES_INTEL_DEVICE_GENERATION_EXP_PROPERTY_NAME
+/// @brief Device generation property extension name
+#define ZES_INTEL_DEVICE_GENERATION_EXP_PROPERTY_NAME "ZES_intel_experimental_device_generation_property"
+#endif // ZES_INTEL_DEVICE_GENERATION_EXP_PROPERTY_NAME
+
+///////////////////////////////////////////////////////////////////////////////
+/// @brief Query device generation extension Version(s)
+typedef enum _zes_intel_device_generation_exp_properties_version_t {
+    ZES_INTEL_DEVICE_GENERATION_EXP_PROPERTIES_VERSION_1_0 = ZE_MAKE_VERSION(1, 0),     ///< version 1.0
+    ZES_INTEL_DEVICE_GENERATION_EXP_PROPERTIES_VERSION_CURRENT = ZE_MAKE_VERSION(1, 0), ///< latest known version
+    ZES_INTEL_DEVICE_GENERATION_EXP_PROPERTIES_VERSION_FORCE_UINT32 = 0x7fffffff
+} zes_intel_device_generation_exp_properties_version_t;
+
+///////////////////////////////////////////////////////////////////////////////
+/// @brief Query the GPU generation of a device.
+/// This structure can be passed in the 'pNext' of zes_device_properties_t
+typedef struct _zes_intel_device_generation_exp_properties_t {
+    zes_structure_type_ext_t stype;                ///< [in] type of this structure
+    void *pNext;                                   ///< [in][optional] must be null or a pointer to an extension-specific
+                                                   ///< structure (i.e. contains stype and pNext).
+    char generationName[ZES_STRING_PROPERTY_SIZE]; ///< [out] Null terminated name of the GPU generation. Reports "unknown"
+                                                   ///< when the generation cannot be determined.
+} zes_intel_device_generation_exp_properties_t;
 
 ///////////////////////////////////////////////////////////////////////////////
 #ifndef ZES_INTEL_FREQ_THROTTLE_REASON_EXP_NAME
@@ -456,6 +483,7 @@ typedef enum _zes_intel_device_power_off_reason_exp_version_t {
 ///       multiple concurrent reasons
 typedef uint32_t zes_intel_device_power_off_reason_exp_flags_t;
 typedef enum _zes_intel_device_power_off_reason_exp_flag_t {
+    ZES_INTEL_DEVICE_POWER_OFF_REASON_EXP_FLAG_NONE = 0,                       ///< No power off is pending for the device
     ZES_INTEL_DEVICE_POWER_OFF_REASON_EXP_FLAG_FIRMWARE_DOWNLOAD = ZE_BIT(0),  ///< The device is being powered off for firmware download
     ZES_INTEL_DEVICE_POWER_OFF_REASON_EXP_FLAG_THERMAL_TRIP = ZE_BIT(1),       ///< The device is being powered off due to a thermal trip
     ZES_INTEL_DEVICE_POWER_OFF_REASON_EXP_FLAG_OOB_ALERT = ZE_BIT(2),          ///< The device is being powered off due to an out-of-band alert
@@ -551,12 +579,15 @@ typedef struct _zes_intel_mem_page_offline_properties_exp_t {
 /// @brief Driver info logs extension name
 #define ZES_INTEL_DRIVER_INFO_LOGS_EXP_NAME "ZES_intel_experimental_driver_info_logs"
 #endif // ZES_INTEL_DRIVER_INFO_LOGS_EXP_NAME
+/// @deprecated This extension is no longer implemented and all of its functions return
+///             ::ZE_RESULT_ERROR_UNSUPPORTED_FEATURE. Use the standard zesDriverEnumInfoLogsExt
+///             and zesInfoLog*Ext APIs instead.
 
 ///////////////////////////////////////////////////////////////////////////////
 /// @brief Driver info logs extension Version(s)
 typedef enum _zes_intel_driver_info_logs_exp_version_t {
     ZES_INTEL_DRIVER_INFO_LOGS_EXP_VERSION_1_0 = ZE_MAKE_VERSION(1, 0),                          ///< version 1.0, no longer implemented
-    ZES_INTEL_DRIVER_INFO_LOGS_EXP_VERSION_2_0 = ZE_MAKE_VERSION(2, 0),                          ///< version 2.0, collection instances. Not backward compatible with version 1.0.
+    ZES_INTEL_DRIVER_INFO_LOGS_EXP_VERSION_2_0 = ZE_MAKE_VERSION(2, 0),                          ///< version 2.0, collection instances, no longer implemented
     ZES_INTEL_DRIVER_INFO_LOGS_EXP_VERSION_CURRENT = ZES_INTEL_DRIVER_INFO_LOGS_EXP_VERSION_2_0, ///< latest known version
     ZES_INTEL_DRIVER_INFO_LOGS_EXP_VERSION_FORCE_UINT32 = 0x7fffffff
 } zes_intel_driver_info_logs_exp_version_t;
@@ -573,6 +604,8 @@ typedef struct _zes_intel_info_log_instance_handle_t *zes_intel_info_log_instanc
 /// @brief Get handles for Info Logs
 ///
 /// @details
+///     - Deprecated: no longer implemented, always returns ::ZE_RESULT_ERROR_UNSUPPORTED_FEATURE.
+///       Use ::zesDriverEnumInfoLogsExt instead.
 ///     - This function retrieves the list of available info logs.
 ///     - The caller should first call this function with count pointer set to 0 to retrieve the total number of available logs.
 ///     - Subsequent calls with a non-zero count will return the info log handles.
@@ -701,6 +734,8 @@ typedef struct _zes_intel_info_log_metadata_exp {
 /// @brief Get Info Log Properties
 ///
 /// @details
+///     - Deprecated: no longer implemented, always returns ::ZE_RESULT_ERROR_UNSUPPORTED_FEATURE.
+///       Use ::zesInfoLogGetPropertiesExt instead.
 ///     - This function retrieves the properties of an info log handle.
 ///     - This API is NOT thread-safe. It must be called from a single thread or process.
 ///
@@ -724,6 +759,8 @@ ze_result_t ZE_APICALL zesIntelInfoLogGetPropertiesExp(
 /// @brief Create a collection instance for an info log
 ///
 /// @details
+///     - Deprecated: no longer implemented, always returns ::ZE_RESULT_ERROR_UNSUPPORTED_FEATURE.
+///       Use ::zesInfoLogCreateInstanceExt instead.
 ///     - Creating a collection instance starts the collection of records into a buffer owned by
 ///       that instance. Collection continues until the instance is deleted with
 ///       ::zesIntelInfoLogInstanceDeleteExp.
@@ -771,6 +808,8 @@ ze_result_t ZE_APICALL zesIntelInfoLogCreateInstanceExp(
 /// @brief Read collected info log records and their metadata
 ///
 /// @details
+///     - Deprecated: no longer implemented, always returns ::ZE_RESULT_ERROR_UNSUPPORTED_FEATURE.
+///       Use ::zesInfoLogInstanceReadWithMetadataExt instead.
 ///     - A call in which `*pSize` is zero or `*pRecordCount` is zero on input is a query call. A
 ///       query call reports the total size in bytes of the record data and the total number of
 ///       records found, writes to neither pBuffer nor pDescriptors, and consumes nothing. pBuffer
@@ -815,6 +854,8 @@ ze_result_t ZE_APICALL zesIntelInfoLogInstanceReadWithMetadataExp(
 /// @brief Read collected info log records and their metadata without consuming them
 ///
 /// @details
+///     - Deprecated: no longer implemented, always returns ::ZE_RESULT_ERROR_UNSUPPORTED_FEATURE.
+///       Use ::zesInfoLogInstancePeekWithMetadataExt instead.
 ///     - Equivalent to ::zesIntelInfoLogInstanceReadWithMetadataExp except that the records
 ///       returned are not consumed and remain available to subsequent calls to either function.
 ///     - Only supported when zes_intel_info_log_properties_exp_t.isPeekSupported is true.
@@ -842,6 +883,8 @@ ze_result_t ZE_APICALL zesIntelInfoLogInstancePeekWithMetadataExp(
 /// @brief Delete a collection instance of an info log
 ///
 /// @details
+///     - Deprecated: no longer implemented, always returns ::ZE_RESULT_ERROR_UNSUPPORTED_FEATURE.
+///       Use ::zesInfoLogInstanceDeleteExt instead.
 ///     - Stops collection into the instance and releases the resources it allocated.
 ///     - The application must ensure that no other function is using the handle when calling this
 ///       function, must not call it from simultaneous threads with the same handle, and must not
@@ -861,11 +904,14 @@ ze_result_t ZE_APICALL zesIntelInfoLogInstanceDeleteExp(
 /// @brief Driver scoped event extension name
 #define ZES_INTEL_DRIVER_EVENT_EXP_NAME "ZES_intel_experimental_driver_event"
 #endif // ZES_INTEL_DRIVER_EVENT_EXP_NAME
+/// @deprecated This extension is no longer implemented and all of its functions return
+///             ::ZE_RESULT_ERROR_UNSUPPORTED_FEATURE. Use zesDriverEventRegisterExt and
+///             zesDriverEventListenExt instead.
 
 ///////////////////////////////////////////////////////////////////////////////
 /// @brief Driver scoped event extension Version(s)
 typedef enum _zes_intel_driver_event_exp_version_t {
-    ZES_INTEL_DRIVER_EVENT_EXP_VERSION_1_0 = ZE_MAKE_VERSION(1, 0),                      ///< version 1.0
+    ZES_INTEL_DRIVER_EVENT_EXP_VERSION_1_0 = ZE_MAKE_VERSION(1, 0),                      ///< version 1.0, no longer implemented
     ZES_INTEL_DRIVER_EVENT_EXP_VERSION_CURRENT = ZES_INTEL_DRIVER_EVENT_EXP_VERSION_1_0, ///< latest known version
     ZES_INTEL_DRIVER_EVENT_EXP_VERSION_FORCE_UINT32 = 0x7fffffff
 } zes_intel_driver_event_exp_version_t;
@@ -878,6 +924,8 @@ typedef enum _zes_intel_driver_event_exp_version_t {
 /// @brief Register driver scoped events to be notified about
 ///
 /// @details
+///     - Deprecated: no longer implemented, always returns ::ZE_RESULT_ERROR_UNSUPPORTED_FEATURE.
+///       Use ::zesDriverEventRegisterExt instead.
 ///     - This function registers the driver scoped events the application wants to
 ///       be notified about. Unlike ::zesDeviceEventRegister the registration is not
 ///       tied to a device: the underlying data source is shared by all devices of
@@ -926,6 +974,8 @@ ze_result_t ZE_APICALL zesIntelDriverEventRegisterExp(
 /// @brief Listen for device scoped and driver scoped events
 ///
 /// @details
+///     - Deprecated: no longer implemented, always returns ::ZE_RESULT_ERROR_UNSUPPORTED_FEATURE.
+///       Use ::zesDriverEventListenExt instead.
 ///     - This function extends ::zesDriverEventListenEx with the ability to report the
 ///       driver scoped events registered with ::zesIntelDriverEventRegisterExp.
 ///     - The `hDriver`, `timeout`, `count`, `phDevices`, `pNumDeviceEvents` and `pEvents`
@@ -983,58 +1033,6 @@ ze_result_t ZE_APICALL zesIntelDriverEventListenExp(
 );
 
 ///////////////////////////////////////////////////////////////////////////////
-#ifndef ZES_INTEL_DRIVER_PROPERTIES_EXP_NAME
-/// @brief Driver properties extension name
-#define ZES_INTEL_DRIVER_PROPERTIES_EXP_NAME "ZES_intel_experimental_driver_properties"
-#endif // ZES_INTEL_DRIVER_PROPERTIES_EXP_NAME
-
-///////////////////////////////////////////////////////////////////////////////
-/// @brief Driver properties extension Version(s)
-typedef enum _zes_intel_driver_properties_exp_version_t {
-    ZES_INTEL_DRIVER_PROPERTIES_EXP_VERSION_1_0 = ZE_MAKE_VERSION(1, 0),                           ///< version 1.0
-    ZES_INTEL_DRIVER_PROPERTIES_EXP_VERSION_CURRENT = ZES_INTEL_DRIVER_PROPERTIES_EXP_VERSION_1_0, ///< latest known version
-    ZES_INTEL_DRIVER_PROPERTIES_EXP_VERSION_FORCE_UINT32 = 0x7fffffff
-} zes_intel_driver_properties_exp_version_t;
-
-///////////////////////////////////////////////////////////////////////////////
-/// @brief Driver properties structure
-typedef struct _zes_intel_driver_properties_exp_t {
-    zes_structure_type_ext_t stype; ///< [in] type of this structure. Must be ZES_INTEL_STRUCTURE_TYPE_DRIVER_PROPERTIES_EXP
-    void *pNext;                    ///< [in,out][optional] must be null or a pointer to an extension-specific
-                                    ///< structure (i.e. contains stype and pNext).
-    zes_uuid_t uuid;                ///< [out] universal unique identifier of the driver instance.
-    uint32_t driverVersion;         ///< [out] sysman driver version
-                                    ///< The driver version is a monotonically increasing value where higher
-                                    ///< values always indicate a more recent version. It is an opaque value
-                                    ///< and must not be interpreted as a packed major/minor/patch triple.
-                                    ///< A value of 0 means that this version could not be retrieved.
-} zes_intel_driver_properties_exp_t;
-
-///////////////////////////////////////////////////////////////////////////////
-/// @brief Get driver properties
-///
-/// @details
-///     - This function retrieves the properties of the sysman driver instance.
-///     - The properties are driver scoped, they do not describe any single device of
-///       the driver.
-///     - The application must initialize the stype member of pProperties.
-///     - The application may call this function from simultaneous threads.
-///
-/// @returns
-///     - ::ZE_RESULT_SUCCESS
-///     - ::ZE_RESULT_ERROR_UNINITIALIZED
-///     - ::ZE_RESULT_ERROR_UNSUPPORTED_FEATURE
-///     - ::ZE_RESULT_ERROR_UNKNOWN
-///     - ::ZE_RESULT_ERROR_INVALID_NULL_HANDLE
-///         + `nullptr == hDriver`
-///     - ::ZE_RESULT_ERROR_INVALID_NULL_POINTER
-///         + `nullptr == pProperties`
-ze_result_t ZE_APICALL zesIntelDriverGetPropertiesExp(
-    zes_driver_handle_t hDriver,                   ///< [in] handle of the driver instance
-    zes_intel_driver_properties_exp_t *pProperties ///< [in,out] pointer to the driver properties
-);
-
-///////////////////////////////////////////////////////////////////////////////
 #ifndef ZES_INTEL_DEVICE_COMPUTE_EXP_PROPERTY_NAME
 /// @brief Device compute property extension name
 #define ZES_INTEL_DEVICE_COMPUTE_EXP_PROPERTY_NAME "ZES_intel_experimental_device_compute_property"
@@ -1062,6 +1060,187 @@ typedef struct _zes_intel_device_compute_exp_properties_t {
     uint32_t numEUs;                ///< [out] Total number of EUs.
     uint32_t numThreads;            ///< [out] Total number of hardware threads.
 } zes_intel_device_compute_exp_properties_t;
+#ifndef ZES_INTEL_DRIVER_PCI_DEVICE_PROPERTIES_EXP_NAME
+/// @brief Driver PCI device properties extension name
+#define ZES_INTEL_DRIVER_PCI_DEVICE_PROPERTIES_EXP_NAME "ZES_intel_experimental_driver_pci_device_properties"
+#endif // ZES_INTEL_DRIVER_PCI_DEVICE_PROPERTIES_EXP_NAME
+
+///////////////////////////////////////////////////////////////////////////////
+/// @brief Driver PCI device properties extension Version(s)
+typedef enum _zes_intel_driver_pci_device_properties_exp_version_t {
+    ZES_INTEL_DRIVER_PCI_DEVICE_PROPERTIES_EXP_VERSION_1_0 = ZE_MAKE_VERSION(1, 0),                                      ///< version 1.0
+    ZES_INTEL_DRIVER_PCI_DEVICE_PROPERTIES_EXP_VERSION_CURRENT = ZES_INTEL_DRIVER_PCI_DEVICE_PROPERTIES_EXP_VERSION_1_0, ///< latest known version
+    ZES_INTEL_DRIVER_PCI_DEVICE_PROPERTIES_EXP_VERSION_FORCE_UINT32 = 0x7fffffff
+} zes_intel_driver_pci_device_properties_exp_version_t;
+
+///////////////////////////////////////////////////////////////////////////////
+/// @brief Intel experimental extension to the standard ::zes_pci_link_status_t
+///
+/// @details
+///     - The value continues the numbering of ::zes_pci_link_status_t, so it must be revisited
+///       if a fourth status is ever added to the specification.
+///     - A device which stopped responding reads back its configuration space, including its
+///       base address registers, as all ones.
+#define ZES_INTEL_PCI_LINK_STATUS_EXP_LINK_ERROR static_cast<zes_pci_link_status_t>(4)
+
+///////////////////////////////////////////////////////////////////////////////
+/// @brief PCI device properties, reported by ::zesIntelDriverGetPciDevicePropertiesExp
+// NOLINTNEXTLINE(clang-analyzer-optin.performance.Padding)
+typedef struct _zes_intel_driver_pci_device_properties_exp_t {
+    zes_structure_type_ext_t stype;                         ///< [in] type of this structure. Must be
+                                                            ///< ZES_INTEL_STRUCTURE_TYPE_DRIVER_PCI_DEVICE_PROPERTIES_EXP
+    void *pNext;                                            ///< [in,out][optional] must be null or a pointer to an
+                                                            ///< extension-specific structure (i.e. contains stype and pNext).
+    zes_pci_address_t address;                              ///< [out] the BDF of the device.
+    zes_pci_speed_t maxSpeed;                               ///< [out] the maximum speed of the link of the device. Each member is
+                                                            ///< -1 when it could not be determined.
+    zes_intel_pci_config_exp_properties_t configProperties; ///< [out] the identifiers and revision id of the device.
+    zes_pci_link_status_t status;                           ///< [out] ::ZES_PCI_LINK_STATUS_GOOD when the device responds on the
+                                                            ///< bus, ::ZES_INTEL_PCI_LINK_STATUS_EXP_LINK_ERROR when it does
+                                                            ///< not, ::ZES_PCI_LINK_STATUS_UNKNOWN when this could not be
+                                                            ///< determined.
+} zes_intel_driver_pci_device_properties_exp_t;
+
+///////////////////////////////////////////////////////////////////////////////
+/// @brief Get the PCI properties of every supported Intel GPU device present on the PCI bus
+///
+/// @details
+///     - This function reports every supported Intel GPU present on the PCI bus, whether or not
+///       a kernel mode driver is installed or bound to it. A GPU is supported when this driver
+///       recognizes its device id. Only display controllers and processing accelerators are
+///       reported, and SR-IOV virtual functions are not.
+///     - The identifiers of a device are reported even while it does not respond on the bus,
+///       which `status` reports.
+///     - The pcieCapabilityVersion and supportedLinkSpeeds of the embedded
+///       ::zes_intel_pci_config_exp_properties_t are always zero.
+///     - This function is read only. Recovering a device reported as
+///       ::ZES_INTEL_PCI_LINK_STATUS_EXP_LINK_ERROR is left to the application.
+///     - This function is meant for diagnostics rather than for frequent polling.
+///     - The application must initialize the stype member of every element of pProperties.
+///     - The application may call this function from simultaneous threads.
+///
+/// @returns
+///     - ::ZE_RESULT_SUCCESS
+///     - ::ZE_RESULT_ERROR_UNINITIALIZED
+///     - ::ZE_RESULT_ERROR_UNSUPPORTED_FEATURE
+///     - ::ZE_RESULT_ERROR_UNKNOWN
+///     - ::ZE_RESULT_ERROR_INVALID_NULL_HANDLE
+///         + `nullptr == hDriver`
+///     - ::ZE_RESULT_ERROR_INVALID_NULL_POINTER
+///         + `nullptr == pCount`
+///     - ::ZE_RESULT_ERROR_INVALID_ARGUMENT
+///         + `nullptr != pProperties[i].pNext` for an element which would be written, as no extension
+///           structures are supported
+ze_result_t ZE_APICALL zesIntelDriverGetPciDevicePropertiesExp(
+    zes_driver_handle_t hDriver,                              ///< [in] handle of the driver instance
+    uint32_t *pCount,                                         ///< [in,out] pointer to the number of PCI devices.
+                                                              ///< if count is zero, then the driver shall update the value with
+                                                              ///< the total number of available PCI devices.
+                                                              ///< if count is non-zero, then the driver shall only retrieve that
+                                                              ///< number of PCI devices.
+    zes_intel_driver_pci_device_properties_exp_t *pProperties ///< [in,out][optional][range(0, *pCount)] array of PCI device
+                                                              ///< properties.
+                                                              ///< if count is less than the number of available PCI devices, then
+                                                              ///< the driver shall only retrieve that number of properties.
+);
+
+///////////////////////////////////////////////////////////////////////////////
+#ifndef ZES_INTEL_DEVICE_SOC_UID_EXP_PROPERTY_NAME
+/// @brief Device SOC UID property extension name
+#define ZES_INTEL_DEVICE_SOC_UID_EXP_PROPERTY_NAME "ZES_intel_experimental_device_soc_uid_property"
+#endif // ZES_INTEL_DEVICE_SOC_UID_EXP_PROPERTY_NAME
+
+///////////////////////////////////////////////////////////////////////////////
+/// @brief Query device SOC UID extension Version(s)
+typedef enum _zes_intel_device_soc_uid_exp_properties_version_t {
+    ZES_INTEL_DEVICE_SOC_UID_EXP_PROPERTIES_VERSION_1_0 = ZE_MAKE_VERSION(1, 0),                                   ///< version 1.0
+    ZES_INTEL_DEVICE_SOC_UID_EXP_PROPERTIES_VERSION_CURRENT = ZES_INTEL_DEVICE_SOC_UID_EXP_PROPERTIES_VERSION_1_0, ///< latest known version
+    ZES_INTEL_DEVICE_SOC_UID_EXP_PROPERTIES_VERSION_FORCE_UINT32 = 0x7fffffff
+} zes_intel_device_soc_uid_exp_properties_version_t;
+
+///////////////////////////////////////////////////////////////////////////////
+/// @brief Query the SOC UID of a device.
+/// This structure can be passed in the 'pNext' of zes_device_properties_t
+typedef struct _zes_intel_device_soc_uid_exp_properties_t {
+    zes_structure_type_ext_t stype; ///< [in] type of this structure
+    void *pNext;                    ///< [in][optional] must be null or a pointer to an extension-specific
+                                    ///< structure (i.e. contains stype and pNext).
+    zes_uuid_t socUid;              ///< [out] unique identifier of the SOC, most significant byte first.
+} zes_intel_device_soc_uid_exp_properties_t;
+
+///////////////////////////////////////////////////////////////////////////////
+#ifndef ZES_INTEL_ENGINE_ACTIVITY_COLLECTION_EXP_NAME
+/// @brief Engine activity collection extension name
+#define ZES_INTEL_ENGINE_ACTIVITY_COLLECTION_EXP_NAME "ZES_intel_experimental_engine_activity_collection"
+#endif // ZES_INTEL_ENGINE_ACTIVITY_COLLECTION_EXP_NAME
+
+///////////////////////////////////////////////////////////////////////////////
+/// @brief Engine activity collection extension Version(s)
+typedef enum _zes_intel_engine_activity_collection_exp_version_t {
+    ZES_INTEL_ENGINE_ACTIVITY_COLLECTION_EXP_VERSION_1_0 = ZE_MAKE_VERSION(1, 0),     ///< version 1.0
+    ZES_INTEL_ENGINE_ACTIVITY_COLLECTION_EXP_VERSION_CURRENT = ZE_MAKE_VERSION(1, 0), ///< latest known version
+    ZES_INTEL_ENGINE_ACTIVITY_COLLECTION_EXP_VERSION_FORCE_UINT32 = 0x7fffffff
+} zes_intel_engine_activity_collection_exp_version_t;
+
+///////////////////////////////////////////////////////////////////////////////
+/// @brief Start the activity collection of an engine
+///
+/// @details
+///     - This function allocates the resources, for example the performance counter file
+///       descriptors, which ::zesEngineGetActivity reads the activity of the engine from.
+///     - Activity collection is also started by the first ::zesEngineGetActivity call of an
+///       engine handle, so calling this function is only needed to pay the cost of the
+///       allocation up front, or to resume the collection of an engine which was stopped with
+///       ::zesIntelEngineStopActivityCollectionExp.
+///     - Calling this function for an engine which is already collecting does nothing and
+///       returns ::ZE_RESULT_SUCCESS.
+///     - The counters of an engine restart from zero every time its collection is started, so
+///       the activity reported by the first ::zesEngineGetActivity call after this one must not
+///       be compared with a sample taken before the collection was stopped.
+///     - The application must not call this function from simultaneous threads with the same
+///       engine handle.
+///
+/// @returns
+///     - ::ZE_RESULT_SUCCESS
+///     - ::ZE_RESULT_ERROR_UNINITIALIZED
+///     - ::ZE_RESULT_ERROR_UNSUPPORTED_FEATURE
+///         + The platform does not collect the engine activity from driver owned resources.
+///     - ::ZE_RESULT_ERROR_INSUFFICIENT_PERMISSIONS
+///     - ::ZE_RESULT_ERROR_NOT_AVAILABLE
+///     - ::ZE_RESULT_ERROR_UNKNOWN
+///     - ::ZE_RESULT_ERROR_INVALID_NULL_HANDLE
+///         + `nullptr == hEngine`
+ze_result_t ZE_APICALL zesIntelEngineStartActivityCollectionExp(
+    zes_engine_handle_t hEngine ///< [in] handle of the engine
+);
+
+///////////////////////////////////////////////////////////////////////////////
+/// @brief Stop the activity collection of an engine
+///
+/// @details
+///     - This function releases the resources, for example the performance counter file
+///       descriptors, which ::zesEngineGetActivity reads the activity of the engine from. The
+///       engine handle itself remains valid.
+///     - This is meant for an application which keeps engine handles it does not query, as the
+///       resources of an engine are held until its handle is destroyed otherwise.
+///     - Calling this function for an engine which is not collecting does nothing and returns
+///       ::ZE_RESULT_SUCCESS.
+///     - A subsequent ::zesEngineGetActivity or ::zesIntelEngineStartActivityCollectionExp call
+///       starts the collection again, with the counters of the engine restarting from zero.
+///     - The application must not call this function from simultaneous threads with the same
+///       engine handle, and must not call it while another function is using that handle.
+///
+/// @returns
+///     - ::ZE_RESULT_SUCCESS
+///     - ::ZE_RESULT_ERROR_UNINITIALIZED
+///     - ::ZE_RESULT_ERROR_UNSUPPORTED_FEATURE
+///         + The platform does not collect the engine activity from driver owned resources.
+///     - ::ZE_RESULT_ERROR_UNKNOWN
+///     - ::ZE_RESULT_ERROR_INVALID_NULL_HANDLE
+///         + `nullptr == hEngine`
+ze_result_t ZE_APICALL zesIntelEngineStopActivityCollectionExp(
+    zes_engine_handle_t hEngine ///< [in] handle of the engine
+);
 
 #if defined(__cplusplus)
 } // extern "C"

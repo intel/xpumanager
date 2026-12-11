@@ -9,7 +9,7 @@
 // DO NOT EDIT.
 //
 // Source:   intel/compute-runtime level_zero/include/level_zero/ze_stypes.h
-// Revision: 9b578ced3e1e40905d312e5e9b7bb4dd6d45f46e (2026-10-21)
+// Revision: 77d21ec752a6abd7f1b34c85decbff25766b64aa (2026-11-12)
 //
 // Pruned and mangled copy of the Intel compute-runtime header of the same name.
 // Only the Sysman structure types of the upstream header are included, converted to plain C.
@@ -34,10 +34,13 @@ typedef uint32_t zes_structure_type_ext_t;
 #define ZES_INTEL_STRUCTURE_TYPE_INFO_LOG_METADATA_EXP ((zes_structure_type_ext_t)(0x0004000F))
 #define ZES_INTEL_STRUCTURE_TYPE_INFO_LOG_INSTANCE_EXP_DESC ((zes_structure_type_ext_t)(0x00040010))
 #define ZES_INTEL_STRUCTURE_TYPE_INFO_LOG_READ_STATUS_EXP ((zes_structure_type_ext_t)(0x00040011))
-#define ZES_INTEL_STRUCTURE_TYPE_DRIVER_PROPERTIES_EXP ((zes_structure_type_ext_t)(0x00040012))
 #define ZES_INTEL_STRUCTURE_TYPE_DEVICE_POWER_OFF_REASON_EXP ((zes_structure_type_ext_t)(0x00040013))
 #define ZES_INTEL_STRUCTURE_TYPE_DEVICE_INDEX_EXP_PROPERTIES ((zes_structure_type_ext_t)(0x00040014))
 #define ZES_INTEL_STRUCTURE_TYPE_PCI_CONFIG_EXP_PROPERTIES ((zes_structure_type_ext_t)(0x00040015))
 #define ZES_INTEL_STRUCTURE_TYPE_DEVICE_COMPUTE_EXP_PROPERTIES ((zes_structure_type_ext_t)(0x00040016))
+#define ZES_INTEL_STRUCTURE_TYPE_DRIVER_PCI_DEVICE_PROPERTIES_EXP ((zes_structure_type_ext_t)(0x00040017))
+#define ZES_INTEL_STRUCTURE_TYPE_PCI_CONFIG_EXP_PROPERTIES_1_1 ((zes_structure_type_ext_t)(0x00040018))
+#define ZES_INTEL_STRUCTURE_TYPE_DEVICE_GENERATION_EXP_PROPERTIES ((zes_structure_type_ext_t)(0x00040019))
+#define ZES_INTEL_STRUCTURE_TYPE_DEVICE_SOC_UID_EXP_PROPERTIES ((zes_structure_type_ext_t)(0x0004001A))
 
 #endif // _ZE_STYPES_H
