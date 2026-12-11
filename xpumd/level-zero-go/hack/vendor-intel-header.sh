@@ -15,6 +15,7 @@ set -o pipefail
 SCRIPT=$(basename "$0")
 ROOT_DIR=$(realpath "$(dirname "$0")/..")
 SRC_DIR="$1"
+REV="${2:-HEAD}"
 
 # Paths of the upstream headers, relative to the compute-runtime tree.
 HEADER="level_zero/include/level_zero/zes_intel_gpu_sysman.h"
@@ -27,30 +28,34 @@ OUT_HEADER="$OUT_DIR/$(basename "$HEADER")"
 OUT_STYPES="$OUT_DIR/$(basename "$STYPES")"
 
 if [ -z "$SRC_DIR" ]; then
-    echo "Usage: hack/$SCRIPT <compute-runtime-dir>" 1>&2
+    echo "Usage: hack/$SCRIPT <compute-runtime-dir> [<rev>]" 1>&2
     exit 1
 fi
 
 # Record exact source revision for traceability.
-if ! SHA=$(git -C "$SRC_DIR" rev-parse HEAD 2>/dev/null); then
-    echo "ERROR: $SRC_DIR is not a git tree" 1>&2
+if ! SHA=$(git -C "$SRC_DIR" rev-parse --verify --quiet "$REV^{commit}"); then
+    echo "ERROR: no commit $REV in $SRC_DIR" 1>&2
     exit 1
 fi
 
 # Date (committer date) of the revision.
-DATE=$(git -C "$SRC_DIR" show -s --format=%cs HEAD)
+DATE=$(git -C "$SRC_DIR" show -s --format=%cs "$SHA")
+
+# Read the sources from the commit, no checkout needed.
+HEADER_SRC=$(git -C "$SRC_DIR" show "$SHA:$HEADER")
+STYPES_SRC=$(git -C "$SRC_DIR" show "$SHA:$STYPES")
 
 mkdir -p "$OUT_DIR"
 
 # The Sysman header is vendored as-is, only rewriting its includes to point to our vendored headers.
 sed -e 's|^#include "level_zero/ze_stypes.h"$|#include "ze_stypes.h"|' \
     -e 's|^#include <level_zero/zes_api.h>$|#include "zes_api.h"|' \
-    "$SRC_DIR/$HEADER" > "$OUT_HEADER"
+    <<< "$HEADER_SRC" > "$OUT_HEADER"
 
 # Of ze_stypes.h we only need the Sysman structure types, converted to plain C.
 {
     # Keep the upstream copyright block (up to the first '*/') as-is.
-    sed -n '1,/\*\//p' "$SRC_DIR/$STYPES"
+    sed -n '1,/\*\//p' <<< "$STYPES_SRC"
 
     cat << EOF
 
@@ -74,7 +79,7 @@ typedef uint32_t zes_structure_type_ext_t;
 
 EOF
     sed -nE 's|^#define (ZES_[A-Z0-9_]+) static_cast<(zes_structure_type_ext_t)>\((0x[0-9A-Fa-f]+)\)$|#define \1 ((\2)(\3))|p' \
-        "$SRC_DIR/$STYPES"
+        <<< "$STYPES_SRC"
     echo ""
     echo "#endif // _ZE_STYPES_H"
 } > "$OUT_STYPES"
@@ -94,4 +99,4 @@ for out in "$OUT_HEADER" "$OUT_STYPES"; do
 done
 
 echo ""
-"$ROOT_DIR/hack/pin-backend-src.sh" "$SRC_DIR"
+"$ROOT_DIR/hack/pin-backend-src.sh" "$SRC_DIR" "$SHA"
