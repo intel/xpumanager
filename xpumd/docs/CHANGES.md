@@ -31,6 +31,14 @@ Changes are listed in the following order:
 * Dashboard updates
 
 
+## XPUM 2.x.x
+
+* Configuration updates:
+  * `intel_xpu_info` exporter:
+    * `metric` and `state_attribute` options for `hw_status_mappings`, to derive
+      health status from other status metrics than `hw.status`
+
+
 ## XPUM 2.4.1
 
 * OTel metric updates:

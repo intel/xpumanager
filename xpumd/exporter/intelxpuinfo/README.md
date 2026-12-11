@@ -7,13 +7,14 @@ that is exposed via a [`gRPC API`](api/deviceinfo/v1alpha2/).
 
 ### Metrics pipeline
 
-The exporter consumes three metrics:
+The exporter consumes these metrics:
 
 | Metric | Description |
 |--------|-------------|
 | `hw.gpu.info` | Device identity (model, PCI info, firmware versions etc.) |
 | `hw.memory.size` | Device memory properties |
 | `hw.status` | Per-component health status, see `hw_status_mappings` in config |
+| (configurable) | Other 0/1 status metrics referenced by `metric` in `hw_status_mappings` |
 
 Connected clients receive a stream of health, identification and configuration
 information for all known XPU devices.
@@ -58,6 +59,17 @@ exporters:
             reason: "CriticalTemperature"
             message: "Temperature critical, thermal throttling"
 
+      # Frequency throttling, state taken from the throttle reason attribute
+      - metric: "hw.frequency.throttle_status"
+        state_attribute: "com.intel.speed.throttle_reason"
+        # Separate domain for each frequency domain, like "throttle.gpu"
+        health_domain: "throttle.{{.hw_frequency_domain}}"
+        # Report each active throttle reason
+        show_all_states: true
+        state_mapping:
+          "*":
+            severity: "warning"
+
       # Catch-all mapping for other hw.status metrics
       - health_domain: "{{.hw_type}}"
         state_mapping:
@@ -67,9 +79,12 @@ exporters:
             severity: "unknown"
 ```
 
-Mappings are evaluated in order; the first matching entry (`filters` match the
-metric attributes) is used. Place more specific mappings before less specific
-ones and a possible catch-all (empty `filters`) last.
+Mappings are evaluated in order, separately for each metric. The first entry
+for the metric whose `filters` match the metric attributes is used. Place more
+specific mappings before less specific ones and a possible catch-all (empty
+`filters`) last. A mapping without `metric` applies only to `hw.status`.
+Entries from different metrics that render the same `health_domain` are merged
+into one health status.
 
 ### Configuration Parameters
 
@@ -78,7 +93,7 @@ ones and a possible catch-all (empty `filters`) last.
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `endpoint` | string | `$XDG_RUNTIME_DIR/intel_xpu_info.sock` | Listen endpoint for the gRPC server, only unix domain sockets are supported |
-| `hw_status_mappings` | []HwStatusMapping | *required* | Ordered list of mappings from `hw.status` device health information. The first matching entry is used |
+| `hw_status_mappings` | []HwStatusMapping | *required* | Ordered list of mappings from status metrics (`hw.status` by default) to device health information. The first matching entry is used |
 
 In addition to `endpoint`, the exporter supports a wide range of gRPC
 configuration options not listed above. See the OTel collector
@@ -90,10 +105,12 @@ supported.
 
 | Parameter | Type | Default | Description |
 |-----------|------|-------- | -------------|
+| `metric` | string | `hw.status` | Name of the status metric this mapping applies to |
+| `state_attribute` | string | `hw.state` | Attribute whose value is looked up in `state_mapping`. A missing attribute is matched only by the `"*"` key |
 | `filters` | []AttributeFilter | [] | Attribute filters that must all match for this mapping to apply (AND semantics). An empty list matches unconditionally and acts as a catch-all |
 | `health_domain` | string | *required* | [Go template](https://pkg.go.dev/text/template) for the health domain name. Attribute keys are available as template variables with dots replaced by underscores (e.g. `hw.type` -> `.hw_type`) |
-| `state_mapping` | map[string]HwStateMapping | {} | Maps `hw.state` attribute values to health status output. The special key `"*"` is a a catch-all for any state not matched by an exact key. Leaving this empty can be used to filter out certain metrics (not be picked by a catch-all mapping) |
-| `show_all_states` | bool | `false` | When `true`, all active `hw.state` values are reported as separate health status entries instead of only the one with the highest severity for each health domain. Useful when multiple concurrent issues should all be visible |
+| `state_mapping` | map[string]HwStateMapping | {} | Maps state attribute values to health status output. The special key `"*"` is a a catch-all for any state not matched by an exact key. Leaving this empty can be used to filter out certain metrics (not be picked by a catch-all mapping) |
+| `show_all_states` | bool | `false` | When `true`, all active state attribute values are reported as separate health status entries instead of only the one with the highest severity for each health domain. Useful when multiple concurrent issues should all be visible |
 
 #### AttributeFilter
 
@@ -108,7 +125,7 @@ supported.
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `severity` | string | *required* | Resulting severity level. Valid values: `unknown`, `ok`, `warning`, `critical`, `failed` |
-| `reason` | string | `hw.state` attribute value | Short single-word reason included in the health status |
+| `reason` | string | State attribute value | Short single-word reason included in the health status |
 | `message` | string | `""` | Optional human-readable detail message |
 
 ## gRPC API
