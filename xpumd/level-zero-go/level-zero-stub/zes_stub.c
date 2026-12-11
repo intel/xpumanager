@@ -1254,12 +1254,13 @@ typedef enum
 	EVENT_LISTEN_VARIANT_EXT,  // zesDriverEventListenExt
 } event_listen_variant_t;
 
-// Caller must hold g_state_lock.
-static ze_result_t driver_event_listen_peek(ze_driver_handle_t hDriver, event_listen_variant_t variant, uint32_t count,
-											zes_device_handle_t *phDevices, uint32_t *pNumDeviceEvents,
-											zes_event_type_flags_t *pEvents, zes_event_type_flags_t *pDriverEvents)
+// Handle resolution and error-injection checks.
+// Call with sysman_state_lock() held.
+static ze_result_t driver_event_listen_check(ze_driver_handle_t hDriver, event_listen_variant_t variant,
+											 sysman_drivers_state_t **pDrv)
 {
 	sysman_drivers_state_t *drv = (sysman_drivers_state_t *)resolve_handle(hDriver, STUB_HANDLE_DRIVER);
+	*pDrv = drv;
 	if (!drv)
 		return ZE_RESULT_ERROR_INVALID_NULL_HANDLE;
 	sysman_unsupported_feature_t feature;
@@ -1285,8 +1286,18 @@ static ze_result_t driver_event_listen_peek(ze_driver_handle_t hDriver, event_li
 	}
 	if (is_unsupported(hDriver, feature))
 		return ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
-	if (rv)
-		return rv;
+	return rv;
+}
+
+// Call with sysman_state_lock() held.
+static ze_result_t driver_event_listen_peek(ze_driver_handle_t hDriver, event_listen_variant_t variant, uint32_t count,
+											zes_device_handle_t *phDevices, uint32_t *pNumDeviceEvents,
+											zes_event_type_flags_t *pEvents, zes_event_type_flags_t *pDriverEvents)
+{
+	sysman_drivers_state_t *drv;
+	ze_result_t result = driver_event_listen_check(hDriver, variant, &drv);
+	if (result != ZE_RESULT_SUCCESS)
+		return result;
 	if (!pNumDeviceEvents)
 		return ZE_RESULT_ERROR_INVALID_NULL_POINTER;
 	// The Exp variant allows listening for driver scoped events only, i.e. without any devices.
