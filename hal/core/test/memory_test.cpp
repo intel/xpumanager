@@ -175,58 +175,6 @@ TEST_CASE("resolveMemoryTypeName: unknown when neither source maps")
 										static_cast<ze_device_memory_ext_type_t>(9999)) == MEMORY_SPEC_UNKNOWN);
 }
 
-TEST_CASE("normalizeCriMemoryChannelCount: corrects the 128 GiB CRI soft-SKU")
-{
-	constexpr uint32_t criDeviceId = 0x674C;
-	constexpr uint64_t reportedSize = 131060ULL * 1024ULL * 1024ULL;
-
-	// Legacy drivers reported one numChannels unit per MSU.
-	CHECK(memory::normalizeCriMemoryChannelCount(criDeviceId, MEMORY_INTEL_TYPE_LPDDR5X, ZES_MEM_LOC_DEVICE,
-												 reportedSize, 20) == 16);
-	// Transitional drivers used the standard type while retaining the legacy unit.
-	CHECK(memory::normalizeCriMemoryChannelCount(criDeviceId, ZES_MEM_TYPE_LPDDR5X, ZES_MEM_LOC_DEVICE, reportedSize,
-												 20) == 16);
-	// Current drivers report four channels per MSU.
-	CHECK(memory::normalizeCriMemoryChannelCount(criDeviceId, ZES_MEM_TYPE_LPDDR5X, ZES_MEM_LOC_DEVICE, reportedSize,
-												 80) == 64);
-}
-
-TEST_CASE("normalizeCriMemoryChannelCount: preserves valid CRI channel counts")
-{
-	constexpr uint32_t criDeviceId = 0x674C;
-	constexpr uint64_t fullSkuSize = 160ULL * 1024ULL * 1024ULL * 1024ULL;
-	constexpr uint64_t softSkuSize = 128ULL * 1024ULL * 1024ULL * 1024ULL;
-
-	CHECK(memory::normalizeCriMemoryChannelCount(criDeviceId, ZES_MEM_TYPE_LPDDR5X, ZES_MEM_LOC_DEVICE, fullSkuSize,
-												 80) == 80);
-	CHECK(memory::normalizeCriMemoryChannelCount(criDeviceId, ZES_MEM_TYPE_LPDDR5X, ZES_MEM_LOC_DEVICE, softSkuSize,
-												 64) == 64);
-	CHECK(memory::normalizeCriMemoryChannelCount(criDeviceId, MEMORY_INTEL_TYPE_LPDDR5X, ZES_MEM_LOC_DEVICE,
-												 fullSkuSize, 20) == 20);
-	CHECK(memory::normalizeCriMemoryChannelCount(criDeviceId, MEMORY_INTEL_TYPE_LPDDR5X, ZES_MEM_LOC_DEVICE,
-												 softSkuSize, 16) == 16);
-}
-
-TEST_CASE("normalizeCriMemoryChannelCount: never guesses from insufficient evidence")
-{
-	constexpr uint32_t criDeviceId = 0x674C;
-	constexpr uint32_t nonCriDeviceId = 0xE202;
-	constexpr uint64_t softSkuSize = 128ULL * 1024ULL * 1024ULL * 1024ULL;
-	constexpr uint64_t otherSoftSkuSize = 96ULL * 1024ULL * 1024ULL * 1024ULL;
-
-	CHECK(memory::normalizeCriMemoryChannelCount(nonCriDeviceId, ZES_MEM_TYPE_LPDDR5X, ZES_MEM_LOC_DEVICE, softSkuSize,
-												 80) == 80);
-	CHECK(memory::normalizeCriMemoryChannelCount(criDeviceId, ZES_MEM_TYPE_LPDDR5, ZES_MEM_LOC_DEVICE, softSkuSize,
-												 20) == 20);
-	CHECK(memory::normalizeCriMemoryChannelCount(criDeviceId, ZES_MEM_TYPE_LPDDR5X, ZES_MEM_LOC_SYSTEM, softSkuSize,
-												 80) == 80);
-	CHECK(memory::normalizeCriMemoryChannelCount(criDeviceId, ZES_MEM_TYPE_LPDDR5X, ZES_MEM_LOC_DEVICE, 0, 80) == 80);
-	CHECK(memory::normalizeCriMemoryChannelCount(criDeviceId, ZES_MEM_TYPE_LPDDR5X, ZES_MEM_LOC_DEVICE, softSkuSize,
-												 -1) == -1);
-	CHECK(memory::normalizeCriMemoryChannelCount(criDeviceId, ZES_MEM_TYPE_LPDDR5X, ZES_MEM_LOC_DEVICE,
-												 otherSoftSkuSize, 80) == 80);
-}
-
 TEST_CASE("getMemoryChannels: rejects invalid or unavailable output")
 {
 	memory handler;

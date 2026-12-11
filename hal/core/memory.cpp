@@ -7,7 +7,6 @@
 #include "memory.h"
 
 #include "sysman.h"
-#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <new>
@@ -33,39 +32,6 @@ static_assert(static_cast<int32_t>(MEMORY_INTEL_TYPE_LPDDR5X) == ZES_INTEL_MEM_T
 #include <ze_api.h>
 #include <zes_api.h>
 
-namespace {
-constexpr int32_t CRI_FULL_SKU_MEMORY_MSUS = 20;
-constexpr int32_t CRI_SKU4_MEMORY_MSUS = 16;
-constexpr int32_t CRI_CHANNELS_PER_MEMORY_MSU = 4;
-constexpr int32_t CRI_FULL_SKU_MEMORY_CHANNELS = CRI_FULL_SKU_MEMORY_MSUS * CRI_CHANNELS_PER_MEMORY_MSU;
-constexpr int32_t CRI_SKU4_MEMORY_CHANNELS = CRI_SKU4_MEMORY_MSUS * CRI_CHANNELS_PER_MEMORY_MSU;
-constexpr uint64_t CRI_SKU4_MEMORY_SIZE = 128ULL * 1024ULL * 1024ULL * 1024ULL;
-// Keep synchronized with compute-runtime's criDeviceIds.
-constexpr std::array<uint32_t, 5> CRI_DEVICE_IDS{0x674C, 0x674D, 0x674E, 0x674F, 0x6750};
-
-// Sysman can expose allocatable rather than installed capacity, so tolerate
-// small firmware/driver reservations. A larger mismatch is not enough evidence
-// to override the driver's channel count.
-constexpr uint64_t CRI_MEMORY_SIZE_TOLERANCE = 1ULL * 1024ULL * 1024ULL * 1024ULL;
-
-constexpr bool isCriLpddr5xMemoryType(zes_mem_type_t type)
-{
-	return type == ZES_MEM_TYPE_LPDDR5X || type == MEMORY_INTEL_TYPE_LPDDR5X;
-}
-
-constexpr bool isCriDevice(uint32_t pciDeviceId)
-{
-	return std::find(CRI_DEVICE_IDS.begin(), CRI_DEVICE_IDS.end(), pciDeviceId) != CRI_DEVICE_IDS.end();
-}
-
-constexpr bool isCriFullSkuChannelCount(int32_t channels)
-{
-	// Older CRI drivers reported the MSU count through numChannels. Current
-	// drivers report four channels per MSU.
-	return channels == CRI_FULL_SKU_MEMORY_MSUS || channels == CRI_FULL_SKU_MEMORY_CHANNELS;
-}
-} // namespace
-
 /**
  * @brief Enumerates available memory modules for a device
  *
@@ -79,7 +45,6 @@ constexpr bool isCriFullSkuChannelCount(int32_t channels)
 ze_result_t memory::enumMemoryModules(zes_device_handle_t device)
 {
 	memoryModules.clear();
-	pciDeviceId = 0;
 
 	uint32_t count = 0;
 	ze_result_t result = zesDeviceEnumMemoryModules(device, &count, nullptr);
@@ -344,38 +309,6 @@ ze_result_t memory::getMemoryReserved(uint64_t *reserved)
 }
 
 /**
- * @brief Corrects the CRI soft-SKU memory channel count when capacity proves fewer channels are populated
- *
- * Older compute-runtime versions report CRI's 20-MSU full-SKU maximum through
- * numChannels; current versions report 80 channels (four per MSU). For the
- * 128 GiB SKU4, the corresponding values are 16 and 64. Capacity independently
- * identifies the affected SKU. Every other type, count, and capacity is kept.
- *
- * @param pciDeviceId PCI device ID reported by Sysman
- * @param type Memory type reported by Sysman
- * @param location Memory location reported by Sysman
- * @param physicalSizeBytes Installed or allocatable memory capacity in bytes
- * @param reportedChannels Channel count reported by Sysman
- * @return Corrected CRI channel count, or reportedChannels when no correction is justified
- */
-int32_t memory::normalizeCriMemoryChannelCount(uint32_t pciDeviceId, zes_mem_type_t type, zes_mem_loc_t location,
-											   uint64_t physicalSizeBytes, int32_t reportedChannels)
-{
-	if (!isCriDevice(pciDeviceId) || !isCriLpddr5xMemoryType(type) || location != ZES_MEM_LOC_DEVICE ||
-		!isCriFullSkuChannelCount(reportedChannels)) {
-		return reportedChannels;
-	}
-
-	const uint64_t sizeDifference =
-		std::max(physicalSizeBytes, CRI_SKU4_MEMORY_SIZE) - std::min(physicalSizeBytes, CRI_SKU4_MEMORY_SIZE);
-	if (sizeDifference > CRI_MEMORY_SIZE_TOLERANCE) {
-		return reportedChannels;
-	}
-
-	return reportedChannels == CRI_FULL_SKU_MEMORY_MSUS ? CRI_SKU4_MEMORY_MSUS : CRI_SKU4_MEMORY_CHANNELS;
-}
-
-/**
  * @brief Retrieves memory channel configuration information
  *
  * This function queries the number of memory channels available across
@@ -409,28 +342,8 @@ ze_result_t memory::getMemoryChannels(int32_t *channels)
 			return result;
 		}
 
-		uint64_t physicalSize = properties.physicalSize;
-		if (isCriDevice(pciDeviceId) && isCriLpddr5xMemoryType(properties.type) &&
-			properties.location == ZES_MEM_LOC_DEVICE && isCriFullSkuChannelCount(properties.numChannels) &&
-			physicalSize == 0) {
-			zes_mem_state_t state = {};
-			const ze_result_t stateResult = getState(memoryModules[i], &state);
-			if (stateResult == ZE_RESULT_SUCCESS) {
-				physicalSize = state.size;
-			} else {
-				DBG("Memory size unavailable for CRI channel correction on module {}. 0x{:X} ({})\n", i, stateResult,
-					l0_error_to_string(stateResult));
-			}
-		}
-
-		const int32_t normalizedChannels = normalizeCriMemoryChannelCount(
-			pciDeviceId, properties.type, properties.location, physicalSize, properties.numChannels);
-		if (normalizedChannels != properties.numChannels) {
-			DBG("Corrected CRI memory channels for module {} from {} to {} using capacity {} bytes\n", i,
-				properties.numChannels, normalizedChannels, physicalSize);
-		}
-		DBG("Memory properties for module {}: numChannels={}\n", i, normalizedChannels);
-		resolvedChannels = normalizedChannels;
+		DBG("Memory properties for module {}: numChannels={}\n", i, properties.numChannels);
+		resolvedChannels = properties.numChannels;
 	}
 	*channels = resolvedChannels;
 	return ZE_RESULT_SUCCESS;
@@ -1108,8 +1021,7 @@ ze_result_t memory::getMemorySpec(ze_device_handle_t coreDevice, MemorySpecData 
 /**
  * @brief Initializes the memory management subsystem
  *
- * This function enumerates all available memory modules and caches the PCI
- * device ID used to scope product-specific corrections.
+ * This function enumerates all available memory modules on the device.
  *
  * @param device Handle to the Level Zero Sysman device
  * @return ze_result_t ZE_RESULT_SUCCESS on successful initialization, error code otherwise
@@ -1117,23 +1029,7 @@ ze_result_t memory::getMemorySpec(ze_device_handle_t coreDevice, MemorySpecData 
 ze_result_t memory::init(zes_device_handle_t device)
 {
 	TRACING();
-
-	const ze_result_t result = enumMemoryModules(device);
-	if (result != ZE_RESULT_SUCCESS) {
-		return result;
-	}
-
-	zes_device_properties_t properties = {};
-	properties.stype = ZES_STRUCTURE_TYPE_DEVICE_PROPERTIES;
-	const ze_result_t propertiesResult = zesDeviceGetProperties(device, &properties);
-	if (propertiesResult == ZE_RESULT_SUCCESS) {
-		pciDeviceId = properties.core.deviceId;
-	} else {
-		DBG("Device ID unavailable; CRI memory channel correction is disabled. 0x{:X} ({})\n", propertiesResult,
-			l0_error_to_string(propertiesResult));
-	}
-
-	return result;
+	return enumMemoryModules(device);
 }
 
 /**

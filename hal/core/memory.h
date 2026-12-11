@@ -93,7 +93,6 @@ class LIBXPUM_API memory : public sysman
 private:
 	std::vector<zes_mem_handle_t> memoryModules;
 	zes_driver_handle_t zesDriver = nullptr;
-	uint32_t pciDeviceId = 0;
 
 	// Cached result of the memory vendor info extension support check (see isMemoryVendorSupported).
 	// -1 = not yet queried, 0 = unsupported, 1 = supported.
@@ -130,8 +129,6 @@ public:
 	static std::string_view sysmanMemoryTypeToString(zes_mem_type_t type);
 	static std::string_view coreMemoryTypeToString(ze_device_memory_ext_type_t type);
 	static std::string resolveMemoryTypeName(zes_mem_type_t sysmanType, ze_device_memory_ext_type_t coreType);
-	static int32_t normalizeCriMemoryChannelCount(uint32_t pciDeviceId, zes_mem_type_t type, zes_mem_loc_t location,
-												  uint64_t physicalSizeBytes, int32_t reportedChannels);
 
 	ze_result_t init(zes_device_handle_t device) override;
 	ze_result_t zesRun(zes_device_handle_t device) override;
