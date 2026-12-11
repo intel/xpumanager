@@ -47,6 +47,8 @@ Changes are listed in the following order:
 * Other changes:
   * Upstream `otlp` receiver included in XPUMD, for forwarding telemetry from other local
     OTLP sources (not enabled by the default configuration)
+* Sysman Go bindings:
+  * Intel experimental driver device rescan extension support (`intel.Driver.RescanDevices()`)
 * Helm chart:
   * `otlpReceiver.enabled` option, for accepting metrics on a local gRPC Unix socket
 
