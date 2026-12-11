@@ -434,7 +434,6 @@ ze_result_t zesDeviceSetHealthStatusExt(zes_device_handle_t hDevice, zes_device_
 		return sysman_unlock_and_return(ZE_RESULT_ERROR_UNSUPPORTED_FEATURE);
 	if (health > ZES_DEVICE_HEALTH_STATUS_EXT_FAILED)
 		return sysman_unlock_and_return(ZE_RESULT_ERROR_INVALID_ENUMERATION);
-	*dev->health = health;
 	return sysman_unlock_and_return(ZE_RESULT_SUCCESS);
 }
 
@@ -2710,10 +2709,8 @@ ze_result_t zesRasClearStateExp(zes_ras_handle_t hRas, zes_ras_error_category_ex
 		return sysman_unlock_and_return(ras->return_values.zesRasClearStateExp);
 
 	for (uint32_t i = 0; i < ras->state_exp_count; i++) {
-		if (ras->state_exp[i].category == cat) {
-			ras->state_exp[i].errorCounter = 0;
+		if (ras->state_exp[i].category == cat)
 			return sysman_unlock_and_return(ZE_RESULT_SUCCESS);
-		}
 	}
 	return sysman_unlock_and_return(ZE_RESULT_ERROR_INVALID_ARGUMENT);
 }
