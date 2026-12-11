@@ -294,6 +294,7 @@ typedef struct
 	ze_result_t zesDeviceGet;
 	ze_result_t zesDriverEventListen;
 	ze_result_t zesDriverEventListenEx;
+	ze_result_t zesIntelDriverRescanDevicesExp;
 	ze_result_t zesDriverGetProperties;
 	ze_result_t zesDriverEventRegisterExt;
 	ze_result_t zesDriverEventListenExt;
@@ -444,6 +445,7 @@ typedef enum
 	UNSUPPORTED_FEATURE_INFO_LOG_INSTANCE_READ,			  // gen: key=InfoLogInstance.ReadWithMetadata
 	UNSUPPORTED_FEATURE_INFO_LOG_INSTANCE_PEEK,			  // gen: key=InfoLogInstance.PeekWithMetadata
 	UNSUPPORTED_FEATURE_INFO_LOG_INSTANCE_DELETE,		  // gen: key=InfoLogInstance.Delete
+	UNSUPPORTED_FEATURE_DRIVER_RESCAN_DEVICES_EXP,		  // gen: key=Driver.RescanDevicesExp
 } sysman_unsupported_feature_t;							  // gen: enum
 
 // ------------------------------------------------------------------

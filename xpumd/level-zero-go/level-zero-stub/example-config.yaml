@@ -31,6 +31,8 @@ Drivers:
         Version: 65536
       - Name: "ZES_extension_oem_serial_id"
         Version: 65536
+      - Name: "ZES_intel_experimental_driver_rescan_devices"
+        Version: 65536
       - Name: "ZES_extension_device_health"
         Version: 65536
       - Name: "ZES_extension_memory_vendor_info"
@@ -57,6 +59,7 @@ Drivers:
       zesDeviceGet: 0
       zesDriverEventListen: 0
       zesDriverEventListenEx: 0
+      zesIntelDriverRescanDevicesExp: 0
       zesDriverGetProperties: 0
       zesDriverEventRegisterExt: 0
       zesDriverEventListenExt: 0
@@ -79,6 +82,7 @@ Drivers:
     #   - InfoLogInstance.ReadWithMetadata
     #   - InfoLogInstance.PeekWithMetadata
     #   - InfoLogInstance.Delete
+    #   - Driver.RescanDevicesExp
 
     # -------------------------------------------------------------------
     # Devices

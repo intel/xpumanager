@@ -864,6 +864,15 @@ static void test_error_cases(void)
 					  ZE_RESULT_ERROR_INVALID_NULL_POINTER);
 	}
 
+	// Device rescan (Intel experimental extension)
+	{
+		uint32_t n = 0;
+		ASSERT_ZE_RET("zesIntelDriverRescanDevicesExp: NULL handle", zesIntelDriverRescanDevicesExp(bad_drv, &n, NULL),
+					  ZE_RESULT_ERROR_INVALID_NULL_HANDLE);
+		ASSERT_ZE_RET("zesIntelDriverRescanDevicesExp: NULL pCount", zesIntelDriverRescanDevicesExp(drv, NULL, NULL),
+					  ZE_RESULT_ERROR_INVALID_NULL_POINTER);
+	}
+
 	// Driver scoped events
 	ASSERT_ZE_RET("zesDriverEventRegisterExt: NULL handle", zesDriverEventRegisterExt(bad_drv, 0),
 				  ZE_RESULT_ERROR_INVALID_NULL_HANDLE);
@@ -1373,6 +1382,7 @@ static void test_unsupported_features(void)
 		UNSUPPORTED_FEATURE_INFO_LOG_INSTANCE_READ,
 		UNSUPPORTED_FEATURE_INFO_LOG_INSTANCE_PEEK,
 		UNSUPPORTED_FEATURE_INFO_LOG_INSTANCE_DELETE,
+		UNSUPPORTED_FEATURE_DRIVER_RESCAN_DEVICES_EXP,
 	};
 	static const sysman_unsupported_feature_t device_features[] = {UNSUPPORTED_FEATURE_GET_STATE,
 																   UNSUPPORTED_FEATURE_FANS};
@@ -1442,6 +1452,7 @@ static void test_extension_function_address(void)
 		const char *name;
 		void *address;
 	} functions[] = {
+		{"zesIntelDriverRescanDevicesExp", (void *)zesIntelDriverRescanDevicesExp},
 		{NULL, NULL},
 	};
 	for (size_t i = 0; functions[i].name; i++) {

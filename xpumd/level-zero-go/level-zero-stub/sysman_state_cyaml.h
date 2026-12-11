@@ -152,6 +152,7 @@ static const cyaml_strval_t sysman_unsupported_feature_strvals[] = {
 	{"InfoLogInstance.ReadWithMetadata", UNSUPPORTED_FEATURE_INFO_LOG_INSTANCE_READ},
 	{"InfoLogInstance.PeekWithMetadata", UNSUPPORTED_FEATURE_INFO_LOG_INSTANCE_PEEK},
 	{"InfoLogInstance.Delete", UNSUPPORTED_FEATURE_INFO_LOG_INSTANCE_DELETE},
+	{"Driver.RescanDevicesExp", UNSUPPORTED_FEATURE_DRIVER_RESCAN_DEVICES_EXP},
 };
 static const cyaml_schema_value_t sysman_unsupported_feature_schema = {
 	CYAML_VALUE_ENUM(CYAML_FLAG_DEFAULT, sysman_unsupported_feature_t, sysman_unsupported_feature_strvals,
@@ -165,6 +166,8 @@ static const cyaml_schema_field_t sysman_driver_rv_fields[] = {
 	CYAML_FIELD_UINT("zesDeviceGet", CYAML_FLAG_OPTIONAL, sysman_driver_rv_t, zesDeviceGet),
 	CYAML_FIELD_UINT("zesDriverEventListen", CYAML_FLAG_OPTIONAL, sysman_driver_rv_t, zesDriverEventListen),
 	CYAML_FIELD_UINT("zesDriverEventListenEx", CYAML_FLAG_OPTIONAL, sysman_driver_rv_t, zesDriverEventListenEx),
+	CYAML_FIELD_UINT("zesIntelDriverRescanDevicesExp", CYAML_FLAG_OPTIONAL, sysman_driver_rv_t,
+					 zesIntelDriverRescanDevicesExp),
 	CYAML_FIELD_UINT("zesDriverGetProperties", CYAML_FLAG_OPTIONAL, sysman_driver_rv_t, zesDriverGetProperties),
 	CYAML_FIELD_UINT("zesDriverEventRegisterExt", CYAML_FLAG_OPTIONAL, sysman_driver_rv_t, zesDriverEventRegisterExt),
 	CYAML_FIELD_UINT("zesDriverEventListenExt", CYAML_FLAG_OPTIONAL, sysman_driver_rv_t, zesDriverEventListenExt),

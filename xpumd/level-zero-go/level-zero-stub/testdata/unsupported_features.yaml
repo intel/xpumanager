@@ -12,6 +12,7 @@ Drivers:
   - InfoLogInstance.ReadWithMetadata
   - InfoLogInstance.PeekWithMetadata
   - InfoLogInstance.Delete
+  - Driver.RescanDevicesExp
   Devices:
   - UnsupportedFeatures:
     - Device.GetState

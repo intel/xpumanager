@@ -270,6 +270,7 @@ ze_result_t zesDriverGetExtensionFunctionAddress(zes_driver_handle_t hDriver, co
 		const char *name;
 		void *address;
 	} functions[] = {
+		{"zesIntelDriverRescanDevicesExp", (void *)zesIntelDriverRescanDevicesExp},
 		{NULL, NULL},
 	};
 
@@ -283,29 +284,35 @@ ze_result_t zesDriverGetExtensionFunctionAddress(zes_driver_handle_t hDriver, co
 	return sysman_unlock_and_return(ZE_RESULT_ERROR_UNSUPPORTED_FEATURE);
 }
 
+// get_devices hands out the device handles of the driver, as zesDeviceGet() does. Called with the state lock held.
+static ze_result_t get_devices(sysman_drivers_state_t *drv, uint32_t *pCount, zes_device_handle_t *phDevices)
+{
+	uint32_t driver_index = (uint32_t)(drv - g_sysman_state.system.drivers);
+	uint32_t total = drv->devices_count;
+	if (!pCount)
+		return ZE_RESULT_ERROR_INVALID_NULL_POINTER;
+	if (!phDevices || *pCount == 0) {
+		*pCount = total;
+		return ZE_RESULT_SUCCESS;
+	}
+	uint32_t n = (*pCount < total) ? *pCount : total;
+	for (uint32_t i = 0; i < n; i++)
+		phDevices[i] = MAKE_DEVICE_HANDLE(zes_device_handle_t, driver_index, i);
+	*pCount = n;
+	return ZE_RESULT_SUCCESS;
+}
+
 ze_result_t zesDeviceGet(zes_driver_handle_t hDriver, uint32_t *pCount, zes_device_handle_t *phDevices)
 {
 	sysman_state_lock();
 	sysman_drivers_state_t *drv = (sysman_drivers_state_t *)resolve_handle(hDriver, STUB_HANDLE_DRIVER);
 	if (!drv)
 		return sysman_unlock_and_return(ZE_RESULT_ERROR_INVALID_NULL_HANDLE);
-	uint32_t driver_index = (uint32_t)(drv - g_sysman_state.system.drivers);
 	if (is_unsupported(hDriver, UNSUPPORTED_FEATURE_DRIVER_DEVICE_GET))
 		return sysman_unlock_and_return(ZE_RESULT_ERROR_UNSUPPORTED_FEATURE);
 	if (drv->return_values.zesDeviceGet)
 		return sysman_unlock_and_return(drv->return_values.zesDeviceGet);
-	uint32_t total = drv->devices_count;
-	if (!pCount)
-		return sysman_unlock_and_return(ZE_RESULT_ERROR_INVALID_NULL_POINTER);
-	if (!phDevices || *pCount == 0) {
-		*pCount = total;
-		return sysman_unlock_and_return(ZE_RESULT_SUCCESS);
-	}
-	uint32_t n = (*pCount < total) ? *pCount : total;
-	for (uint32_t i = 0; i < n; i++)
-		phDevices[i] = MAKE_DEVICE_HANDLE(zes_device_handle_t, driver_index, i);
-	*pCount = n;
-	return sysman_unlock_and_return(ZE_RESULT_SUCCESS);
+	return sysman_unlock_and_return(get_devices(drv, pCount, phDevices));
 }
 
 // ------------------------------------------------------------------
@@ -3348,4 +3355,23 @@ ze_result_t zesInfoLogInstanceDeleteExt(zes_info_log_instance_handle_t hInfoLogI
 	if (log->return_values.zesInfoLogInstanceDeleteExt)
 		return sysman_unlock_and_return(log->return_values.zesInfoLogInstanceDeleteExt);
 	return sysman_unlock_and_return(ZE_RESULT_SUCCESS);
+}
+
+// ------------------------------------------------------------------
+// Device rescan (Intel experimental extension)
+// ------------------------------------------------------------------
+
+// The stub state does not change by itself, i.e. a rescan finds the devices as they are, as zesDeviceGet() does
+ze_result_t zesIntelDriverRescanDevicesExp(zes_driver_handle_t hDriver, uint32_t *pCount,
+										   zes_device_handle_t *phDevices)
+{
+	sysman_state_lock();
+	sysman_drivers_state_t *drv = (sysman_drivers_state_t *)resolve_handle(hDriver, STUB_HANDLE_DRIVER);
+	if (!drv)
+		return sysman_unlock_and_return(ZE_RESULT_ERROR_INVALID_NULL_HANDLE);
+	if (is_unsupported(hDriver, UNSUPPORTED_FEATURE_DRIVER_RESCAN_DEVICES_EXP))
+		return sysman_unlock_and_return(ZE_RESULT_ERROR_UNSUPPORTED_FEATURE);
+	if (drv->return_values.zesIntelDriverRescanDevicesExp)
+		return sysman_unlock_and_return(drv->return_values.zesIntelDriverRescanDevicesExp);
+	return sysman_unlock_and_return(get_devices(drv, pCount, phDevices));
 }
