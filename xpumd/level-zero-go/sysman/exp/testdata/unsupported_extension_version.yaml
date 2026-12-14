@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Intel Corporation
 #
-# Fallback behavior where the driver advertises an older version of the extension than implemented by the bindings.
+# Fallback behavior where the driver advertises an extension version the bindings do not support.
 
 Drivers:
   - ExtensionProperties:
       - Name: "ZES_extension_ras_state"
-        Version: 65536 # ZES_RAS_STATE_EXP_VERSION_1_0
+        Version: 131072 # 2.0, an unsupported major version
       - Name: "ZES_experimental_virtual_function_management"
         Version: 65537 # ZES_VF_MANAGEMENT_EXP_VERSION_1_1, one below VF_MANAGEMENT_EXP_VERSION_CURRENT
 

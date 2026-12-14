@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Intel Corporation
+#
+# Driver advertising v1.0 of the RAS state extension, as drivers before 26.27 do.
+
+Drivers:
+  - ExtensionProperties:
+      - Name: "ZES_extension_ras_state"
+        Version: 65536 # ZES_RAS_STATE_EXP_VERSION_1_0
+
+    Devices:
+      - RasErrorSets:
+          - Properties:
+              Type: 1 # ZES_RAS_ERROR_TYPE_UNCORRECTABLE
+            # differs from StateExp, so that a legacy fallback would be noticed
+            State:
+              Category: [1, 2, 3, 4, 5, 6, 7]
+            StateExp:
+              - Category: 0 # ZES_RAS_ERROR_CATEGORY_EXP_RESET
+                ErrorCounter: 3
+              - Category: 1 # ZES_RAS_ERROR_CATEGORY_EXP_PROGRAMMING_ERRORS
+                ErrorCounter: 4

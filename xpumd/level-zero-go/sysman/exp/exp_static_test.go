@@ -21,6 +21,7 @@ const (
 	driverConfigDefault       = th.ConfigDefault
 	driverConfigNoExtension   = "testdata/no_extension.yaml"
 	driverConfigExtVersionErr = "testdata/unsupported_extension_version.yaml"
+	driverConfigRasV1_0       = "testdata/ras_state_exp_v1_0.yaml"
 	driverConfigComponentErrs = "testdata/error_component.yaml"
 )
 
@@ -126,6 +127,17 @@ func TestRasGetStateExp(t *testing.T) {
 		}}),
 		th.WithName("SuccessUncorrectable"), th.WithCompIdx(1),
 	)
+	// v1.0 of the extension is enough
+	testRasGetterSuccess(t, (*Ras).GetStateExp,
+		th.CheckValue([]RasStateExp{{
+			Category:     RAS_ERROR_CATEGORY_EXP_RESET,
+			ErrorCounter: 3,
+		}, {
+			Category:     RAS_ERROR_CATEGORY_EXP_PROGRAMMING_ERRORS,
+			ErrorCounter: 4,
+		}}),
+		th.WithName("SuccessExtensionV1_0"), th.WithConfig(driverConfigRasV1_0),
+	)
 	// no experimental API, the legacy fallback fails
 	testRasGetterError(t, (*Ras).GetStateExp,
 		th.WithName("ErrorNoExtension"), th.WithConfig(driverConfigNoExtension), th.WithCompIdx(1),
@@ -141,7 +153,7 @@ func TestRasGetStateExp(t *testing.T) {
 	testRasGetterSuccess(t, (*Ras).GetStateExp, th.CheckValue(expected),
 		th.WithName("SuccessNoExtension"), th.WithConfig(driverConfigNoExtension),
 	)
-	// extension of an older version than the bindings implement is not used either
+	// extension of an unsupported major version is not used either
 	testRasGetterSuccess(t, (*Ras).GetStateExp, th.CheckValue(expected),
 		th.WithName("SuccessExtensionVersion"), th.WithConfig(driverConfigExtVersionErr),
 	)
@@ -156,6 +168,24 @@ func TestRasClearStateExp(t *testing.T) {
 		th.WithConfig(driverConfigNoExtension),
 		th.WithError(core.RESULT_ERROR_UNSUPPORTED_FEATURE),
 	)
+	testRasActionError(t, clearFirst,
+		th.WithName("ErrorExtensionVersion"),
+		th.WithConfig(driverConfigExtVersionErr),
+		th.WithError(core.RESULT_ERROR_UNSUPPORTED_FEATURE),
+	)
+	t.Run("SuccessExtensionV1_0", func(t *testing.T) {
+		th.LoadConfig(t, driverConfigRasV1_0)
+		require.NoError(t, getRas(t, 0, 0, 0).ClearStateExp(RAS_ERROR_CATEGORY_EXP_RESET))
+		states, err := getRas(t, 0, 0, 0).GetStateExp()
+		require.NoError(t, err)
+		assert.EqualExportedValues(t, []RasStateExp{{
+			Category:     RAS_ERROR_CATEGORY_EXP_RESET,
+			ErrorCounter: 0,
+		}, {
+			Category:     RAS_ERROR_CATEGORY_EXP_PROGRAMMING_ERRORS,
+			ErrorCounter: 4,
+		}}, states)
+	})
 	t.Run("Success", func(t *testing.T) {
 		th.LoadConfig(t, driverConfigDefault)
 		require.NoError(t, getRas(t, 0, 0, 1).ClearStateExp(RAS_ERROR_CATEGORY_EXP_RESET))
