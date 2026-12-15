@@ -178,7 +178,8 @@ def _parse_members(struct: str, body: str) -> tuple[list[Member], list[str]]:
             unparsed.append(code)
             continue
         annotations = Annotations.parse(line)
-        if (override := MEMBER_ANNOTATION_OVERRIDES.get((struct, m["name"]))) is not None:
+        override = MEMBER_ANNOTATION_OVERRIDES.get((struct, m["name"]))
+        if override is not None:
             if annotations != Annotations():
                 raise GenError(f"{struct}.{m['name']}: both a // gen: annotation and an override")
             annotations = override
@@ -201,7 +202,8 @@ def _parse_enum_table(name: str, body: str) -> list[tuple[str, str]]:
             raise GenError(f"{name}.{m.group(0)}: only 'key' is allowed on an enumerator")
         table.append((ann.key or m.group(0), m.group(0)))
     strings = [string for string, _ in table]
-    if dups := sorted({s for s in strings if strings.count(s) > 1}):
+    dups = sorted({s for s in strings if strings.count(s) > 1})
+    if dups:
         raise GenError(f"{name}: duplicate enumerator string(s): {', '.join(dups)}")
     return table
 
@@ -269,7 +271,9 @@ class Headers:
                     h.enum_tables[m.group(2)] = _parse_enum_table(m.group(2), m.group(1))
                 elif re.search(r"//\s*gen:", m.group(1)):
                     raise GenError(f"{m.group(2)}: enumerator annotations require // gen: enum")
-            h.aliases.update((alias, base) for base, alias in _ALIAS_RE.findall(text) if alias != base)
+            for base, alias in _ALIAS_RE.findall(text):
+                if alias != base:
+                    h.aliases[alias] = base
 
         for struct, member in sorted(MEMBER_ANNOTATION_OVERRIDES):
             if struct not in h.structs:
@@ -430,7 +434,8 @@ class ModelBuilder:
         fields = self._build_fields(_Scope(decl.name, decl, flatten_chain=(decl.name,)))
         keys: dict[str, str] = {}
         for f in fields:
-            if (clash := keys.setdefault(f.key, f.path)) != f.path:
+            clash = keys.setdefault(f.key, f.path)
+            if clash != f.path:
                 raise GenError(f"{decl.name}: duplicate YAML key {f.key} for members {clash} and {f.path}")
         return MappingType(decl.name, tuple(fields))
 
@@ -686,7 +691,13 @@ def _c_banner() -> str:
 
 def _join(*blocks: str | Iterable[str]) -> str:
     """Join blocks of text, or of lines, into a file."""
-    return "\n".join(b if isinstance(b, str) else "\n".join(b) for b in blocks).rstrip("\n") + "\n"
+    lines = []
+    for b in blocks:
+        if isinstance(b, str):
+            lines.append(b)
+        else:
+            lines.append("\n".join(b))
+    return "\n".join(lines).rstrip("\n") + "\n"
 
 
 def render_state_schemas(model: Model, files: GenFiles) -> tuple[str, frozenset[str]]:
