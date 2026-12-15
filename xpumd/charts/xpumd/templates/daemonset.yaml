@@ -48,6 +48,9 @@ spec:
         - "--config=/etc/xpumd/config-receiver-infolog.yaml"
         - "--config=/etc/xpumd/config-processor-xpustatus.yaml"
         - "--config=/etc/xpumd/config-exporter-xpuinfo.yaml"
+        {{- if .Values.otlpReceiver.enabled }}
+        - "--config=/etc/xpumd/config-receiver-otlp.yaml"
+        {{- end }}
         - "--config=/etc/xpumd/config.yaml"
         {{- with .Values.extraEnv }}
         env:

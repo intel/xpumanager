@@ -98,6 +98,16 @@ See [OTEL_STACK](../../docs/OTEL_STACK.md) on how to setup OTel collector, and
 [OTLP HTTP exporter README](https://github.com/open-telemetry/opentelemetry-collector/tree/main/exporter/otlphttpexporter#readme)
 on how to configure OTel exporter for gRPC or HTTP transport.
 
+To accept metrics from other OTLP sources on the node (e.g. the DRA driver)
+over a local gRPC Unix socket (`/run/xpumd/otlp-grpc.sock` on the host), add:
+
+```bash
+  --set otlpReceiver.enabled=true
+```
+
+See [OTLP receiver](../../README.md#otlp-receiver) and the `otlpReceiver`
+config values below for more details.
+
 If collection of the GPU info logs (CPER records that the GPU driver exposes
 via kernel tracefs) is enabled (`infoLogs.enabled`), the tracefs of the host is
 mounted (as writable) to the xpumd container, and the container runs
@@ -244,6 +254,9 @@ And add following option to chart install:
 | livenessProbe | object | `{}` | [Liveness probe](https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/) of the xpumd container. NOTE: requires the `health_check` extension to be enabled in `config.service.extensions` |
 | nameOverride | string | `""` | Override the chart name |
 | nodeSelector | object | `{}` | Node selector for pod placement |
+| otlpReceiver.enabled | bool | `false` | Enable the `otlp` receiver on a local gRPC Unix socket, for forwarding metrics from other OTLP sources on the node (e.g. the DRA driver). The received metrics go to a separate `metrics/otlp` pipeline. Override or extend with `config.receivers.otlp` and `config.service.pipelines.metrics/otlp`. |
+| otlpReceiver.exporters | list | `[]` | Exporters of the `metrics/otlp` pipeline. Empty uses the `metrics` pipeline exporters, except `intel_xpu_info` |
+| otlpReceiver.socketName | string | `"otlp-grpc.sock"` | Socket file name in the `/run/xpumd` host directory |
 | podAnnotations | object | `{}` | Annotations to add to the pod |
 | podSecurityContextOverride | object | `{}` | [Pod security context](https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-pod). NOTE: security settings control to what GPU metrics container has access to |
 | prometheus.monitor | bool | `false` | Add Prometheus service monitor for XPUMD, requires Prometheus to be installed. overrides `service.create` |

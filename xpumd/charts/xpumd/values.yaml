@@ -142,6 +142,23 @@ infoLogs:
 
 
 # @schema additionalProperties:false
+otlpReceiver:
+  # -- Enable the `otlp` receiver on a local gRPC Unix socket, for forwarding
+  # metrics from other OTLP sources on the node (e.g. the DRA driver).
+  # The received metrics go to a separate `metrics/otlp` pipeline.
+  # Override or extend with `config.receivers.otlp` and
+  # `config.service.pipelines.metrics/otlp`.
+  enabled: false
+  # @schema pattern: ^[^/]+$
+  # -- Socket file name in the `/run/xpumd` host directory
+  socketName: otlp-grpc.sock
+  # @schema item: string
+  # -- Exporters of the `metrics/otlp` pipeline. Empty uses the `metrics`
+  # pipeline exporters, except `intel_xpu_info`
+  exporters: []
+
+
+# @schema additionalProperties:false
 config:
   # -- [Configuration for receivers](https://opentelemetry.io/docs/collector/configuration/#receivers)
   # @default --  

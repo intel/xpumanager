@@ -22,6 +22,30 @@ data:
         info_logs:
           enabled: {{ .Values.infoLogs.enabled }}
           instance_name: xpumd
+  {{- if .Values.otlpReceiver.enabled }}
+  {{- $exporters := .Values.otlpReceiver.exporters }}
+  {{- if not $exporters }}
+  {{- $metricsExporters := dig "service" "pipelines" "metrics" "exporters" (list) .Values.config }}
+  {{- $exporters = without $metricsExporters "intel_xpu_info" }}
+  {{- end }}
+  {{- if not $exporters }}
+  {{- fail "otlpReceiver.enabled: no exporters for the metrics/otlp pipeline, set otlpReceiver.exporters or add an exporter to config.service.pipelines.metrics.exporters" }}
+  {{- end }}
+  # OTLP receiver on a local Unix socket. Can be overridden in config.yaml
+  # (via .Values.config).
+  config-receiver-otlp.yaml: |-
+    receivers:
+      otlp:
+        protocols:
+          grpc:
+            endpoint: /run/xpumd/{{ .Values.otlpReceiver.socketName }}
+            transport: unix
+    service:
+      pipelines:
+        metrics/otlp:
+          receivers: [otlp]
+          exporters: {{ $exporters | toJson }}
+  {{- end }}
   # Default configuration for the Intel XPU status processor. Can be overridden
   # in config.yaml (via .Values.config).
   config-processor-xpustatus.yaml: |-

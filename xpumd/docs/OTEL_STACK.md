@@ -161,6 +161,9 @@ service:
       exporters: [otlphttp]
 ```
 
+With the Helm chart, `otlpReceiver.enabled` sets up the gRPC socket and a
+`metrics/otlp` pipeline, see the [chart README](../charts/xpumd/README.md#optional-functionality).
+
 > [!NOTE]
 > Use a separate pipeline unless the received data should be processed by
 > the `intel_xpu_status` processor and exported by the `intel_xpu_info` exporter.

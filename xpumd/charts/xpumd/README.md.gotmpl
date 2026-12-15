@@ -101,6 +101,16 @@ See [OTEL_STACK](../../docs/OTEL_STACK.md) on how to setup OTel collector, and
 [OTLP HTTP exporter README](https://github.com/open-telemetry/opentelemetry-collector/tree/main/exporter/otlphttpexporter#readme)
 on how to configure OTel exporter for gRPC or HTTP transport.
 
+To accept metrics from other OTLP sources on the node (e.g. the DRA driver)
+over a local gRPC Unix socket (`/run/xpumd/otlp-grpc.sock` on the host), add:
+
+```bash
+  --set otlpReceiver.enabled=true
+```
+
+See [OTLP receiver](../../README.md#otlp-receiver) and the `otlpReceiver`
+config values below for more details.
+
 If collection of the GPU info logs (CPER records that the GPU driver exposes
 via kernel tracefs) is enabled (`infoLogs.enabled`), the tracefs of the host is
 mounted (as writable) to the xpumd container, and the container runs

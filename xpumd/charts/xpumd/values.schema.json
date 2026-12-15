@@ -288,6 +288,28 @@
             "$ref": "https://raw.githubusercontent.com/yannh/kubernetes-json-schema/master/v1.34.2/_definitions.json#/definitions/io.k8s.api.core.v1.PodSpec/properties/nodeSelector",
             "type": "object"
         },
+        "otlpReceiver": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "description": "Enable the `otlp` receiver on a local gRPC Unix socket, for forwarding metrics from other OTLP sources on the node (e.g. the DRA driver). The received metrics go to a separate `metrics/otlp` pipeline. Override or extend with `config.receivers.otlp` and `config.service.pipelines.metrics/otlp`.",
+                    "type": "boolean"
+                },
+                "exporters": {
+                    "description": "Exporters of the `metrics/otlp` pipeline. Empty uses the `metrics` pipeline exporters, except `intel_xpu_info`",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "socketName": {
+                    "description": "Socket file name in the `/run/xpumd` host directory",
+                    "type": "string",
+                    "pattern": "^[^/]+$"
+                }
+            },
+            "additionalProperties": false
+        },
         "podAnnotations": {
             "description": "Annotations to add to the pod",
             "$ref": "https://raw.githubusercontent.com/yannh/kubernetes-json-schema/master/v1.34.2/_definitions.json#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta/properties/annotations",
