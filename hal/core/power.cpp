@@ -319,12 +319,57 @@ const char *power::throttlePowerSourceName(ThrottlePowerSource source) noexcept
 }
 
 /**
+ * @brief Gets the power health threshold for a card burst limit (PL2).
+ *
+ * The threshold is PL2 x (100 + BURST_LIMIT_GUARD_BAND_PERCENT) / 100. It need not be a whole
+ * number of milliwatts, e.g. 375.01 W gives 393.7605 W; it is rounded up, so that a measured
+ * power in milliwatts is at or above the returned value exactly when it is at or above the
+ * unrounded threshold.
+ *
+ * @param[in] burstLimitMw The burst limit in milliwatts.
+ * @return The threshold in milliwatts.
+ */
+uint64_t power::burstLimitThresholdMw(uint32_t burstLimitMw) noexcept
+{
+	constexpr uint64_t scale = 100 + BURST_LIMIT_GUARD_BAND_PERCENT;
+	return (static_cast<uint64_t>(burstLimitMw) * scale + 99) / 100;
+}
+
+/**
+ * @brief Builds the power health Warning description.
+ *
+ * Shows the measured power, the threshold it was compared with and where the threshold came
+ * from. For a threshold from PL2 the PL2 value and the guard band are shown too, e.g.
+ * "Unhealthy power domain value, 112 >= 105 (power limit PL2 100 W + 5% guard band)", so the
+ * user sees both the cap they set and the value actually used.
+ *
+ * @param[in] powerMw      The measured power in milliwatts.
+ * @param[in] thresholdMw  The threshold in milliwatts.
+ * @param[in] source       Where the threshold came from.
+ * @param[in] burstLimitMw The PL2 in milliwatts; used only when @p source is BurstLimit.
+ * @return The description.
+ */
+std::string power::powerHealthWarning(uint64_t powerMw, uint64_t thresholdMw, ThrottlePowerSource source,
+									  uint32_t burstLimitMw)
+{
+	std::string origin = throttlePowerSourceName(source);
+	if (source == ThrottlePowerSource::BurstLimit) {
+		origin += ' ' + formatMwAsWatts(burstLimitMw) + " W + " + std::to_string(BURST_LIMIT_GUARD_BAND_PERCENT) +
+				  "% guard band";
+	}
+	return "Unhealthy power domain value, " + formatMwAsWatts(powerMw) + " >= " + formatMwAsWatts(thresholdMw) + " (" +
+		   origin + ")";
+}
+
+/**
  * @brief Gets the power health threshold for a specific device
  *
  * The threshold is taken from the first of these that provides one:
- * 1. The card's configured burst power limit (PL2), as power::getReportedLimit() reads it. This
- *    is the limit xpu-smi config --powerlimit <W> --powertype burst sets, so a customer power
- *    cap is honored. It is read on every call, as it can be changed at any time.
+ * 1. The card's configured burst power limit (PL2), as power::getReportedLimit() reads it, plus
+ *    a BURST_LIMIT_GUARD_BAND_PERCENT guard band (see burstLimitThresholdMw()). This is the limit
+ *    xpu-smi config --powerlimit <W> --powertype burst sets, so a customer power cap is honored;
+ *    the guard band keeps a card that firmware holds at the cap from reading as Warning. It is
+ *    read on every call, as it can be changed at any time.
  * 2. The Thermal Design Power (TDP) in the AMC FRU data, when the device has an AMC.
  * 3. The device-specific "tdps" entry in device_thresholds.json.
  * 4. The "power_tdp" default in device_thresholds.json.
@@ -333,17 +378,21 @@ const char *power::throttlePowerSourceName(ThrottlePowerSource source) noexcept
  * The threshold is returned in milliwatts, as PL2 need not be a whole number of watts; the
  * other sources are in watts and are converted.
  *
- * @param[in]  pciDeviceId PCI device ID to lookup device-specific threshold
- * @param[out] source      Optional. Set to where the threshold came from.
+ * @param[in]  pciDeviceId  PCI device ID to lookup device-specific threshold
+ * @param[out] source       Optional. Set to where the threshold came from.
+ * @param[out] burstLimitMw Optional. Set to the PL2 the threshold came from, 0 for other sources.
  * @return uint64_t Power health threshold in milliwatts
  */
-uint64_t power::getThrottlePowerMw(uint32_t pciDeviceId, ThrottlePowerSource *source)
+uint64_t power::getThrottlePowerMw(uint32_t pciDeviceId, ThrottlePowerSource *source, uint32_t *burstLimitMw)
 {
 	auto setSource = [source](ThrottlePowerSource s) {
 		if (source) {
 			*source = s;
 		}
 	};
+	if (burstLimitMw) {
+		*burstLimitMw = 0;
+	}
 
 	if (powerCount > 0) {
 		PowerLimitExt burst{};
@@ -353,9 +402,14 @@ uint64_t power::getThrottlePowerMw(uint32_t pciDeviceId, ThrottlePowerSource *so
 				// The hardware does not enforce it, so power above it is no reason to warn.
 				DBG("Card burst limit (PL2) of {} mW is disabled, falling back to the TDP\n", burst.limitMw);
 			} else if (isPlausibleBurstLimitMw(burst.limitMw)) {
-				DBG("Power threshold from the card burst limit (PL2): {} mW\n", burst.limitMw);
+				const uint64_t thresholdMw = burstLimitThresholdMw(burst.limitMw);
+				DBG("Power threshold from the card burst limit (PL2): PL2 {} mW + {}% guard band = {} mW\n",
+					burst.limitMw, BURST_LIMIT_GUARD_BAND_PERCENT, thresholdMw);
 				setSource(ThrottlePowerSource::BurstLimit);
-				return burst.limitMw;
+				if (burstLimitMw) {
+					*burstLimitMw = burst.limitMw;
+				}
+				return thresholdMw;
 			} else {
 				// A threshold this high would keep power health OK whatever the card draws.
 				ERR("Card burst limit (PL2) of {} mW is above {} mW and is not used as the power threshold, "

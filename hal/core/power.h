@@ -222,10 +222,32 @@ public:
 	/**
 	 * @brief Gets the power health threshold of the device, in milliwatts.
 	 *
-	 * @param[in]  pciDeviceId PCI device ID, for the device-specific config file entry.
-	 * @param[out] source      Optional. Set to where the threshold came from.
+	 * @param[in]  pciDeviceId  PCI device ID, for the device-specific config file entry.
+	 * @param[out] source       Optional. Set to where the threshold came from.
+	 * @param[out] burstLimitMw Optional. Set to the card burst limit (PL2) the threshold was
+	 *                          derived from, or to 0 when it did not come from PL2.
 	 */
-	uint64_t getThrottlePowerMw(uint32_t pciDeviceId, ThrottlePowerSource *source = nullptr);
+	uint64_t getThrottlePowerMw(uint32_t pciDeviceId, ThrottlePowerSource *source = nullptr,
+								uint32_t *burstLimitMw = nullptr);
+	/// Guard band, in percent, the power health threshold sits above the card burst limit (PL2).
+	/// Firmware holds a card under load at PL2, so power at or just above it is the card running
+	/// as configured, not a reason to warn.
+	static constexpr uint32_t BURST_LIMIT_GUARD_BAND_PERCENT = 5;
+	/// Power health threshold for a card burst limit (PL2): PL2 plus BURST_LIMIT_GUARD_BAND_PERCENT,
+	/// in milliwatts, rounded up, so power reads as at or above it exactly when it is at or above
+	/// PL2 x 1.05.
+	static uint64_t burstLimitThresholdMw(uint32_t burstLimitMw) noexcept;
+	/**
+	 * @brief The power health Warning description, e.g.
+	 * "Unhealthy power domain value, 112 >= 105 (power limit PL2 100 W + 5% guard band)".
+	 *
+	 * @param[in] powerMw      The measured power.
+	 * @param[in] thresholdMw  The threshold it was compared with, as getThrottlePowerMw() returns it.
+	 * @param[in] source       Where the threshold came from.
+	 * @param[in] burstLimitMw The PL2 the threshold came from; used only for ThrottlePowerSource::BurstLimit.
+	 */
+	static std::string powerHealthWarning(uint64_t powerMw, uint64_t thresholdMw, ThrottlePowerSource source,
+										  uint32_t burstLimitMw);
 	/// Average power in milliwatts, rounded down, of @p energyUj microjoules used over
 	/// @p intervalUs microseconds. 0 for an interval of 0.
 	static uint64_t averagePowerMw(uint64_t energyUj, uint64_t intervalUs) noexcept;

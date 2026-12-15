@@ -14,6 +14,7 @@
 
 #include "cmd_health.h"
 #include "hal/core/test/fake_temperature_sysman.h"
+#include "power.h"
 #include "temperature.h"
 #include "utility/logger/logger.h"
 #include "utility/logger/ostream_sink.h"
@@ -134,4 +135,25 @@ TEST_CASE("health: memory temperature reports a throttle threshold but no shutdo
 	const auto core = temperatureHealth(&cmdHealth::coreTemperature, "core_temperature",
 										{{ZES_TEMP_SENSORS_GPU, ZE_RESULT_SUCCESS, 45.0}}, log);
 	CHECK(core.contains("shutdown_threshold"));
+}
+
+TEST_CASE("health: a long power Warning description is wrapped, not cut off")
+{
+	const std::string description =
+		power::powerHealthWarning(105'741, 105'000, ThrottlePowerSource::BurstLimit, 100'000);
+	REQUIRE(description.size() > 60); // wider than the Value column
+	nlohmann::ordered_json json;
+	json["device_id"] = 0;
+	json["power_health"] = {{"status", "Warning"}, {"description", description}};
+
+	std::ostringstream oss;
+	Logger::instance().setPrintSink(std::make_shared<OStreamSink>(oss));
+	{
+		ScopeExit restorePrint{[] { Logger::instance().setPrintSink(nullptr); }};
+		HealthTextPrinter().printDeviceInfo(&json);
+	}
+	const std::string out = oss.str();
+	CHECK(out.find("...") == std::string::npos);
+	CHECK(out.find("105.741 >= 105 (power limit PL2 100 W + 5% guard") != std::string::npos);
+	CHECK(out.find("band)") != std::string::npos); // the wrapped end of the description
 }

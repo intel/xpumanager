@@ -210,6 +210,9 @@ void HealthTextPrinter::printDeviceInfo(nlohmann::ordered_json *jsonObj)
 {
 	TableBuilder table;
 	table.addColumn("Component", 30, Align::Left).addColumn("Value", 60, Align::Left);
+	// Wrap long values instead of cutting them to "...": a power Warning names the measured
+	// power, the threshold and the PL2 and guard band it came from, which is wider than the column.
+	table.setColumnWrap(1, true);
 
 	table.addRow("Device ID", std::to_string((*jsonObj)["device_id"].get<int>()));
 
@@ -565,9 +568,12 @@ ze_result_t cmdHealth::gpuPower(devInfo *d, nlohmann::ordered_json *jsonObj)
 	}
 
 	ThrottlePowerSource thresholdSource = ThrottlePowerSource::Config;
+	uint32_t burstLimitMw = 0;
 	// Power is compared in milliwatts: PL2 need not be a whole number of watts, and rounding it
-	// and the measured power to watts could put power near PL2 on the wrong side of it.
-	const uint64_t powerThresholdMw = pwr->getThrottlePowerMw(deviceId, &thresholdSource);
+	// and the measured power to watts could put power near the threshold on the wrong side of it.
+	// A threshold from PL2 includes power::BURST_LIMIT_GUARD_BAND_PERCENT, so a card held at its
+	// cap is OK.
+	const uint64_t powerThresholdMw = pwr->getThrottlePowerMw(deviceId, &thresholdSource, &burstLimitMw);
 	if (powerThresholdMw == 0) {
 		description = "Health threshold for the power domains is not set";
 		ERR("Power threshold is not set for power domain\n");
@@ -616,9 +622,7 @@ ze_result_t cmdHealth::gpuPower(devInfo *d, nlohmann::ordered_json *jsonObj)
 				description = "Values for all the power domains are healthy.";
 			} else {
 				status = xpumHealthStatus::XPUM_HEALTH_STATUS_WARNING;
-				description = "Unhealthy power domain value, " + power::formatMwAsWatts(powerMw) +
-							  " >= " + power::formatMwAsWatts(powerThresholdMw) + " (" +
-							  power::throttlePowerSourceName(thresholdSource) + ")";
+				description = power::powerHealthWarning(powerMw, powerThresholdMw, thresholdSource, burstLimitMw);
 			}
 		} else {
 			ERR("No power domain could be sampled\n");

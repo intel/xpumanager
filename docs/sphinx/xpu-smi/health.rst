@@ -90,14 +90,17 @@ Options
    .. note::
 
       GPU Power is ``Warning`` when the measured power is at or above the
-      card's configured burst power limit (PL2), so a power cap is honored. PL2
+      card's configured burst power limit (PL2) plus a 5% guard band
+      (PL2 x 1.05), so a power cap is honored and a card that firmware holds
+      at the cap under load stays ``OK``. PL2
       is set with ``xpu-smi config --powerlimit <W> --powertype burst``; without
       ``--powertype``, ``--powerlimit`` sets the sustained limit (PL1) where the
       device reports one, and PL2 only where it does not. A device that
       reports no burst limit, a disabled one, or one above 2 kW is compared
       with its TDP from the AMC, and otherwise with the threshold in
       ``device_thresholds.json`` (300 W by default). The ``Warning``
-      description names the limit used, for example ``(power limit PL2)``.
+      description names the limit used, for example
+      ``Unhealthy power domain value, 112 >= 105 (power limit PL2 100 W + 5% guard band)``.
 
 Examples
 --------

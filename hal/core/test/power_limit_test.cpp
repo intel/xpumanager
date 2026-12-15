@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: MIT
  *
  * Tests for the retry of Sysman calls that return ZE_RESULT_NOT_READY, for the choice of the
- * power limit xpu-smi reports, for the power domain energy is read from, and for the milliwatt
- * power the power health check compares.
+ * power limit xpu-smi reports, for the power domain energy is read from, for the milliwatt
+ * power the power health check compares, and for the power health threshold and its description.
  */
 
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
@@ -221,4 +221,45 @@ TEST_CASE("each power health threshold source has a name for the health output")
 	CHECK(std::string(power::throttlePowerSourceName(ThrottlePowerSource::AmcTdp)) == "TDP");
 	// Kept as before, so output from the config file threshold does not change.
 	CHECK(std::string(power::throttlePowerSourceName(ThrottlePowerSource::Config)) == "threshold");
+}
+
+TEST_CASE("the power health threshold from PL2 is PL2 plus a 5% guard band")
+{
+	CHECK(power::BURST_LIMIT_GUARD_BAND_PERCENT == 5);
+	CHECK(power::burstLimitThresholdMw(100'000) == 105'000);
+	// The threshold follows PL2 when the customer changes it.
+	CHECK(power::burstLimitThresholdMw(350'000) == 367'500);
+	CHECK(power::burstLimitThresholdMw(375'000) == 393'750);
+	// 375.01 W x 1.05 is 393.7605 W: rounded up, so 393.760 W is below it and 393.761 W is not.
+	CHECK(power::burstLimitThresholdMw(375'010) == 393'761);
+	CHECK(power::burstLimitThresholdMw(1) == 2);
+	CHECK(power::burstLimitThresholdMw(0) == 0);
+	// No overflow for the largest PL2 the driver could report.
+	CHECK(power::burstLimitThresholdMw(UINT32_MAX) == (uint64_t{UINT32_MAX} * 105 + 99) / 100);
+}
+
+TEST_CASE("power at or near a PL2 of 100 W is healthy, power above the guard band is not")
+{
+	const uint64_t thresholdMw = power::burstLimitThresholdMw(100'000);
+	const auto warns = [thresholdMw](uint64_t powerMw) { return powerMw >= thresholdMw; };
+	CHECK_FALSE(warns(92'000));	 // below PL2
+	CHECK_FALSE(warns(99'000));	 // below PL2
+	CHECK_FALSE(warns(100'000)); // exactly at PL2, the card held at its cap
+	CHECK_FALSE(warns(104'000)); // inside the guard band
+	CHECK_FALSE(warns(104'999)); // just below PL2 x 1.05
+	CHECK(warns(105'000));		 // exactly at PL2 x 1.05
+	CHECK(warns(112'000));		 // above the guard band
+}
+
+TEST_CASE("the power health Warning shows the threshold used and where it came from")
+{
+	CHECK(power::powerHealthWarning(112'000, 105'000, ThrottlePowerSource::BurstLimit, 100'000) ==
+		  "Unhealthy power domain value, 112 >= 105 (power limit PL2 100 W + 5% guard band)");
+	CHECK(power::powerHealthWarning(370'000, 367'500, ThrottlePowerSource::BurstLimit, 350'000) ==
+		  "Unhealthy power domain value, 370 >= 367.5 (power limit PL2 350 W + 5% guard band)");
+	// Other sources have no guard band, and the PL2 argument is not shown.
+	CHECK(power::powerHealthWarning(310'000, 300'000, ThrottlePowerSource::AmcTdp, 0) ==
+		  "Unhealthy power domain value, 310 >= 300 (TDP)");
+	CHECK(power::powerHealthWarning(310'000, 300'000, ThrottlePowerSource::Config, 0) ==
+		  "Unhealthy power domain value, 310 >= 300 (threshold)");
 }
