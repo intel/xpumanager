@@ -23,6 +23,7 @@ Synopsis
    xpu-smi updatefw --device [deviceId] -t COMPOSITE -f [packageFilePath]
    xpu-smi updatefw --device [deviceId] -t COMPOSITE -f [packageFilePath] --fdo
    xpu-smi updatefw -t AMC -f [imageFilePath]
+   xpu-smi updatefw --device [deviceId] -t AMC --set-svn
 
 Options
 -------
@@ -120,6 +121,22 @@ Options
    to the flash override device and nothing else. Without this option ``IFWI``
    is left out, because it is a device recovery image.
 
+.. option:: --set-svn
+
+   Only valid with ``-t AMC`` and without ``--file``. Commit the security
+   revision number (SVN) of the AMC firmware that runs now: send the PLDM
+   UpdateSecurityRevision command for every AMC component whose SVN is pending,
+   as ``xpu-smi discovery --device`` shows under **AMC Firmware SVN State**. An
+   AMC with nothing pending is left as it is. Committing the SVN cannot be
+   undone: firmware with a lower SVN can no longer be installed, even with
+   ``--force``.
+
+   New AMC firmware becomes active only after a system reset, so commit its SVN
+   after that reset. While new firmware still waits for activation, nothing is
+   committed and the command fails, as it would commit the SVN of the old
+   firmware. ``--set-svn`` cannot be combined with ``--force``. Without ``-y``
+   the command asks for confirmation.
+
 AMC Security Revision Number
 ----------------------------
 
@@ -138,6 +155,14 @@ that decides, so an update from AMC firmware without SVN control cannot delay
 the SVN of the new firmware. When the AMC reports SVN control but its firmware
 parameters cannot be read in full, the delay is requested for every component
 whose image supports it.
+
+The SVN of new AMC firmware is committed in three steps:
+
+.. code-block:: shell
+
+   xpu-smi updatefw --device 0 -t AMC -f /path/to/amc_firmware.bin
+   # reset the system, which activates the new AMC firmware
+   xpu-smi updatefw --device 0 -t AMC --set-svn
 
 Examples
 --------
@@ -165,6 +190,13 @@ Update AMC firmware on all compatible devices:
 .. code-block:: shell
 
    xpu-smi updatefw -t AMC -f /path/to/amc_firmware.bin
+
+Commit the security revision number of the AMC firmware device 0 runs, after the
+system reset that activated it:
+
+.. code-block:: shell
+
+   xpu-smi updatefw --device 0 -t AMC --set-svn
 
 Force GFX firmware update even if up to date:
 

@@ -276,6 +276,10 @@ be available on every device.</p>
 <span class="sig-name descname"><span class="pre">--memoryecc</span></span><span class="sig-prename descclassname"> <span class="pre">&lt;0|1&gt;</span></span><a class="headerlink" href="#cmdoption-memoryecc" title="Link to this definition"></a></dt>
 <dd><p>Enable or disable memory ECC. <code class="docutils literal notranslate"><span class="pre">0</span></code> = disable, <code class="docutils literal notranslate"><span class="pre">1</span></code> = enable. A device reboot
 may be required for the change to take effect.</p>
+<p>Some devices do not let memory ECC be changed, for example when it is always
+on. On such a device, asking for the state it is already in succeeds and
+asking for the other state fails. The pending memory ECC state in the
+configuration output is then <code class="docutils literal notranslate"><span class="pre">N/A</span></code>.</p>
 </dd></dl>
 
 <dl class="std option">

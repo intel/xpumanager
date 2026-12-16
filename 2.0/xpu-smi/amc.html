@@ -259,8 +259,11 @@ which sensor to read.</p>
 <dl class="std option">
 <dt class="sig sig-object std" id="cmdoption-file">
 <span class="sig-name descname"><span class="pre">--file</span></span><span class="sig-prename descclassname"></span><a class="headerlink" href="#cmdoption-file" title="Link to this definition"></a></dt>
-<dd><p>Read a file from the GPU via AMC. Requires <code class="docutils literal notranslate"><span class="pre">--filetype</span></code> and optionally
-<code class="docutils literal notranslate"><span class="pre">--filename</span></code>.</p>
+<dd><p>Read a file from the GPU via AMC. Requires <code class="docutils literal notranslate"><span class="pre">--device</span></code> and <code class="docutils literal notranslate"><span class="pre">--filetype</span></code>,
+and optionally <code class="docutils literal notranslate"><span class="pre">--filename</span></code>. The file is saved as the AMC returns it,
+replacing any file of the same name. If the AMC holds no data for the file,
+an empty (0-byte) file is saved, the command reports that the file is empty,
+and it exits with status 0.</p>
 </dd></dl>
 
 <dl class="std option">
@@ -278,8 +281,17 @@ which sensor to read.</p>
 </tr>
 </thead>
 <tbody>
-<tr class="row-even"><td><p>0</p></td>
-<td><p>GPU logs</p></td>
+<tr class="row-even"><td><p>1</p></td>
+<td><p>AMC crash logs</p></td>
+</tr>
+<tr class="row-odd"><td><p>2</p></td>
+<td><p>System trace logs</p></td>
+</tr>
+<tr class="row-even"><td><p>3</p></td>
+<td><p>GPU crash logs</p></td>
+</tr>
+<tr class="row-odd"><td><p>4</p></td>
+<td><p>GPU bulk telemetry logs</p></td>
 </tr>
 </tbody>
 </table>
@@ -289,7 +301,9 @@ which sensor to read.</p>
 <dt class="sig sig-object std" id="cmdoption-filename">
 <span class="sig-name descname"><span class="pre">--filename</span></span><span class="sig-prename descclassname"> <span class="pre">&lt;path&gt;</span></span><a class="headerlink" href="#cmdoption-filename" title="Link to this definition"></a></dt>
 <dd><p>Output file path for the retrieved file. If not specified, defaults to
-<code class="docutils literal notranslate"><span class="pre">amc_file_&lt;timestamp&gt;.txt</span></code>.</p>
+<code class="docutils literal notranslate"><span class="pre">&lt;name&gt;_&lt;YYYYmmdd&gt;_&lt;HHMMSS&gt;.bin</span></code> in the current directory, where
+<code class="docutils literal notranslate"><span class="pre">&lt;name&gt;</span></code> is <code class="docutils literal notranslate"><span class="pre">amc_crash_dump</span></code>, <code class="docutils literal notranslate"><span class="pre">syst_log</span></code>, <code class="docutils literal notranslate"><span class="pre">gpu_crash_log</span></code> or
+<code class="docutils literal notranslate"><span class="pre">gpu_bulk_telemetry</span></code> for file types 1 to 4.</p>
 </dd></dl>
 
 <dl class="std option">
@@ -317,8 +331,8 @@ which sensor to read.</p>
 <div class="highlight-shell notranslate"><div class="highlight"><pre><span></span>xpu-smi<span class="w"> </span>amc<span class="w"> </span>--sensor<span class="w"> </span>--device<span class="w"> </span><span class="m">0</span><span class="w"> </span>-s<span class="w"> </span><span class="m">1</span><span class="w"> </span>-j
 </pre></div>
 </div>
-<p>Retrieve GPU logs from device 0:</p>
-<div class="highlight-shell notranslate"><div class="highlight"><pre><span></span>xpu-smi<span class="w"> </span>amc<span class="w"> </span>--file<span class="w"> </span>--device<span class="w"> </span><span class="m">0</span><span class="w"> </span>--filetype<span class="w"> </span><span class="m">0</span><span class="w"> </span>--filename<span class="w"> </span>gpu_logs.txt
+<p>Retrieve the AMC crash logs from device 0:</p>
+<div class="highlight-shell notranslate"><div class="highlight"><pre><span></span>xpu-smi<span class="w"> </span>amc<span class="w"> </span>--file<span class="w"> </span>--device<span class="w"> </span><span class="m">0</span><span class="w"> </span>--filetype<span class="w"> </span><span class="m">1</span><span class="w"> </span>--filename<span class="w"> </span>amc_crash_dump.bin
 </pre></div>
 </div>
 </section>

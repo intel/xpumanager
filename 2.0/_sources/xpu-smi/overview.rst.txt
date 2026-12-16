@@ -87,8 +87,8 @@ The compute runtime
 ~~~~~~~~~~~~~~~~~~~
 
 ``xpu-smi`` reads the GPUs through Sysman alone, except where a value has no Sysman source. Those
-commands also initialize the Level Zero compute runtime (``zeInit``), in a mode that initializes
-no engine, opens no command queue and submits no work to the GPU:
+commands also initialize the Level Zero compute runtime (``zeInit``), but open no command queue
+and submit no work to the GPU:
 
 - the EU metrics (OA metric streams): the EU fields (``eu.active``, ``eu.stall``, ``eu.idle``) of
   ``--query-gpu`` and ``dump``, ``stats --eu``, and ``ps``
@@ -98,15 +98,13 @@ no engine, opens no command queue and submits no work to the GPU:
   the free memory size, the memory type when Sysman cannot name it, and the ECC state when
   Sysman cannot read it
 
-``xpu-smi`` sets ``NEO_L0_SYSMAN_NO_CONTEXT_MODE=1``, so the runtime initializes no engine, and
-refuses the EU stall stream the metrics library opens on every GPU to check IP sampling support;
-this is a workaround for prerelease firmware and drivers. The OA stream itself is unaffected.
-``config --reset`` never initializes the compute runtime on a device it is about to reset.
+``xpu-smi`` refuses the EU stall stream the metrics library opens on every GPU to check IP
+sampling support; this is a workaround for prerelease firmware and drivers. The OA stream itself
+is unaffected. ``config --reset`` never initializes the compute runtime on a device it is about
+to reset.
 
-On Linux, compute runtimes built before April 2026 ignore ``NEO_L0_SYSMAN_NO_CONTEXT_MODE`` and
-initialize their engines as usual. If the compute runtime cannot be initialized, values only it
-reports read ``N/A (needs zeInit)`` in text output and plain ``N/A`` in comma-separated and JSON
-output (``null`` in ``query --json``).
+If the compute runtime cannot be initialized, values only it reports read ``N/A (needs zeInit)``
+in text output and plain ``N/A`` in comma-separated and JSON output (``null`` in ``query --json``).
 
 Privileges
 ~~~~~~~~~~
@@ -120,6 +118,37 @@ without root or membership of the ``xpum`` group.
 Text reports also name a missing permission where it is certain, e.g.
 ``N/A (requires CAP_SYS_ADMIN)`` for the PCIe link in ``discovery -d``; comma-separated and JSON
 output show plain ``N/A``.
+
+Tracing Level Zero calls
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+Set ``XPU_SMI_L0_LOADER_API_TRACE`` to have the Level Zero loader write every ``ze*``, ``zes*`` and ``zet*``
+call ``xpu-smi`` makes to stderr, with its arguments and result:
+
+.. code-block:: text
+
+   $ XPU_SMI_L0_LOADER_API_TRACE=errors xpu-smi query -d 0
+   [xpu-smi] 0000:03:00.0: zes device handle 0x58121930c8a8, ze device handle 0x5812194ec1c8
+   [...] [trace] ERROR (ZE_RESULT_ERROR_NOT_AVAILABLE) in zesFanGetConfig(hFan=0x7b883c014b68, ...)
+
+- ``1`` or ``all``: every call, and its result once it returns. A call that never returns is the
+  last one logged without a result.
+- ``errors``: every call as it starts, and a result only for calls that did not return
+  ``ZE_RESULT_SUCCESS``. The loader cannot leave out the calls that succeed, but this halves the
+  output.
+- ``0`` or unset: nothing. The loader does not load the layer that traces, so the trace costs
+  nothing when off.
+
+The loader identifies devices only by handle, so ``xpu-smi`` prints which handles belong to which
+PCI address. ``xpu-smi`` sets the loader's own variables (``ZE_ENABLE_VALIDATION_LAYER=1``,
+``ZEL_ENABLE_LOADER_LOGGING=1``, ``ZEL_LOADER_LOGGING_LEVEL=trace``, ``ZEL_LOADER_LOG_CONSOLE=1``
+and ``ZEL_LOADER_LOGGING_ENABLE_SUCCESS_PRINT``) before it initializes Level Zero. Any of them that
+is already set is left alone, so ``ZEL_LOADER_LOG_FILE`` or ``ZEL_LOADER_LOG_DIR`` together with
+``ZEL_LOADER_LOG_CONSOLE=0`` write the trace to a file instead. Parameter validation stays off, so
+a traced run makes the same calls with the same results as an untraced one. Tracing needs a loader
+with the logging validation layer (1.32 and later are known to have it); older loaders ignore
+the variables. To see why the driver failed a Sysman call, add the compute runtime's
+``NEOReadDebugKeys=1 PrintDebugMessages=1``.
 
 Synopsis
 --------
@@ -284,7 +313,7 @@ metric category. Run ``xpu-smi --query-gpu`` with no argument to print the live 
      - GPU core, memory and composite temperatures, configured throttle/shutdown thresholds. Shortcut ``p`` also enables POWER.
    * - ``POWER``
      - ``p``
-     - Card- and GPU-domain power draw, energy counters, power limits. Shortcut ``p`` also enables TEMPERATURE.
+     - Card- and package-domain power draw, energy counters, power limits. Shortcut ``p`` also enables TEMPERATURE.
    * - ``CLOCK``
      - ``c``
      - Current and max graphics/media clock frequencies, throttle reason
@@ -404,18 +433,22 @@ Multi-char combos expand character-by-character (e.g. ``pu`` = POWER + TEMPERATU
      - Card-domain power draw, averaged over the sampling interval
    * - ``power.draw.gpu``
      - W
-     - GPU-domain power draw, averaged over the sampling interval: compute engines only,
-       excluding memory and other card subsystems. ``N/A`` on devices that expose no GPU
-       power domain
+     - Package-domain power draw, averaged over the sampling interval. ``N/A`` on devices
+       that expose no package power domain
    * - ``power.draw.instant``
      - W
      - Card-domain power draw at this moment, as the driver reports it; needs a runtime and loader
        that support it, and root on CRI
    * - ``power.limit``
      - W
-     - Current power limit of the card domain: the sustained limit where the domain reports
-       one, otherwise the burst limit. N/A when the driver cannot read it or the device has no
-       card domain
+     - Current power limit, from ``zesPowerGetLimitsExt2()`` on the first device-level power
+       domain that reports a limit above 0. Where the driver does not support that call, the
+       ``zesPowerGetLimitsExt()`` limit of the card domain: the sustained limit where the domain
+       reports one, otherwise the burst limit. N/A when the driver cannot read it
+   * - ``power.limit.requested``
+     - W
+     - Requested power limit, read the same way as ``power.limit``: ``zesPowerGetLimitsExt2()``,
+       otherwise the card-domain ``zesPowerGetLimitsExt()`` limit
    * - ``power.limit.default``
      - W
      - Default power limit from device properties
@@ -439,8 +472,8 @@ Multi-char combos expand character-by-character (e.g. ``pu`` = POWER + TEMPERATU
      - Cumulative card-domain energy counter; the energy counterpart of ``power.draw``
    * - ``energy.consumed.gpu``
      - J
-     - Cumulative GPU-domain energy counter; the energy counterpart of ``power.draw.gpu``.
-       ``N/A`` on devices that expose no GPU power domain
+     - Cumulative package-domain energy counter; the energy counterpart of ``power.draw.gpu``.
+       ``N/A`` on devices that expose no package power domain
    * - ``utilization.gpu``
      - %
      - Overall GPU utilization: the busiest engine on the device
@@ -509,6 +542,9 @@ Multi-char combos expand character-by-character (e.g. ``pu`` = POWER + TEMPERATU
    * - ``clocks.max.media`` (alias: ``clocks.max.video``)
      - MHz
      - Max media clock
+   * - ``clocks.max.memory`` (alias: ``clocks.max.mem``)
+     - MHz
+     - Max memory clock
    * - ``clocks.supported.graphics``
      - MHz
      - GPU core clocks the minimum and maximum of ``config --frequencyrange`` can be set
@@ -678,6 +714,9 @@ Multi-char combos expand character-by-character (e.g. ``pu`` = POWER + TEMPERATU
    * - ``fan.speed``
      - %
      - Fan speed percentage
+   * - ``addressing.mode``
+     - —
+     - Addressing mode: HMM when the device can access system allocator memory, None otherwise
    * - ``scheduler.mode``
      - —
      - Scheduler mode: timeout, timeslice or exclusive

@@ -172,6 +172,7 @@ xpu-smi updatefw --device [deviceId] -t FDO -f [imageFilePath]
 xpu-smi updatefw --device [deviceId] -t COMPOSITE -f [packageFilePath]
 xpu-smi updatefw --device [deviceId] -t COMPOSITE -f [packageFilePath] --fdo
 xpu-smi updatefw -t AMC -f [imageFilePath]
+xpu-smi updatefw --device [deviceId] -t AMC --set-svn
 </pre></div>
 </div>
 </section>
@@ -299,6 +300,23 @@ to the flash override device and nothing else. Without this option <code class="
 is left out, because it is a device recovery image.</p>
 </dd></dl>
 
+<dl class="std option">
+<dt class="sig sig-object std" id="cmdoption-set-svn">
+<span class="sig-name descname"><span class="pre">--set-svn</span></span><span class="sig-prename descclassname"></span><a class="headerlink" href="#cmdoption-set-svn" title="Link to this definition"></a></dt>
+<dd><p>Only valid with <code class="docutils literal notranslate"><span class="pre">-t</span> <span class="pre">AMC</span></code> and without <code class="docutils literal notranslate"><span class="pre">--file</span></code>. Commit the security
+revision number (SVN) of the AMC firmware that runs now: send the PLDM
+UpdateSecurityRevision command for every AMC component whose SVN is pending,
+as <code class="docutils literal notranslate"><span class="pre">xpu-smi</span> <span class="pre">discovery</span> <span class="pre">--device</span></code> shows under <strong>AMC Firmware SVN State</strong>. An
+AMC with nothing pending is left as it is. Committing the SVN cannot be
+undone: firmware with a lower SVN can no longer be installed, even with
+<code class="docutils literal notranslate"><span class="pre">--force</span></code>.</p>
+<p>New AMC firmware becomes active only after a system reset, so commit its SVN
+after that reset. While new firmware still waits for activation, nothing is
+committed and the command fails, as it would commit the SVN of the old
+firmware. <code class="docutils literal notranslate"><span class="pre">--set-svn</span></code> cannot be combined with <code class="docutils literal notranslate"><span class="pre">--force</span></code>. Without <code class="docutils literal notranslate"><span class="pre">-y</span></code>
+the command asks for confirmation.</p>
+</dd></dl>
+
 </section>
 <section id="amc-security-revision-number">
 <h2>AMC Security Revision Number<a class="headerlink" href="#amc-security-revision-number" title="Link to this heading"></a></h2>
@@ -316,6 +334,12 @@ that decides, so an update from AMC firmware without SVN control cannot delay
 the SVN of the new firmware. When the AMC reports SVN control but its firmware
 parameters cannot be read in full, the delay is requested for every component
 whose image supports it.</p>
+<p>The SVN of new AMC firmware is committed in three steps:</p>
+<div class="highlight-shell notranslate"><div class="highlight"><pre><span></span>xpu-smi<span class="w"> </span>updatefw<span class="w"> </span>--device<span class="w"> </span><span class="m">0</span><span class="w"> </span>-t<span class="w"> </span>AMC<span class="w"> </span>-f<span class="w"> </span>/path/to/amc_firmware.bin
+<span class="c1"># reset the system, which activates the new AMC firmware</span>
+xpu-smi<span class="w"> </span>updatefw<span class="w"> </span>--device<span class="w"> </span><span class="m">0</span><span class="w"> </span>-t<span class="w"> </span>AMC<span class="w"> </span>--set-svn
+</pre></div>
+</div>
 </section>
 <section id="examples">
 <h2>Examples<a class="headerlink" href="#examples" title="Link to this heading"></a></h2>
@@ -333,6 +357,11 @@ whose image supports it.</p>
 </div>
 <p>Update AMC firmware on all compatible devices:</p>
 <div class="highlight-shell notranslate"><div class="highlight"><pre><span></span>xpu-smi<span class="w"> </span>updatefw<span class="w"> </span>-t<span class="w"> </span>AMC<span class="w"> </span>-f<span class="w"> </span>/path/to/amc_firmware.bin
+</pre></div>
+</div>
+<p>Commit the security revision number of the AMC firmware device 0 runs, after the
+system reset that activated it:</p>
+<div class="highlight-shell notranslate"><div class="highlight"><pre><span></span>xpu-smi<span class="w"> </span>updatefw<span class="w"> </span>--device<span class="w"> </span><span class="m">0</span><span class="w"> </span>-t<span class="w"> </span>AMC<span class="w"> </span>--set-svn
 </pre></div>
 </div>
 <p>Force GFX firmware update even if up to date:</p>

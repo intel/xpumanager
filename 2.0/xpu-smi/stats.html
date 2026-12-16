@@ -112,6 +112,7 @@ document.addEventListener('DOMContentLoaded', function() {
 <li class="toctree-l2"><a class="reference internal" href="#synopsis">Synopsis</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#options">Options</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#output-metrics">Output Metrics</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#reading-the-statistics">Reading the Statistics</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#examples">Examples</a></li>
 </ul>
 </li>
@@ -212,9 +213,10 @@ correctable and uncorrectable error counters per category.</p>
 <span class="sig-name descname"><span class="pre">--list-offline-pages</span></span><span class="sig-prename descclassname"></span><a class="headerlink" href="#cmdoption-list-offline-pages" title="Link to this definition"></a></dt>
 <dd><p>List offline memory pages. This option is exclusive — no other stats are
 shown when it is used.</p>
-<p>Requires offline-page reporting support from the GPU and its driver. Where it
-is unavailable the command reports <code class="docutils literal notranslate"><span class="pre">Offline</span> <span class="pre">memory</span> <span class="pre">page</span> <span class="pre">reporting</span> <span class="pre">is</span> <span class="pre">not</span>
-<span class="pre">supported</span> <span class="pre">on</span> <span class="pre">this</span> <span class="pre">device</span> <span class="pre">or</span> <span class="pre">driver</span></code> and exits non-zero; with <code class="docutils literal notranslate"><span class="pre">-j</span></code> each
+<p>Requires offline-page reporting support from the GPU, its kernel driver and
+Level Zero. Where it is unavailable the command reports <code class="docutils literal notranslate"><span class="pre">Offline</span> <span class="pre">memory</span> <span class="pre">page</span>
+<span class="pre">reporting</span> <span class="pre">is</span> <span class="pre">not</span> <span class="pre">supported</span> <span class="pre">on</span> <span class="pre">this</span> <span class="pre">device</span> <span class="pre">or</span> <span class="pre">driver</span></code> once, with the Level
+Zero status code, and exits non-zero; with <code class="docutils literal notranslate"><span class="pre">-j</span></code> each
 device object carries <code class="docutils literal notranslate"><span class="pre">&quot;supported&quot;:</span> <span class="pre">false</span></code> together with <code class="docutils literal notranslate"><span class="pre">error</span></code> and
 <code class="docutils literal notranslate"><span class="pre">error_code</span></code> fields.</p>
 </dd></dl>
@@ -223,7 +225,8 @@ device object carries <code class="docutils literal notranslate"><span class="pr
 <dt class="sig sig-object std" id="cmdoption-samples">
 <span class="sig-name descname"><span class="pre">--samples</span></span><span class="sig-prename descclassname"> <span class="pre">&lt;count&gt;</span></span><a class="headerlink" href="#cmdoption-samples" title="Link to this definition"></a></dt>
 <dd><p>Number of samples to collect before computing the displayed statistics.
-Default: <code class="docutils literal notranslate"><span class="pre">2</span></code>.</p>
+Default: <code class="docutils literal notranslate"><span class="pre">2</span></code>. At least two sampling rounds are always taken, so
+<code class="docutils literal notranslate"><span class="pre">--samples</span> <span class="pre">1</span></code> also takes two; the <code class="docutils literal notranslate"><span class="pre">Samples</span></code> row shows the number taken.</p>
 </dd></dl>
 
 <dl class="std option">
@@ -247,20 +250,32 @@ Default: <code class="docutils literal notranslate"><span class="pre">2</span></
 </tr>
 </thead>
 <tbody>
-<tr class="row-even"><td><p>GPU Utilization (%)</p></td>
+<tr class="row-even"><td><p>Samples</p></td>
+<td><p>Device level; the number of sampling rounds taken and the <code class="docutils literal notranslate"><span class="pre">--interval</span></code>
+pause before each, e.g. <code class="docutils literal notranslate"><span class="pre">2</span> <span class="pre">(100</span> <span class="pre">ms</span> <span class="pre">interval)</span></code>. In JSON:
+<code class="docutils literal notranslate"><span class="pre">sampling.samples</span></code> and <code class="docutils literal notranslate"><span class="pre">sampling.interval_ms</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p>GPU Utilization (%)</p></td>
 <td><p>Busiest engine on the tile; device average for multi-tile</p></td>
 </tr>
-<tr class="row-odd"><td><p>Compute / Render / Media / Copy Engine Utilization (%)</p></td>
+<tr class="row-even"><td><p>Compute / Render / Media / Copy Engine Utilization (%)</p></td>
 <td><p>Per tile; averaged over the engines of that class</p></td>
 </tr>
-<tr class="row-even"><td><p>EU Array Active / Stall / Idle (%)</p></td>
+<tr class="row-odd"><td><p>EU Array Active / Stall / Idle (%)</p></td>
 <td><p>Per tile; shown with <code class="docutils literal notranslate"><span class="pre">-e</span></code></p></td>
 </tr>
-<tr class="row-odd"><td><p>GPU Power (W)</p></td>
+<tr class="row-even"><td><p>GPU Power (W)</p></td>
 <td><p>Per tile and device</p></td>
 </tr>
-<tr class="row-even"><td><p>GPU Frequency (MHz)</p></td>
+<tr class="row-odd"><td><p>GPU Frequency (MHz)</p></td>
 <td><p>Per tile and device</p></td>
+</tr>
+<tr class="row-even"><td><p>GPU Frequency Range (MHz)</p></td>
+<td><p>Per tile; the range the driver requests GPU clocks within, as
+<code class="docutils literal notranslate"><span class="pre">min</span> <span class="pre">-</span> <span class="pre">max</span></code>: the range <code class="docutils literal notranslate"><span class="pre">config</span> <span class="pre">--frequencyrange</span></code> sets, or the driver
+default. It is read, not sampled. In JSON:
+<code class="docutils literal notranslate"><span class="pre">frequency.gpu_frequency_range_mhz.tile_&lt;id&gt;</span></code> with <code class="docutils literal notranslate"><span class="pre">min</span></code> and <code class="docutils literal notranslate"><span class="pre">max</span></code>.
+A tile without a usable range has no line; <code class="docutils literal notranslate"><span class="pre">N/A</span></code> when no tile has one</p></td>
 </tr>
 <tr class="row-odd"><td><p>Media Frequency (MHz)</p></td>
 <td><p>Per tile and device</p></td>
@@ -308,6 +323,25 @@ package- or GPU-level power domain</p></td>
 </tr>
 </tbody>
 </table>
+</section>
+<section id="reading-the-statistics">
+<h2>Reading the Statistics<a class="headerlink" href="#reading-the-statistics" title="Link to this heading"></a></h2>
+<p>Most per-tile metrics are shown as <code class="docutils literal notranslate"><span class="pre">avg</span></code>, <code class="docutils literal notranslate"><span class="pre">min</span></code>, <code class="docutils literal notranslate"><span class="pre">max</span></code> and <code class="docutils literal notranslate"><span class="pre">current</span></code>:
+the average, lowest and highest of the values measured during this run, and the
+last one. Most metrics, such as power, clock and temperature, give one value
+per sampling round. Memory and PCIe throughput are measured between
+consecutive rounds, so they have one value fewer, and some values are measured
+once over the whole run. They describe this run only, not a limit of the
+device. With the default of two rounds 100 ms apart, a value that holds steady,
+such as the clock of an idle or fully loaded GPU, shows the same number four
+times, and so do memory and PCIe throughput; use <code class="docutils literal notranslate"><span class="pre">--samples</span></code> and
+<code class="docutils literal notranslate"><span class="pre">--interval</span></code> to measure over a longer window.</p>
+<p>In particular, the <code class="docutils literal notranslate"><span class="pre">min</span></code> and <code class="docutils literal notranslate"><span class="pre">max</span></code> of <code class="docutils literal notranslate"><span class="pre">GPU</span> <span class="pre">Frequency</span> <span class="pre">(MHz)</span></code> are the
+lowest and highest clock seen, not the frequency range. The range set with
+<code class="docutils literal notranslate"><span class="pre">xpu-smi</span> <span class="pre">config</span> <span class="pre">--frequencyrange</span></code>, or the driver default, is shown in the
+<code class="docutils literal notranslate"><span class="pre">GPU</span> <span class="pre">Frequency</span> <span class="pre">Range</span> <span class="pre">(MHz)</span></code> row below it. The driver requests clocks within
+that range, but the clock can be lower: 0 MHz when the GPU is idle and powered
+down, or less when it is held back by power or thermal limits.</p>
 </section>
 <section id="examples">
 <h2>Examples<a class="headerlink" href="#examples" title="Link to this heading"></a></h2>

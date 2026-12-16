@@ -394,13 +394,13 @@ never a zero and never an error: the remaining columns on the same row are still
 readings. The usual causes are:</p>
 <ul class="simple">
 <li><p><strong>The hardware does not expose the underlying channel.</strong> Power and energy are read per
-Level Zero power domain, and a device only reports the domains its driver exposes. A card
-whose <code class="docutils literal notranslate"><span class="pre">xe</span></code> hwmon interface exposes only <code class="docutils literal notranslate"><span class="pre">card</span></code> and <code class="docutils literal notranslate"><span class="pre">pkg</span></code> energy channels has no
-compute-domain channel for sysman to map to <code class="docutils literal notranslate"><span class="pre">ZES_POWER_DOMAIN_GPU</span></code>, so <code class="docutils literal notranslate"><span class="pre">power.draw.gpu</span></code>
-and <code class="docutils literal notranslate"><span class="pre">energy.consumed.gpu</span></code> read <code class="docutils literal notranslate"><span class="pre">N/A</span></code> while <code class="docutils literal notranslate"><span class="pre">power.draw</span></code> and <code class="docutils literal notranslate"><span class="pre">energy.consumed</span></code>
-(card domain) read normally. A missing power domain is reported once per run on stderr,
-naming the domains the device did enumerate, e.g. <code class="docutils literal notranslate"><span class="pre">Device</span> <span class="pre">exposes</span> <span class="pre">no</span> <span class="pre">GPU</span> <span class="pre">power</span> <span class="pre">domain</span>
-<span class="pre">(enumerated:</span> <span class="pre">Card,</span> <span class="pre">Package)</span></code>.</p></li>
+Level Zero power domain, and a device only reports the domains its driver exposes.
+<code class="docutils literal notranslate"><span class="pre">power.draw.gpu</span></code> and <code class="docutils literal notranslate"><span class="pre">energy.consumed.gpu</span></code> read the package domain
+(<code class="docutils literal notranslate"><span class="pre">ZES_POWER_DOMAIN_PACKAGE</span></code>), so on a device that enumerates several power domains but no
+package domain they read <code class="docutils literal notranslate"><span class="pre">N/A</span></code> while <code class="docutils literal notranslate"><span class="pre">power.draw</span></code> and <code class="docutils literal notranslate"><span class="pre">energy.consumed</span></code> (card domain)
+read normally; they do not fall back to <code class="docutils literal notranslate"><span class="pre">ZES_POWER_DOMAIN_GPU</span></code>. A missing power domain is
+reported once per run on stderr, naming the domains the device did enumerate, e.g.
+<code class="docutils literal notranslate"><span class="pre">Device</span> <span class="pre">exposes</span> <span class="pre">no</span> <span class="pre">Package</span> <span class="pre">power</span> <span class="pre">domain</span> <span class="pre">(enumerated:</span> <span class="pre">Card,</span> <span class="pre">GPU)</span></code>.</p></li>
 <li><p><strong>The counter needs privileges the process does not have.</strong> Engine busyness needs
 <code class="docutils literal notranslate"><span class="pre">CAP_PERFMON</span></code>; without it utilization reads <code class="docutils literal notranslate"><span class="pre">N/A</span></code> rather than <code class="docutils literal notranslate"><span class="pre">0</span></code>. On some devices
 the driver reads the temperature sensors only for root, so <code class="docutils literal notranslate"><span class="pre">temperature.gpu</span></code> and

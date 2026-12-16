@@ -122,7 +122,7 @@ Options
       * - 35
         - Kernel Version
       * - 36
-        - DRM Device
+        - DRM Device (Linux only)
       * - 37
         - Device Type
       * - 38
@@ -182,7 +182,7 @@ grouped and ordered as follows:
        OPROM Data Firmware Version (each OPROM image only when the device
        supports it)
    * - PCIe Information
-     - PCI BDF Address, DRM Device, PCI Slot, OAM Socket ID, PCIe Generation,
+     - PCI BDF Address, DRM Device (Linux only), PCI Slot, OAM Socket ID, PCIe Generation,
        PCIe Max Link Width, PCIe Max Bandwidth
    * - Memory Information
      - Memory Type, Memory Physical Size, Memory Physical Size (Bytes),
@@ -206,7 +206,8 @@ the AMC's security revision number (SVN), the lowest security revision of
 firmware it accepts, is at the level of the firmware it runs:
 
 * ``Pending``: the AMC reports a component whose SVN is not yet at that level,
-  so the AMC still accepts older firmware for it.
+  so the AMC still accepts older firmware for it. Commit it with
+  ``xpu-smi updatefw -d <deviceId> -t AMC --set-svn``.
 * ``Up to date``: nothing is pending.
 * ``Not supported``: the AMC does not support SVN update requests.
 * ``Unknown``: the AMC's firmware parameters could not be read in full, so a

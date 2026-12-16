@@ -323,7 +323,7 @@ of property IDs. Use <code class="docutils literal notranslate"><span class="pre
 <td><p>Kernel Version</p></td>
 </tr>
 <tr class="row-odd"><td><p>36</p></td>
-<td><p>DRM Device</p></td>
+<td><p>DRM Device (Linux only)</p></td>
 </tr>
 <tr class="row-even"><td><p>37</p></td>
 <td><p>Device Type</p></td>
@@ -410,7 +410,7 @@ OPROM Data Firmware Version (each OPROM image only when the device
 supports it)</p></td>
 </tr>
 <tr class="row-even"><td><p>PCIe Information</p></td>
-<td><p>PCI BDF Address, DRM Device, PCI Slot, OAM Socket ID, PCIe Generation,
+<td><p>PCI BDF Address, DRM Device (Linux only), PCI Slot, OAM Socket ID, PCIe Generation,
 PCIe Max Link Width, PCIe Max Bandwidth</p></td>
 </tr>
 <tr class="row-odd"><td><p>Memory Information</p></td>
@@ -438,7 +438,8 @@ the AMC’s security revision number (SVN), the lowest security revision of
 firmware it accepts, is at the level of the firmware it runs:</p>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">Pending</span></code>: the AMC reports a component whose SVN is not yet at that level,
-so the AMC still accepts older firmware for it.</p></li>
+so the AMC still accepts older firmware for it. Commit it with
+<code class="docutils literal notranslate"><span class="pre">xpu-smi</span> <span class="pre">updatefw</span> <span class="pre">-d</span> <span class="pre">&lt;deviceId&gt;</span> <span class="pre">-t</span> <span class="pre">AMC</span> <span class="pre">--set-svn</span></code>.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">Up</span> <span class="pre">to</span> <span class="pre">date</span></code>: nothing is pending.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">Not</span> <span class="pre">supported</span></code>: the AMC does not support SVN update requests.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">Unknown</span></code>: the AMC’s firmware parameters could not be read in full, so a

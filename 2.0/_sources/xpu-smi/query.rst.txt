@@ -89,7 +89,7 @@ PCI part of the report, and memory utilization appears under both ``MEMORY`` and
      - Report content
    * - ``IDENTITY``
      - Product name and brand, stepping, index, DRM minor number, serial number, UUID, GFX
-       firmware version, board part number, device state, persistence mode, whether the device is a physical or
+       firmware version, board part number, device state, persistence mode, addressing mode, whether the device is a physical or
        an SR-IOV virtual function, the recovery action it needs, and the PCI address
    * - ``MEMORY``
      - Memory total, used and free, memory type, number of channels and bus width, and memory
@@ -133,7 +133,7 @@ PCI part of the report, and memory utilization appears under both ``MEMORY`` and
 Sample Output
 -------------
 
-From an Intel Arc B580 run by a non-root user.
+From an Intel Arc B580.
 
 .. code-block:: text
 
@@ -160,6 +160,7 @@ From an Intel Arc B580 run by a non-root user.
            Peer Type                         : Direct Connected
        Device State                          : normal
        Persistence Mode                      : Disabled
+       Addressing Mode                       : HMM
        GPU Virtualization Mode
            Virtualization Mode               : physical
            Enabled VFs                       : 0
@@ -236,10 +237,7 @@ From an Intel Arc B580 run by a non-root user.
        GPU Power Readings
            Average Power Draw                : 59.34 W
            Instantaneous Power Draw          : 68.62 W
-           GPU Domain Power Draw             : 0.06 W
            Current Power Limit               : 380.00 W
-           Peak Power Limit                  : 380.00 W
-           Memory Power Draw                 : 8.38 W
        Clocks
            Graphics                          : 400 MHz
            Memory                            : 9500 MHz
@@ -248,6 +246,7 @@ From an Intel Arc B580 run by a non-root user.
            Graphics                          : 400 MHz
        Max Clocks
            Graphics                          : 2850 MHz
+           Memory                            : 9500 MHz
            Media                             : 1500 MHz
        Processes
            None
@@ -425,6 +424,17 @@ Identity
        or ``dump``) sets the standby mode to ``never`` while it runs, then restores the earlier
        mode on exit. While such a command runs, another ``xpu-smi`` process reports ``Enabled``,
        and a standby mode changed in the meantime is overwritten when the command exits.
+   * - Addressing Mode
+
+       ``addressing_mode``
+     - Section: ``IDENTITY``
+
+       Source: ``addressing.mode``
+     - How the device addresses system memory, from the ``sharedSystemAllocCapabilities`` that the
+       Level Zero ``zeDeviceGetMemoryAccessProperties()`` reports. ``HMM`` when any of the ``RW``,
+       ``ATOMIC``, ``CONCURRENT`` or ``CONCURRENT_ATOMIC`` capabilities is set: the device can access
+       memory from the system allocator (``malloc``, ``new``, ``mmap``) through heterogeneous memory
+       management. ``None`` when none is set.
    * - GPU Virtualization Mode > Virtualization Mode
 
        ``gpu_virtualization_mode.virtualization_mode``
@@ -1249,15 +1259,6 @@ Power and clocks
 
        Source: ``power.draw.instant``
      - Card power at one moment, as the driver reports it (``zesPowerGetUsage``). Needs a runtime and loader that support it; on CRI it comes from telemetry, which needs root.
-   * - GPU Power Readings > GPU Domain Power Draw
-
-       ``gpu_power_readings.gpu_domain_power_draw``
-     - Section: ``POWER``
-
-       Unit: W
-
-       Source: ``power.draw.gpu``
-     - The GPU power domain's share, averaged over the sampling window.
    * - GPU Power Readings > Current Power Limit
 
        ``gpu_power_readings.current_power_limit``
@@ -1266,25 +1267,16 @@ Power and clocks
        Unit: W
 
        Source: ``power.limit``
-     - Power limit in force: the sustained limit, or the burst or peak limit on a device without one.
-   * - GPU Power Readings > Burst Power Limit
+     - Power limit in force, as ``zesPowerGetLimitsExt2()`` reports it for the first device-level power domain with a limit above 0. Where the driver does not support that call, the card domain's sustained limit from ``zesPowerGetLimitsExt()``, or its burst limit on a device without one.
+   * - GPU Power Readings > Requested Power Limit
 
-       ``gpu_power_readings.burst_power_limit``
+       ``gpu_power_readings.requested_power_limit``
      - Section: ``POWER``
 
        Unit: W
 
-       Source: ``power.limit.burst``
-     - Burst power limit (PL2), on devices that report one.
-   * - GPU Power Readings > Peak Power Limit
-
-       ``gpu_power_readings.peak_power_limit``
-     - Section: ``POWER``
-
-       Unit: W
-
-       Source: ``power.limit.peak``
-     - Peak power limit (PL4), on devices that report one. Current Power Limit shows it on a device with no sustained or burst limit.
+       Source: ``power.limit.requested``
+     - Requested power limit, read the same way as Current Power Limit: from ``zesPowerGetLimitsExt2()``, or from ``zesPowerGetLimitsExt()`` where the driver does not support that call. Printed where the driver supplies it; ``--verbose`` prints ``Not Supported`` where it says the device does not.
    * - GPU Power Readings > Default Power Limit
 
        ``gpu_power_readings.default_power_limit``
@@ -1312,15 +1304,6 @@ Power and clocks
 
        Source: ``power.max_limit``
      - Highest power limit that can be set. Printed where the driver supplies it; ``--verbose`` prints ``Not Supported`` where it says the device does not.
-   * - GPU Power Readings > Memory Power Draw
-
-       ``gpu_power_readings.memory_power_draw``
-     - Section: ``POWER``
-
-       Unit: W
-
-       Source: ``power.draw.memory.instant``
-     - Memory power domain at one moment, on devices with one (the B580 has one; CRI does not).
    * - Clocks > Graphics
 
        ``clocks.graphics``
@@ -1366,6 +1349,15 @@ Power and clocks
 
        Source: ``clocks.max.graphics``
      - Highest GPU core clock the device supports.
+   * - Max Clocks > Memory
+
+       ``max_clocks.memory``
+     - Section: ``CLOCK``
+
+       Unit: MHz
+
+       Source: ``clocks.max.memory``
+     - Highest memory clock the device supports. Not printed when the driver does not report it, which needs a Level Zero runtime and KMD that expose the memory domain's maximum frequency.
    * - Max Clocks > Media
 
        ``max_clocks.media``
@@ -1454,13 +1446,16 @@ Reading the Report
   PCI Express capability, which needs root. All of these are Linux only, and left out where the
   device or OS does not report them.
 - Fan Speed, the Performance Factors, Throttled Time, PCIe Replays Since Reset, ECC Mode >
-  Pending, the default, minimum and maximum power limits and Memory Power Draw come from Level
+  Pending, and the default, minimum and maximum power limits come from Level
   Zero calls that many drivers do not implement; CRI's driver supplies none of them. They are
   printed where the driver supplies a value, and with ``--verbose`` otherwise.
-- GPU Power Readings: Average Power Draw is the card's draw over the window, Instantaneous Power
-  Draw the driver's reading at one moment, and GPU Domain Power Draw the GPU domain's share.
-  Current Power Limit is the sustained limit, or the burst or peak limit on a device without
-  one; the burst and peak limits are listed on devices that report them.
+- GPU Power Readings: Average Power Draw is the card's draw over the window, and Instantaneous
+  Power Draw the driver's reading at one moment. Current Power Limit and Requested Power Limit
+  come from ``zesPowerGetLimitsExt2()``; where the driver does not support it, they are the
+  sustained limit, or the burst limit on a device without one. The package and memory draw and
+  the burst and peak limits are not in the report; ``--query-gpu`` reads them as
+  ``power.draw.gpu``, ``power.draw.memory.instant``, ``power.limit.burst`` and
+  ``power.limit.peak``.
 - BAR Memory is the device's largest memory BAR, through which the host reaches device memory.
   Resizable BAR says whether it was resized; the driver reads that from PCI configuration space.
 - FB Memory Usage: Reserved is memory the driver keeps back (installed size minus Total). Used

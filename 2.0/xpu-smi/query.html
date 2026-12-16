@@ -278,7 +278,7 @@ PCI part of the report, and memory utilization appears under both <code class="d
 <tbody>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">IDENTITY</span></code></p></td>
 <td><p>Product name and brand, stepping, index, DRM minor number, serial number, UUID, GFX
-firmware version, board part number, device state, persistence mode, whether the device is a physical or
+firmware version, board part number, device state, persistence mode, addressing mode, whether the device is a physical or
 an SR-IOV virtual function, the recovery action it needs, and the PCI address</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">MEMORY</span></code></p></td>
@@ -338,7 +338,7 @@ set, so it has no list. Printed only when named</p></td>
 </section>
 <section id="sample-output">
 <h2>Sample Output<a class="headerlink" href="#sample-output" title="Link to this heading"></a></h2>
-<p>From an Intel Arc B580 run by a non-root user.</p>
+<p>From an Intel Arc B580.</p>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span>==============XPU-SMI LOG==============
 
 Timestamp                                 : 2026-10-23T14:50:00Z
@@ -362,6 +362,7 @@ GPU 0000:03:00.0
         Peer Type                         : Direct Connected
     Device State                          : normal
     Persistence Mode                      : Disabled
+    Addressing Mode                       : HMM
     GPU Virtualization Mode
         Virtualization Mode               : physical
         Enabled VFs                       : 0
@@ -438,10 +439,7 @@ GPU 0000:03:00.0
     GPU Power Readings
         Average Power Draw                : 59.34 W
         Instantaneous Power Draw          : 68.62 W
-        GPU Domain Power Draw             : 0.06 W
         Current Power Limit               : 380.00 W
-        Peak Power Limit                  : 380.00 W
-        Memory Power Draw                 : 8.38 W
     Clocks
         Graphics                          : 400 MHz
         Memory                            : 9500 MHz
@@ -450,6 +448,7 @@ GPU 0000:03:00.0
         Graphics                          : 400 MHz
     Max Clocks
         Graphics                          : 2850 MHz
+        Memory                            : 9500 MHz
         Media                             : 1500 MHz
     Processes
         None
@@ -657,7 +656,19 @@ mode on exit. While such a command runs, another <code class="docutils literal n
 and a standby mode changed in the meantime is overwritten when the command exits.</p>
 </td>
 </tr>
-<tr class="row-even"><td><p>GPU Virtualization Mode &gt; Virtualization Mode</p>
+<tr class="row-even"><td><p>Addressing Mode</p>
+<p><code class="docutils literal notranslate"><span class="pre">addressing_mode</span></code></p>
+</td>
+<td><p>Section: <code class="docutils literal notranslate"><span class="pre">IDENTITY</span></code></p>
+<p>Source: <code class="docutils literal notranslate"><span class="pre">addressing.mode</span></code></p>
+</td>
+<td><p>How the device addresses system memory, from the <code class="docutils literal notranslate"><span class="pre">sharedSystemAllocCapabilities</span></code> that the
+Level Zero <code class="docutils literal notranslate"><span class="pre">zeDeviceGetMemoryAccessProperties()</span></code> reports. <code class="docutils literal notranslate"><span class="pre">HMM</span></code> when any of the <code class="docutils literal notranslate"><span class="pre">RW</span></code>,
+<code class="docutils literal notranslate"><span class="pre">ATOMIC</span></code>, <code class="docutils literal notranslate"><span class="pre">CONCURRENT</span></code> or <code class="docutils literal notranslate"><span class="pre">CONCURRENT_ATOMIC</span></code> capabilities is set: the device can access
+memory from the system allocator (<code class="docutils literal notranslate"><span class="pre">malloc</span></code>, <code class="docutils literal notranslate"><span class="pre">new</span></code>, <code class="docutils literal notranslate"><span class="pre">mmap</span></code>) through heterogeneous memory
+management. <code class="docutils literal notranslate"><span class="pre">None</span></code> when none is set.</p></td>
+</tr>
+<tr class="row-odd"><td><p>GPU Virtualization Mode &gt; Virtualization Mode</p>
 <p><code class="docutils literal notranslate"><span class="pre">gpu_virtualization_mode.virtualization_mode</span></code></p>
 </td>
 <td><p>Section: <code class="docutils literal notranslate"><span class="pre">IDENTITY</span></code></p>
@@ -665,7 +676,7 @@ and a standby mode changed in the meantime is overwritten when the command exits
 </td>
 <td><p><code class="docutils literal notranslate"><span class="pre">physical</span></code> for a physical function, <code class="docutils literal notranslate"><span class="pre">virtual</span></code> for an SR-IOV virtual function.</p></td>
 </tr>
-<tr class="row-odd"><td><p>GPU Virtualization Mode &gt; Enabled VFs</p>
+<tr class="row-even"><td><p>GPU Virtualization Mode &gt; Enabled VFs</p>
 <p><code class="docutils literal notranslate"><span class="pre">gpu_virtualization_mode.enabled_vfs</span></code></p>
 </td>
 <td><p>Section: <code class="docutils literal notranslate"><span class="pre">IDENTITY</span></code></p>
@@ -673,7 +684,7 @@ and a standby mode changed in the meantime is overwritten when the command exits
 </td>
 <td><p>SR-IOV virtual functions enabled on the physical function. Left out where the device or driver does not support SR-IOV.</p></td>
 </tr>
-<tr class="row-even"><td><p>GPU Recovery Action</p>
+<tr class="row-odd"><td><p>GPU Recovery Action</p>
 <p><code class="docutils literal notranslate"><span class="pre">gpu_recovery_action</span></code></p>
 </td>
 <td><p>Section: <code class="docutils literal notranslate"><span class="pre">IDENTITY</span></code></p>
@@ -681,11 +692,11 @@ and a standby mode changed in the meantime is overwritten when the command exits
 </td>
 <td><p>What the driver says the device needs to keep working: <code class="docutils literal notranslate"><span class="pre">None</span></code>, <code class="docutils literal notranslate"><span class="pre">Reset</span></code> (for example a wedged device) or <code class="docutils literal notranslate"><span class="pre">Reset</span> <span class="pre">to</span> <span class="pre">repair</span></code>. A device whose state is not normal shows the action that state needs instead, see <a class="reference internal" href="#query-device-states"><span class="std std-ref">device states</span></a>.</p></td>
 </tr>
-<tr class="row-odd"><td><p>Row</p></td>
+<tr class="row-even"><td><p>Row</p></td>
 <td><p>Details</p></td>
 <td><p>Meaning</p></td>
 </tr>
-<tr class="row-even"><td><p>PCI &gt; Bus</p>
+<tr class="row-odd"><td><p>PCI &gt; Bus</p>
 <p><code class="docutils literal notranslate"><span class="pre">pci.bus</span></code></p>
 </td>
 <td><p>Section: <code class="docutils literal notranslate"><span class="pre">IDENTITY</span></code>, <code class="docutils literal notranslate"><span class="pre">PCI</span></code></p>
@@ -693,7 +704,7 @@ and a standby mode changed in the meantime is overwritten when the command exits
 </td>
 <td><p>Bus number of the PCI address, in hex.</p></td>
 </tr>
-<tr class="row-odd"><td><p>PCI &gt; Device</p>
+<tr class="row-even"><td><p>PCI &gt; Device</p>
 <p><code class="docutils literal notranslate"><span class="pre">pci.device</span></code></p>
 </td>
 <td><p>Section: <code class="docutils literal notranslate"><span class="pre">IDENTITY</span></code>, <code class="docutils literal notranslate"><span class="pre">PCI</span></code></p>
@@ -701,7 +712,7 @@ and a standby mode changed in the meantime is overwritten when the command exits
 </td>
 <td><p>Device number of the PCI address, in hex.</p></td>
 </tr>
-<tr class="row-even"><td><p>PCI &gt; Domain</p>
+<tr class="row-odd"><td><p>PCI &gt; Domain</p>
 <p><code class="docutils literal notranslate"><span class="pre">pci.domain</span></code></p>
 </td>
 <td><p>Section: <code class="docutils literal notranslate"><span class="pre">IDENTITY</span></code>, <code class="docutils literal notranslate"><span class="pre">PCI</span></code></p>
@@ -709,7 +720,7 @@ and a standby mode changed in the meantime is overwritten when the command exits
 </td>
 <td><p>Domain of the PCI address, in hex.</p></td>
 </tr>
-<tr class="row-odd"><td><p>PCI &gt; Base Classcode</p>
+<tr class="row-even"><td><p>PCI &gt; Base Classcode</p>
 <p><code class="docutils literal notranslate"><span class="pre">pci.base_classcode</span></code></p>
 </td>
 <td><p>Section: <code class="docutils literal notranslate"><span class="pre">PCI</span></code></p>
@@ -717,7 +728,7 @@ and a standby mode changed in the meantime is overwritten when the command exits
 </td>
 <td><p>PCI base class, in hex: <code class="docutils literal notranslate"><span class="pre">0x03</span></code> display controller, <code class="docutils literal notranslate"><span class="pre">0x12</span></code> processing accelerator.</p></td>
 </tr>
-<tr class="row-even"><td><p>PCI &gt; Sub Classcode</p>
+<tr class="row-odd"><td><p>PCI &gt; Sub Classcode</p>
 <p><code class="docutils literal notranslate"><span class="pre">pci.sub_classcode</span></code></p>
 </td>
 <td><p>Section: <code class="docutils literal notranslate"><span class="pre">PCI</span></code></p>
@@ -725,7 +736,7 @@ and a standby mode changed in the meantime is overwritten when the command exits
 </td>
 <td><p>PCI subclass, in hex.</p></td>
 </tr>
-<tr class="row-odd"><td><p>PCI &gt; Device Id</p>
+<tr class="row-even"><td><p>PCI &gt; Device Id</p>
 <p><code class="docutils literal notranslate"><span class="pre">pci.device_id</span></code></p>
 </td>
 <td><p>Section: <code class="docutils literal notranslate"><span class="pre">IDENTITY</span></code>, <code class="docutils literal notranslate"><span class="pre">PCI</span></code></p>
@@ -733,7 +744,7 @@ and a standby mode changed in the meantime is overwritten when the command exits
 </td>
 <td><p>PCI device ID, in hex.</p></td>
 </tr>
-<tr class="row-even"><td><p>PCI &gt; Bus Id</p>
+<tr class="row-odd"><td><p>PCI &gt; Bus Id</p>
 <p><code class="docutils literal notranslate"><span class="pre">pci.bus_id</span></code></p>
 </td>
 <td><p>Section: <code class="docutils literal notranslate"><span class="pre">IDENTITY</span></code>, <code class="docutils literal notranslate"><span class="pre">PCI</span></code></p>
@@ -741,7 +752,7 @@ and a standby mode changed in the meantime is overwritten when the command exits
 </td>
 <td><p>Full PCI address, <code class="docutils literal notranslate"><span class="pre">DDDD:BB:DD.F</span></code>.</p></td>
 </tr>
-<tr class="row-odd"><td><p>PCI &gt; Sub System Id</p>
+<tr class="row-even"><td><p>PCI &gt; Sub System Id</p>
 <p><code class="docutils literal notranslate"><span class="pre">pci.sub_system_id</span></code></p>
 </td>
 <td><p>Section: <code class="docutils literal notranslate"><span class="pre">IDENTITY</span></code>, <code class="docutils literal notranslate"><span class="pre">PCI</span></code></p>
@@ -749,7 +760,7 @@ and a standby mode changed in the meantime is overwritten when the command exits
 </td>
 <td><p>PCI subsystem device ID, in hex. <code class="docutils literal notranslate"><span class="pre">N/A</span></code> on Windows.</p></td>
 </tr>
-<tr class="row-even"><td><p>PCI &gt; GPU Link Info &gt; PCIe Generation &gt; Max</p>
+<tr class="row-odd"><td><p>PCI &gt; GPU Link Info &gt; PCIe Generation &gt; Max</p>
 <p><code class="docutils literal notranslate"><span class="pre">pci.gpu_link_info.pcie_generation.max</span></code></p>
 </td>
 <td><p>Section: <code class="docutils literal notranslate"><span class="pre">PCI</span></code></p>
@@ -757,7 +768,7 @@ and a standby mode changed in the meantime is overwritten when the command exits
 </td>
 <td><p>Highest PCIe generation the link supports. The driver reads it from PCI configuration space, which needs <code class="docutils literal notranslate"><span class="pre">CAP_SYS_ADMIN</span></code>; <code class="docutils literal notranslate"><span class="pre">N/A</span></code> when the driver does not know it.</p></td>
 </tr>
-<tr class="row-odd"><td><p>PCI &gt; GPU Link Info &gt; PCIe Generation &gt; Current</p>
+<tr class="row-even"><td><p>PCI &gt; GPU Link Info &gt; PCIe Generation &gt; Current</p>
 <p><code class="docutils literal notranslate"><span class="pre">pci.gpu_link_info.pcie_generation.current</span></code></p>
 </td>
 <td><p>Section: <code class="docutils literal notranslate"><span class="pre">PCI</span></code></p>
@@ -765,7 +776,7 @@ and a standby mode changed in the meantime is overwritten when the command exits
 </td>
 <td><p>PCIe generation the link runs at now. Needs <code class="docutils literal notranslate"><span class="pre">CAP_SYS_ADMIN</span></code>, as Max does.</p></td>
 </tr>
-<tr class="row-even"><td><p>PCI &gt; GPU Link Info &gt; PCIe Generation &gt; Host Max</p>
+<tr class="row-odd"><td><p>PCI &gt; GPU Link Info &gt; PCIe Generation &gt; Host Max</p>
 <p><code class="docutils literal notranslate"><span class="pre">pci.gpu_link_info.pcie_generation.host_max</span></code></p>
 </td>
 <td><p>Section: <code class="docutils literal notranslate"><span class="pre">PCI</span></code></p>
@@ -773,7 +784,7 @@ and a standby mode changed in the meantime is overwritten when the command exits
 </td>
 <td><p>Maximum PCIe generation of the root port the device is under, the CPU end of the path (Linux sysfs). A switch in between can limit the link further.</p></td>
 </tr>
-<tr class="row-odd"><td><p>PCI &gt; GPU Link Info &gt; Link Width &gt; Max</p>
+<tr class="row-even"><td><p>PCI &gt; GPU Link Info &gt; Link Width &gt; Max</p>
 <p><code class="docutils literal notranslate"><span class="pre">pci.gpu_link_info.link_width.max</span></code></p>
 </td>
 <td><p>Section: <code class="docutils literal notranslate"><span class="pre">PCI</span></code></p>
@@ -781,7 +792,7 @@ and a standby mode changed in the meantime is overwritten when the command exits
 </td>
 <td><p>Widest the link can be, in lanes. Needs <code class="docutils literal notranslate"><span class="pre">CAP_SYS_ADMIN</span></code>, as the generation does.</p></td>
 </tr>
-<tr class="row-even"><td><p>PCI &gt; GPU Link Info &gt; Link Width &gt; Current</p>
+<tr class="row-odd"><td><p>PCI &gt; GPU Link Info &gt; Link Width &gt; Current</p>
 <p><code class="docutils literal notranslate"><span class="pre">pci.gpu_link_info.link_width.current</span></code></p>
 </td>
 <td><p>Section: <code class="docutils literal notranslate"><span class="pre">PCI</span></code></p>
@@ -789,7 +800,7 @@ and a standby mode changed in the meantime is overwritten when the command exits
 </td>
 <td><p>Lanes the link uses now.</p></td>
 </tr>
-<tr class="row-odd"><td><p>PCI &gt; GPU Link Info &gt; Link Width &gt; Host Max</p>
+<tr class="row-even"><td><p>PCI &gt; GPU Link Info &gt; Link Width &gt; Host Max</p>
 <p><code class="docutils literal notranslate"><span class="pre">pci.gpu_link_info.link_width.host_max</span></code></p>
 </td>
 <td><p>Section: <code class="docutils literal notranslate"><span class="pre">PCI</span></code></p>
@@ -797,7 +808,7 @@ and a standby mode changed in the meantime is overwritten when the command exits
 </td>
 <td><p>Maximum PCIe link width of the root port the device is under (Linux sysfs).</p></td>
 </tr>
-<tr class="row-even"><td><p>PCI &gt; Tx Throughput</p>
+<tr class="row-odd"><td><p>PCI &gt; Tx Throughput</p>
 <p><code class="docutils literal notranslate"><span class="pre">pci.tx_throughput</span></code></p>
 </td>
 <td><p>Section: <code class="docutils literal notranslate"><span class="pre">PCI</span></code></p>
@@ -806,7 +817,7 @@ and a standby mode changed in the meantime is overwritten when the command exits
 </td>
 <td><p>Data the device sent over PCIe, averaged over the sampling window. <code class="docutils literal notranslate"><span class="pre">0</span></code> on an idle link; <code class="docutils literal notranslate"><span class="pre">N/A</span></code> when the driver cannot read the PCIe counters.</p></td>
 </tr>
-<tr class="row-odd"><td><p>PCI &gt; Rx Throughput</p>
+<tr class="row-even"><td><p>PCI &gt; Rx Throughput</p>
 <p><code class="docutils literal notranslate"><span class="pre">pci.rx_throughput</span></code></p>
 </td>
 <td><p>Section: <code class="docutils literal notranslate"><span class="pre">PCI</span></code></p>
@@ -815,7 +826,7 @@ and a standby mode changed in the meantime is overwritten when the command exits
 </td>
 <td><p>Data the device received over PCIe, as for Tx Throughput.</p></td>
 </tr>
-<tr class="row-even"><td><p>PCI &gt; Atomic Caps Inbound</p>
+<tr class="row-odd"><td><p>PCI &gt; Atomic Caps Inbound</p>
 <p><code class="docutils literal notranslate"><span class="pre">pci.atomic_caps_inbound</span></code></p>
 </td>
 <td><p>Section: <code class="docutils literal notranslate"><span class="pre">PCI</span></code></p>
@@ -823,7 +834,7 @@ and a standby mode changed in the meantime is overwritten when the command exits
 </td>
 <td><p>PCIe AtomicOp requests the device completes, from Device Capabilities 2: e.g. <code class="docutils literal notranslate"><span class="pre">FETCHADD_32</span> <span class="pre">SWAP_32</span> <span class="pre">CAS_32</span></code>, or <code class="docutils literal notranslate"><span class="pre">None</span></code>. Reading it needs <code class="docutils literal notranslate"><span class="pre">CAP_SYS_ADMIN</span></code> (Linux).</p></td>
 </tr>
-<tr class="row-odd"><td><p>PCI &gt; Replays Since Reset</p>
+<tr class="row-even"><td><p>PCI &gt; Replays Since Reset</p>
 <p><code class="docutils literal notranslate"><span class="pre">pci.replays_since_reset</span></code></p>
 </td>
 <td><p>Section: <code class="docutils literal notranslate"><span class="pre">PCI</span></code></p>
@@ -831,7 +842,7 @@ and a standby mode changed in the meantime is overwritten when the command exits
 </td>
 <td><p>PCIe replays since the last reset, from Level Zero. Printed where the driver supplies it; <code class="docutils literal notranslate"><span class="pre">--verbose</span></code> prints <code class="docutils literal notranslate"><span class="pre">Not</span> <span class="pre">Supported</span></code> where it says the device does not. CRI’s driver has no replay counter; the PCIe Errors rows are the Linux alternative.</p></td>
 </tr>
-<tr class="row-even"><td><p>PCI &gt; Atomic Requests</p>
+<tr class="row-odd"><td><p>PCI &gt; Atomic Requests</p>
 <p><code class="docutils literal notranslate"><span class="pre">pci.atomic_requests</span></code></p>
 </td>
 <td><p>Section: <code class="docutils literal notranslate"><span class="pre">PCI</span></code></p>
@@ -1591,41 +1602,23 @@ cannot read the sensor, which on some devices needs root.</p></td>
 </td>
 <td><p>Card power at one moment, as the driver reports it (<code class="docutils literal notranslate"><span class="pre">zesPowerGetUsage</span></code>). Needs a runtime and loader that support it; on CRI it comes from telemetry, which needs root.</p></td>
 </tr>
-<tr class="row-even"><td><p>GPU Power Readings &gt; GPU Domain Power Draw</p>
-<p><code class="docutils literal notranslate"><span class="pre">gpu_power_readings.gpu_domain_power_draw</span></code></p>
-</td>
-<td><p>Section: <code class="docutils literal notranslate"><span class="pre">POWER</span></code></p>
-<p>Unit: W</p>
-<p>Source: <code class="docutils literal notranslate"><span class="pre">power.draw.gpu</span></code></p>
-</td>
-<td><p>The GPU power domain’s share, averaged over the sampling window.</p></td>
-</tr>
-<tr class="row-odd"><td><p>GPU Power Readings &gt; Current Power Limit</p>
+<tr class="row-even"><td><p>GPU Power Readings &gt; Current Power Limit</p>
 <p><code class="docutils literal notranslate"><span class="pre">gpu_power_readings.current_power_limit</span></code></p>
 </td>
 <td><p>Section: <code class="docutils literal notranslate"><span class="pre">POWER</span></code></p>
 <p>Unit: W</p>
 <p>Source: <code class="docutils literal notranslate"><span class="pre">power.limit</span></code></p>
 </td>
-<td><p>Power limit in force: the sustained limit, or the burst or peak limit on a device without one.</p></td>
+<td><p>Power limit in force, as <code class="docutils literal notranslate"><span class="pre">zesPowerGetLimitsExt2()</span></code> reports it for the first device-level power domain with a limit above 0. Where the driver does not support that call, the card domain’s sustained limit from <code class="docutils literal notranslate"><span class="pre">zesPowerGetLimitsExt()</span></code>, or its burst limit on a device without one.</p></td>
 </tr>
-<tr class="row-even"><td><p>GPU Power Readings &gt; Burst Power Limit</p>
-<p><code class="docutils literal notranslate"><span class="pre">gpu_power_readings.burst_power_limit</span></code></p>
+<tr class="row-odd"><td><p>GPU Power Readings &gt; Requested Power Limit</p>
+<p><code class="docutils literal notranslate"><span class="pre">gpu_power_readings.requested_power_limit</span></code></p>
 </td>
 <td><p>Section: <code class="docutils literal notranslate"><span class="pre">POWER</span></code></p>
 <p>Unit: W</p>
-<p>Source: <code class="docutils literal notranslate"><span class="pre">power.limit.burst</span></code></p>
+<p>Source: <code class="docutils literal notranslate"><span class="pre">power.limit.requested</span></code></p>
 </td>
-<td><p>Burst power limit (PL2), on devices that report one.</p></td>
-</tr>
-<tr class="row-odd"><td><p>GPU Power Readings &gt; Peak Power Limit</p>
-<p><code class="docutils literal notranslate"><span class="pre">gpu_power_readings.peak_power_limit</span></code></p>
-</td>
-<td><p>Section: <code class="docutils literal notranslate"><span class="pre">POWER</span></code></p>
-<p>Unit: W</p>
-<p>Source: <code class="docutils literal notranslate"><span class="pre">power.limit.peak</span></code></p>
-</td>
-<td><p>Peak power limit (PL4), on devices that report one. Current Power Limit shows it on a device with no sustained or burst limit.</p></td>
+<td><p>Requested power limit, read the same way as Current Power Limit: from <code class="docutils literal notranslate"><span class="pre">zesPowerGetLimitsExt2()</span></code>, or from <code class="docutils literal notranslate"><span class="pre">zesPowerGetLimitsExt()</span></code> where the driver does not support that call. Printed where the driver supplies it; <code class="docutils literal notranslate"><span class="pre">--verbose</span></code> prints <code class="docutils literal notranslate"><span class="pre">Not</span> <span class="pre">Supported</span></code> where it says the device does not.</p></td>
 </tr>
 <tr class="row-even"><td><p>GPU Power Readings &gt; Default Power Limit</p>
 <p><code class="docutils literal notranslate"><span class="pre">gpu_power_readings.default_power_limit</span></code></p>
@@ -1654,16 +1647,7 @@ cannot read the sensor, which on some devices needs root.</p></td>
 </td>
 <td><p>Highest power limit that can be set. Printed where the driver supplies it; <code class="docutils literal notranslate"><span class="pre">--verbose</span></code> prints <code class="docutils literal notranslate"><span class="pre">Not</span> <span class="pre">Supported</span></code> where it says the device does not.</p></td>
 </tr>
-<tr class="row-odd"><td><p>GPU Power Readings &gt; Memory Power Draw</p>
-<p><code class="docutils literal notranslate"><span class="pre">gpu_power_readings.memory_power_draw</span></code></p>
-</td>
-<td><p>Section: <code class="docutils literal notranslate"><span class="pre">POWER</span></code></p>
-<p>Unit: W</p>
-<p>Source: <code class="docutils literal notranslate"><span class="pre">power.draw.memory.instant</span></code></p>
-</td>
-<td><p>Memory power domain at one moment, on devices with one (the B580 has one; CRI does not).</p></td>
-</tr>
-<tr class="row-even"><td><p>Clocks &gt; Graphics</p>
+<tr class="row-odd"><td><p>Clocks &gt; Graphics</p>
 <p><code class="docutils literal notranslate"><span class="pre">clocks.graphics</span></code></p>
 </td>
 <td><p>Section: <code class="docutils literal notranslate"><span class="pre">CLOCK</span></code></p>
@@ -1672,7 +1656,7 @@ cannot read the sensor, which on some devices needs root.</p></td>
 </td>
 <td><p>Current GPU core clock.</p></td>
 </tr>
-<tr class="row-odd"><td><p>Clocks &gt; Memory</p>
+<tr class="row-even"><td><p>Clocks &gt; Memory</p>
 <p><code class="docutils literal notranslate"><span class="pre">clocks.memory</span></code></p>
 </td>
 <td><p>Section: <code class="docutils literal notranslate"><span class="pre">CLOCK</span></code></p>
@@ -1681,7 +1665,7 @@ cannot read the sensor, which on some devices needs root.</p></td>
 </td>
 <td><p>Current memory clock. <code class="docutils literal notranslate"><span class="pre">N/A</span></code> when the driver does not know it, including a reading of 0 MHz, as on CRI.</p></td>
 </tr>
-<tr class="row-even"><td><p>Clocks &gt; Media</p>
+<tr class="row-odd"><td><p>Clocks &gt; Media</p>
 <p><code class="docutils literal notranslate"><span class="pre">clocks.media</span></code></p>
 </td>
 <td><p>Section: <code class="docutils literal notranslate"><span class="pre">CLOCK</span></code></p>
@@ -1690,7 +1674,7 @@ cannot read the sensor, which on some devices needs root.</p></td>
 </td>
 <td><p>Current media engine clock; can read <code class="docutils literal notranslate"><span class="pre">0</span></code> while the media engine is idle.</p></td>
 </tr>
-<tr class="row-odd"><td><p>Applications Clocks &gt; Graphics</p>
+<tr class="row-even"><td><p>Applications Clocks &gt; Graphics</p>
 <p><code class="docutils literal notranslate"><span class="pre">applications_clocks.graphics</span></code></p>
 </td>
 <td><p>Section: <code class="docutils literal notranslate"><span class="pre">CLOCK</span></code></p>
@@ -1699,7 +1683,7 @@ cannot read the sensor, which on some devices needs root.</p></td>
 </td>
 <td><p>GPU core clock the driver last requested, which the GPU runs at unless a clock event reason holds it back.</p></td>
 </tr>
-<tr class="row-even"><td><p>Max Clocks &gt; Graphics</p>
+<tr class="row-odd"><td><p>Max Clocks &gt; Graphics</p>
 <p><code class="docutils literal notranslate"><span class="pre">max_clocks.graphics</span></code></p>
 </td>
 <td><p>Section: <code class="docutils literal notranslate"><span class="pre">CLOCK</span></code></p>
@@ -1707,6 +1691,15 @@ cannot read the sensor, which on some devices needs root.</p></td>
 <p>Source: <code class="docutils literal notranslate"><span class="pre">clocks.max.graphics</span></code></p>
 </td>
 <td><p>Highest GPU core clock the device supports.</p></td>
+</tr>
+<tr class="row-even"><td><p>Max Clocks &gt; Memory</p>
+<p><code class="docutils literal notranslate"><span class="pre">max_clocks.memory</span></code></p>
+</td>
+<td><p>Section: <code class="docutils literal notranslate"><span class="pre">CLOCK</span></code></p>
+<p>Unit: MHz</p>
+<p>Source: <code class="docutils literal notranslate"><span class="pre">clocks.max.memory</span></code></p>
+</td>
+<td><p>Highest memory clock the device supports. Not printed when the driver does not report it, which needs a Level Zero runtime and KMD that expose the memory domain’s maximum frequency.</p></td>
 </tr>
 <tr class="row-odd"><td><p>Max Clocks &gt; Media</p>
 <p><code class="docutils literal notranslate"><span class="pre">max_clocks.media</span></code></p>
@@ -1808,13 +1801,16 @@ counters since it was enumerated, and Atomic Caps Inbound and Atomic Requests co
 PCI Express capability, which needs root. All of these are Linux only, and left out where the
 device or OS does not report them.</p></li>
 <li><p>Fan Speed, the Performance Factors, Throttled Time, PCIe Replays Since Reset, ECC Mode &gt;
-Pending, the default, minimum and maximum power limits and Memory Power Draw come from Level
+Pending, and the default, minimum and maximum power limits come from Level
 Zero calls that many drivers do not implement; CRI’s driver supplies none of them. They are
 printed where the driver supplies a value, and with <code class="docutils literal notranslate"><span class="pre">--verbose</span></code> otherwise.</p></li>
-<li><p>GPU Power Readings: Average Power Draw is the card’s draw over the window, Instantaneous Power
-Draw the driver’s reading at one moment, and GPU Domain Power Draw the GPU domain’s share.
-Current Power Limit is the sustained limit, or the burst or peak limit on a device without
-one; the burst and peak limits are listed on devices that report them.</p></li>
+<li><p>GPU Power Readings: Average Power Draw is the card’s draw over the window, and Instantaneous
+Power Draw the driver’s reading at one moment. Current Power Limit and Requested Power Limit
+come from <code class="docutils literal notranslate"><span class="pre">zesPowerGetLimitsExt2()</span></code>; where the driver does not support it, they are the
+sustained limit, or the burst limit on a device without one. The package and memory draw and
+the burst and peak limits are not in the report; <code class="docutils literal notranslate"><span class="pre">--query-gpu</span></code> reads them as
+<code class="docutils literal notranslate"><span class="pre">power.draw.gpu</span></code>, <code class="docutils literal notranslate"><span class="pre">power.draw.memory.instant</span></code>, <code class="docutils literal notranslate"><span class="pre">power.limit.burst</span></code> and
+<code class="docutils literal notranslate"><span class="pre">power.limit.peak</span></code>.</p></li>
 <li><p>BAR Memory is the device’s largest memory BAR, through which the host reaches device memory.
 Resizable BAR says whether it was resized; the driver reads that from PCI configuration space.</p></li>
 <li><p>FB Memory Usage: Reserved is memory the driver keeps back (installed size minus Total). Used

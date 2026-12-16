@@ -165,6 +165,9 @@ document.addEventListener('DOMContentLoaded', function() {
 xpu-smi ps -d [deviceId]
 xpu-smi ps --device [deviceId]
 xpu-smi ps --device [deviceId] -j
+xpu-smi ps --timestamp
+xpu-smi ps --timestamp -j
+xpu-smi ps --metrics [mem,engines,eu]
 </pre></div>
 </div>
 </section>
@@ -187,14 +190,38 @@ xpu-smi ps --device [deviceId] -j
 <tr class="row-odd"><td><p>Command</p></td>
 <td><p>Process command name</p></td>
 </tr>
-<tr class="row-even"><td><p>DeviceID</p></td>
+<tr class="row-even"><td><p>Type</p></td>
+<td><p>Engine type used by the process: <code class="docutils literal notranslate"><span class="pre">Compute</span></code>, <code class="docutils literal notranslate"><span class="pre">Graphic</span></code>, <code class="docutils literal notranslate"><span class="pre">Media</span></code>, <code class="docutils literal notranslate"><span class="pre">Copy</span></code>, <code class="docutils literal notranslate"><span class="pre">Mixed</span></code>, or <code class="docutils literal notranslate"><span class="pre">-</span></code> when unknown</p></td>
+</tr>
+<tr class="row-odd"><td><p>DeviceID</p></td>
 <td><p>Device ID the process is using</p></td>
 </tr>
-<tr class="row-odd"><td><p>SHR</p></td>
+<tr class="row-even"><td><p>SHR</p></td>
 <td><p>Size of shared device memory mapped into the process, in kB (may not be available on all platforms)</p></td>
 </tr>
-<tr class="row-even"><td><p>MEM</p></td>
+<tr class="row-odd"><td><p>MEM</p></td>
 <td><p>Device memory allocated by this process, in kB (may not be available on all platforms)</p></td>
+</tr>
+<tr class="row-even"><td><p>Cmp%</p></td>
+<td><p>Compute engine utilisation percentage (200 ms measurement window via <code class="docutils literal notranslate"><span class="pre">/proc</span></code> fdinfo)</p></td>
+</tr>
+<tr class="row-odd"><td><p>Rnd%</p></td>
+<td><p>Render engine utilisation percentage</p></td>
+</tr>
+<tr class="row-even"><td><p>EncDec%</p></td>
+<td><p>Video encode and decode utilisation percentage; xe reports both on one engine, so they are not shown apart. <code class="docutils literal notranslate"><span class="pre">video_pct</span></code> in JSON</p></td>
+</tr>
+<tr class="row-odd"><td><p>VPP%</p></td>
+<td><p>Video post-processing utilisation percentage: scaling, color conversion and similar, on the video enhancement engine. <code class="docutils literal notranslate"><span class="pre">video_enhancement_pct</span></code> in JSON</p></td>
+</tr>
+<tr class="row-even"><td><p>Cpy%</p></td>
+<td><p>Copy engine utilisation percentage</p></td>
+</tr>
+<tr class="row-odd"><td><p>EUAct%</p></td>
+<td><p>EU shader execution percentage, proportionally attributed per process (requires <code class="docutils literal notranslate"><span class="pre">CAP_PERFMON</span></code> or root; shown only when data is available)</p></td>
+</tr>
+<tr class="row-even"><td><p>EUStl%</p></td>
+<td><p>EU shader stall percentage, proportionally attributed per process (requires <code class="docutils literal notranslate"><span class="pre">CAP_PERFMON</span></code> or root; shown only when data is available)</p></td>
 </tr>
 </tbody>
 </table>
@@ -221,6 +248,34 @@ processes from several devices at once (e.g., <code class="docutils literal notr
 specified, processes from all GPUs are listed.</p>
 </dd></dl>
 
+<dl class="std option">
+<dt class="sig sig-object std" id="cmdoption-timestamp">
+<span class="sig-name descname"><span class="pre">--timestamp</span></span><span class="sig-prename descclassname"></span><a class="headerlink" href="#cmdoption-timestamp" title="Link to this definition"></a></dt>
+<dd><p>Prepend an ISO-8601 UTC timestamp to the output.  In text mode a
+timestamp line is printed before the process table; in JSON mode a
+<code class="docutils literal notranslate"><span class="pre">&quot;timestamp&quot;</span></code> field is added as the first key in the output object.</p>
+<p>The timestamp is captured at the start of the 200 ms fdinfo measurement
+window, so it represents the beginning of the sample interval rather than
+the time the output is printed.</p>
+<p>Useful when invoking <code class="docutils literal notranslate"><span class="pre">ps</span></code> repeatedly from a shell loop to distinguish
+successive samples in captured output, for example
+<code class="docutils literal notranslate"><span class="pre">while</span> <span class="pre">true;</span> <span class="pre">do</span> <span class="pre">xpu-smi</span> <span class="pre">ps</span> <span class="pre">--timestamp;</span> <span class="pre">sleep</span> <span class="pre">1;</span> <span class="pre">done</span></code>.</p>
+</dd></dl>
+
+<dl class="std option">
+<dt class="sig sig-object std" id="cmdoption-metrics">
+<span class="sig-name descname"><span class="pre">--metrics</span></span><span class="sig-prename descclassname"> <span class="pre">&lt;groups&gt;</span></span><a class="headerlink" href="#cmdoption-metrics" title="Link to this definition"></a></dt>
+<dd><p>Show only these column groups, comma-separated (default: all):</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">mem</span></code>: SHR and MEM</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">engines</span></code>: the per-engine utilisation columns</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">eu</span></code>: EUAct% and EUStl%</p></li>
+</ul>
+<p>PID, Command, Type and DeviceID are always shown. In JSON the fields of the
+groups left out are omitted. Without <code class="docutils literal notranslate"><span class="pre">eu</span></code> the EU metrics are not sampled,
+and Sysman alone lists the processes, without loading the compute runtime.</p>
+</dd></dl>
+
 </section>
 <section id="examples">
 <h2>Examples<a class="headerlink" href="#examples" title="Link to this heading"></a></h2>
@@ -234,6 +289,26 @@ specified, processes from all GPUs are listed.</p>
 </div>
 <p>List processes using device 0 in JSON format:</p>
 <div class="highlight-shell notranslate"><div class="highlight"><pre><span></span>xpu-smi<span class="w"> </span>ps<span class="w"> </span>--device<span class="w"> </span><span class="m">0</span><span class="w"> </span>-j
+</pre></div>
+</div>
+<p>List processes with a UTC timestamp prefix:</p>
+<div class="highlight-shell notranslate"><div class="highlight"><pre><span></span>xpu-smi<span class="w"> </span>ps<span class="w"> </span>--timestamp
+</pre></div>
+</div>
+<p>Sample output with <code class="docutils literal notranslate"><span class="pre">--timestamp</span></code>:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>2026-09-10T14:32:01.123Z
+PID      Command            Type       DeviceID       SHR (KiB)      MEM (KiB)      Cmp%   Rnd%   Med%   Cpy%
+1234     compute_app        Compute    0              0              512000         87.3   0.0    0.0    0.0
+</pre></div>
+</div>
+<p>JSON output with <code class="docutils literal notranslate"><span class="pre">&quot;timestamp&quot;</span></code> as the leading key:</p>
+<div class="highlight-shell notranslate"><div class="highlight"><pre><span></span>xpu-smi<span class="w"> </span>ps<span class="w"> </span>--timestamp<span class="w"> </span>-j
+</pre></div>
+</div>
+<div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="p">{</span>
+<span class="w">  </span><span class="nt">"timestamp"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2026-09-10T14:32:01.123Z"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"device_util_by_proc_list"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="err">...</span><span class="p">]</span>
+<span class="p">}</span>
 </pre></div>
 </div>
 </section>
