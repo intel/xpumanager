@@ -244,14 +244,15 @@ func newDevice(name string, dev *l0sysman.Device, logger *zap.SugaredLogger, cfg
 }
 
 // init scans and initializes the device attributes, state and metric functions. May be
-// called multiple times for re-scanning. Transactional: on error the device is not altered.
-// Must be called with device lock held.
+// called multiple times for re-scanning. On error the device is marked uninitialized
+// (not scraped) and otherwise left unaltered. Must be called with device lock held.
 func (d *device) init() error {
 	// Intermediate startup timings
 	d.logger.Debugw("Device init() called", "name", d.attributes.HwName)
 
 	props, err := d.GetProperties()
 	if err != nil {
+		d.state.initialized = false
 		return fmt.Errorf("device GetProperties() failed: %w", err)
 	}
 
@@ -804,6 +805,9 @@ func (d *device) scrapePciStats(mb *metadata.MetricsBuilder, ts pcommon.Timestam
 func (d *device) sampleAggregatedMetrics() {
 	d.RLock()
 	defer d.RUnlock()
+	if !d.state.initialized {
+		return
+	}
 	for _, sampleFn := range d.samplingFuncs {
 		sampleFn()
 	}

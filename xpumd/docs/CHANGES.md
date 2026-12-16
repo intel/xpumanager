@@ -38,6 +38,7 @@ Changes are listed in the following order:
     with new `vf` subsystem. VF metrics have the PF `hw.id`, the VF `pci.bdf` and a new
     `com.intel.vf_id` attribute (empty for the PF metrics), see [semantics](../receiver/intelxpu/semantics.md#sr-iov-virtual-functions)
   * `DEVICE_DETACH` event triggers a device rescan, like `DEVICE_ATTACH`
+  * No metrics are reported after a failed device rescan (until a rescan succeeds)
 * Configuration updates:
   * `intel_xpu_info` exporter:
     * `metric` and `state_attribute` options for `hw_status_mappings`, to derive
