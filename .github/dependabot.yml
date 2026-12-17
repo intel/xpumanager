@@ -19,13 +19,6 @@ updates:
       - "/xpumd/tools"
     schedule:
       interval: "weekly"
-    ignore:
-      # helm-docs v1.15 pulls gobwas/glob v1 which breaks golangci-lint
-      # TODO: remove when golangci-lint deps (depguard, protogetter) support gobwas/glob v1
-      - dependency-name: "github.com/norwoodj/helm-docs"
-        versions: [">= 1.15.0"]
-      - dependency-name: "github.com/gobwas/glob"
-        versions: [">= 1.0.0"]
     groups:
       otel-collector:
         patterns:
