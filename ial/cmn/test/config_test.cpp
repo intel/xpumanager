@@ -41,6 +41,7 @@ namespace {
 std::array<int, 4> fakeHandleStorage{};
 zes_power_domain_t fakeStandardDomain = ZES_POWER_DOMAIN_CARD;
 int32_t fakeStandardMaxLimitMw = 660000;
+int32_t fakeStandardMinLimitMw = 1000;
 std::vector<zes_power_limit_ext_desc_t> fakeStandardLimits{};
 uint32_t setLimitsExtCalls = 0U;
 zes_power_level_t lastSetStandardLevel = ZES_POWER_LEVEL_UNKNOWN;
@@ -56,6 +57,7 @@ void resetFakePowerState()
 {
 	fakeStandardDomain = ZES_POWER_DOMAIN_CARD;
 	fakeStandardMaxLimitMw = 660000;
+	fakeStandardMinLimitMw = 1000;
 	fakeStandardLimits.clear();
 	setLimitsExtCalls = 0U;
 	lastSetStandardLevel = ZES_POWER_LEVEL_UNKNOWN;
@@ -141,7 +143,7 @@ ze_result_t zesPowerGetProperties(zes_pwr_handle_t, zes_power_properties_t *pPro
 	pProperties->canControl = true;
 	pProperties->isEnergyThresholdSupported = false;
 	pProperties->defaultLimit = fakeStandardMaxLimitMw;
-	pProperties->minLimit = 1000;
+	pProperties->minLimit = fakeStandardMinLimitMw;
 	pProperties->maxLimit = fakeStandardMaxLimitMw;
 	if (pProperties->pNext != nullptr) {
 		auto *extProps = static_cast<zes_power_ext_properties_t *>(pProperties->pNext);
@@ -863,6 +865,39 @@ TEST_SUITE("cmdConfig::power")
 		CHECK(lastSetStandardLimitMw == 520000);
 	}
 
+	TEST_CASE("setPowerLimit rejects a limit below the reported minimum without invoking setter")
+	{
+		resetFakePowerState();
+		// CRI: Sysman reports half the 375 W default as the minimum, and the KMD would store anything.
+		fakeStandardMaxLimitMw = 375000;
+		fakeStandardMinLimitMw = 187500;
+		zes_power_limit_ext_desc_t burstDesc{};
+		burstDesc.stype = ZES_STRUCTURE_TYPE_POWER_LIMIT_EXT_DESC;
+		burstDesc.level = ZES_POWER_LEVEL_BURST;
+		burstDesc.limit = 375000;
+		fakeStandardLimits = {burstDesc};
+
+		device dev;
+		REQUIRE(dev.getPower()->init(fakeHandle<zes_device_handle_t>(1), &dev) == ZE_RESULT_SUCCESS);
+		devInfo info{0, &dev, nullptr, fakeHandle<zes_device_handle_t>(1)};
+		cmdConfig cmd;
+
+		for (const std::string below : {"10", "187"}) {
+			CAPTURE(below);
+			cmdConfig::setConfigOption(configCmdType::POWERLIMIT, below, true);
+			const StderrCapture capture;
+			CHECK(cmd.setPowerLimit(&info) == ZE_RESULT_ERROR_INVALID_ARGUMENT);
+			CHECK_MESSAGE(capture.text().find("below the minimum of 187.5 W") != std::string::npos, capture.text());
+		}
+		CHECK(setLimitsExtCalls == 0U);
+		CHECK(fakeStandardLimits.front().limit == 375000);
+
+		cmdConfig::setConfigOption(configCmdType::POWERLIMIT, "188", true);
+		CHECK(cmd.setPowerLimit(&info) == ZE_RESULT_SUCCESS);
+		CHECK(setLimitsExtCalls == 1U);
+		CHECK(lastSetStandardLimitMw == 188000);
+	}
+
 	TEST_CASE("setPowerLimit rejects invalid --powertype without invoking setter")
 	{
 		resetFakePowerState();
@@ -935,6 +970,12 @@ TEST_SUITE("cmdConfig::power")
 		CHECK(jsonEmpty.at("pl_card_burst") == 0);
 		CHECK(jsonEmpty.at("pl_card_peak") == 0);
 		CHECK(jsonEmpty.at("power_valid_range") == "1 to 660");
+
+		// A fractional minimum rounds up: the CLI only takes whole watts.
+		fakeStandardMaxLimitMw = 375000;
+		fakeStandardMinLimitMw = 187500;
+		const auto jsonMin = nlohmann::json::parse(cmdConfig::buildDeviceConfigJson(&info, 0));
+		CHECK(jsonMin.at("power_valid_range") == "188 to 375");
 	}
 }
 

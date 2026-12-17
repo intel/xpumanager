@@ -275,6 +275,37 @@ bool power::isLimitIgnored(const zes_power_limit_ext_desc_t &desc) noexcept
 }
 
 /**
+ * @brief Checks a requested power limit against a power domain's reported minimum.
+ *
+ * Sysman reports -1 when a domain has no minimum (every product but CRI on Linux).
+ *
+ * @param[in] limitMw    The requested limit, in milliwatts.
+ * @param[in] minLimitMw zes_power_properties_t::minLimit of the domain, in milliwatts.
+ * @retval true  The domain has a minimum and @p limitMw is below it.
+ * @retval false The domain has no minimum, or @p limitMw is at or above it.
+ */
+bool power::isBelowMinLimit(uint32_t limitMw, int32_t minLimitMw) noexcept
+{
+	return minLimitMw > 0 && limitMw < static_cast<uint32_t>(minLimitMw);
+}
+
+/**
+ * @brief Formats the settable power limit range of a domain in whole watts.
+ *
+ * The CLI takes whole watts, so the lower bound is the minimum rounded up; it is 1 when the
+ * domain reports no minimum. The upper bound is the maximum rounded down.
+ *
+ * @param[in] minLimitMw zes_power_properties_t::minLimit, in milliwatts; 0 or less is none.
+ * @param[in] maxLimitMw zes_power_properties_t::maxLimit, in milliwatts; must be above 0.
+ * @retval std::string The range, e.g. "188 to 375".
+ */
+std::string power::limitRangeW(int32_t minLimitMw, int32_t maxLimitMw)
+{
+	const int64_t minW = minLimitMw > 0 ? (int64_t{minLimitMw} + 999) / 1000 : 1;
+	return std::to_string(minW) + " to " + std::to_string(maxLimitMw / 1000);
+}
+
+/**
  * @brief Formats a power in milliwatts as watts for health output.
  *
  * Whole watts are written without a fraction, so a threshold from the TDP or the config file
@@ -1468,7 +1499,8 @@ ze_result_t power::getDomainLimits(std::map<zes_power_domain_t, std::map<zes_pow
  *
  * This function queries all power handles to find the maximum power limit
  * and returns it as a formatted string range (e.g., "1 to 300"), preferring
- * the package-level domain value.
+ * the package-level domain value. The lower bound is the reported minimum
+ * rounded up to a whole watt, or 1 when the domain reports none.
  *
  * @param range Output string containing the formatted power limit range in watts
  * @return ze_result_t ZE_RESULT_SUCCESS on successful retrieval, error code otherwise
@@ -1486,8 +1518,7 @@ ze_result_t power::getMaxPowerLimit(std::string &range)
 			continue;
 		}
 		if (props.maxLimit > 0) {
-			uint32_t maxLimitW = props.maxLimit / 1000;
-			range = "1 to " + std::to_string(maxLimitW);
+			range = limitRangeW(props.minLimit, props.maxLimit);
 			if (extProps.domain == ZES_POWER_DOMAIN_PACKAGE) {
 				break;
 			}
@@ -1508,6 +1539,7 @@ ze_result_t power::getMaxPowerLimit(std::string &range)
  * @param limitMw The power limit in milliwatts
  * @return ze_result_t ZE_RESULT_SUCCESS on successful limit configuration,
  *         ZE_RESULT_ERROR_NOT_AVAILABLE if limit is locked,
+ *         ZE_RESULT_ERROR_INVALID_ARGUMENT if @p limitMw is below the domain's reported minimum,
  *         ZE_RESULT_ERROR_UNSUPPORTED_FEATURE if level not found,
  *         error code otherwise
  */
@@ -1607,6 +1639,14 @@ ze_result_t power::setLimitsExt(int32_t tileId, zes_power_level_t level, uint32_
 				i);
 			levelLocked = true;
 			continue;
+		}
+		// Sysman passes the value to the KMD unchecked and the KMD stores any value below its
+		// floor, so the reported minimum is enforced here. A value above the maximum is clamped
+		// by the KMD and reported by the caller's read-back.
+		if (isBelowMinLimit(limitMw, props.minLimit)) {
+			ERR("Requested power limit {} W is below the minimum of {} W for this GPU.\n", formatMwAsWatts(limitMw),
+				formatMwAsWatts(static_cast<uint64_t>(props.minLimit)));
+			return ZE_RESULT_ERROR_INVALID_ARGUMENT;
 		}
 
 		res = zesPowerSetLimitsExt(powerHandles[i], &limitCount, powerExtDescs.data());

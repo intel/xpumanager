@@ -1637,7 +1637,8 @@ ze_result_t cmdConfig::setPowerLimit(devInfo *d)
 			if (it != levels.end()) {
 				int readbackW = mwToW(it->second);
 				if (readbackW != powerLimit) {
-					PRINT("Requested {}W is larger than this GPU maximum for {} level which is {}W.\n", powerLimit,
+					PRINT("Requested {}W is {} than this GPU {} for {} level which is {}W.\n", powerLimit,
+						  readbackW < powerLimit ? "larger" : "smaller", readbackW < powerLimit ? "maximum" : "minimum",
 						  levelToText(targetLevel), readbackW);
 					powerLimit = readbackW;
 				}

@@ -261,6 +261,10 @@ public:
 	static bool isLimitIgnored(const zes_power_limit_ext_desc_t &desc) noexcept;
 	/// A power in milliwatts as watts for health output, e.g. "300" or "250.6". Never rounded.
 	static std::string formatMwAsWatts(uint64_t milliwatts);
+	/// Whether @p limitMw is below a domain's reported minimum; a minimum of 0 or less is none.
+	[[nodiscard]] static bool isBelowMinLimit(uint32_t limitMw, int32_t minLimitMw) noexcept;
+	/// The settable range in whole watts, e.g. "188 to 375", from a domain's reported limits.
+	[[nodiscard]] static std::string limitRangeW(int32_t minLimitMw, int32_t maxLimitMw);
 	/// Short description of a threshold source for health output, e.g. "power limit PL2". Never null.
 	static const char *throttlePowerSourceName(ThrottlePowerSource source) noexcept;
 	void preloadThrottlePower();

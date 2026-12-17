@@ -4,7 +4,8 @@
  *
  * Tests for the retry of Sysman calls that return ZE_RESULT_NOT_READY, for the choice of the
  * power limit xpu-smi reports, for the power domain energy is read from, for the milliwatt
- * power the power health check compares, and for the power health threshold and its description.
+ * power the power health check compares, for the power health threshold and its description, and
+ * for the minimum and range of a settable power limit.
  */
 
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
@@ -262,4 +263,30 @@ TEST_CASE("the power health Warning shows the threshold used and where it came f
 		  "Unhealthy power domain value, 310 >= 300 (TDP)");
 	CHECK(power::powerHealthWarning(310'000, 300'000, ThrottlePowerSource::Config, 0) ==
 		  "Unhealthy power domain value, 310 >= 300 (threshold)");
+}
+
+TEST_CASE("a power limit below the reported minimum is refused, one at or above it is not")
+{
+	// CRI reports half the default limit as the minimum: 187.5 W for a 375 W card.
+	CHECK(power::isBelowMinLimit(10'000, 187'500));
+	CHECK(power::isBelowMinLimit(187'000, 187'500));
+	CHECK(power::isBelowMinLimit(187'499, 187'500));
+	CHECK_FALSE(power::isBelowMinLimit(187'500, 187'500));
+	CHECK_FALSE(power::isBelowMinLimit(188'000, 187'500));
+	// Other products report -1: there is no minimum to enforce.
+	CHECK_FALSE(power::isBelowMinLimit(0, -1));
+	CHECK_FALSE(power::isBelowMinLimit(1'000, 0));
+	CHECK_FALSE(power::isBelowMinLimit(UINT32_MAX, INT32_MAX));
+	CHECK(power::isBelowMinLimit(0, INT32_MAX));
+}
+
+TEST_CASE("the settable power limit range is in whole watts that can be set")
+{
+	CHECK(power::limitRangeW(175'000, 350'000) == "175 to 350");
+	// 187 W is below a 187.5 W minimum: the smallest settable whole watt is 188.
+	CHECK(power::limitRangeW(187'500, 375'000) == "188 to 375");
+	CHECK(power::limitRangeW(187'001, 375'999) == "188 to 375");
+	// Without a minimum the range starts at 1 W, as before.
+	CHECK(power::limitRangeW(-1, 660'000) == "1 to 660");
+	CHECK(power::limitRangeW(0, 660'000) == "1 to 660");
 }
