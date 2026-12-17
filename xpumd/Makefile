@@ -50,7 +50,10 @@ versions-update:
 
 XPUMD_VERSION ?= $(shell git describe --tags --dirty --always | tr / -)
 
-OTEL_VERSION ?= 0.166.0
+# Some components follow the unstable and some the stable versioning so we need both
+OTEL_VERSION ?= 0.167.0
+OTEL_STABLE_VERSION ?= 1.73.0
+
 IMAGE_REPOSITORY ?= registry.local/xpumd
 # Devel image variant, with the stub driver, xpuinfo-cli and level-zero-go examples
 DEVEL_IMAGE_REPOSITORY ?= $(IMAGE_REPOSITORY)-devel
@@ -75,7 +78,11 @@ GO_COVER_FLAGS := -cover -coverpkg=$(XPUMD_PKG)/...,$(LEVEL_ZERO_GO_PKG)/...
 .PHONY: build
 # Build xpumd + xpuinfo-cli
 build:
-	sed -e 's/@OTEL_VERSION@/$(OTEL_VERSION)/' -e 's/@XPUMD_VERSION@/$(XPUMD_VERSION)/' builder-config.yaml.in |\
+	sed \
+	  -e 's/@OTEL_VERSION@/$(OTEL_VERSION)/' \
+	  -e 's/@OTEL_STABLE_VERSION@/$(OTEL_STABLE_VERSION)/' \
+	  -e 's/@XPUMD_VERSION@/$(XPUMD_VERSION)/' \
+	  builder-config.yaml.in | \
 	  go tool -modfile tools/go.mod builder --ldflags "$(GO_FLAGS)" --config=/dev/stdin
 	go -C dist build --ldflags "$(GO_FLAGS)" github.com/intel/xpumanager/xpumd/exporter/intelxpuinfo/xpuinfo-cli
 
@@ -89,6 +96,7 @@ level-zero-stub:
 build-stub: level-zero-stub
 	sed \
 	  -e 's/@OTEL_VERSION@/$(OTEL_VERSION)/' \
+	  -e 's/@OTEL_STABLE_VERSION@/$(OTEL_STABLE_VERSION)/' \
 	  -e 's/@XPUMD_VERSION@/$(XPUMD_VERSION)/' \
 	  -e 's#output_path: ./dist#output_path: ./dist-stub#' \
 	  builder-config.yaml.in | \
@@ -101,7 +109,11 @@ build-stub: level-zero-stub
 .PHONY: build-cover
 # Build coverage-instrumented xpumd + xpuinfo-cli
 build-cover:
-	sed -e 's/@OTEL_VERSION@/$(OTEL_VERSION)/' -e 's/@XPUMD_VERSION@/$(XPUMD_VERSION)/' builder-config.yaml.in |\
+	sed \
+	  -e 's/@OTEL_VERSION@/$(OTEL_VERSION)/' \
+	  -e 's/@OTEL_STABLE_VERSION@/$(OTEL_STABLE_VERSION)/' \
+	  -e 's/@XPUMD_VERSION@/$(XPUMD_VERSION)/' \
+	  builder-config.yaml.in | \
 	  go tool -modfile tools/go.mod builder --skip-compilation --config=/dev/stdin
 	go -C dist build $(GO_COVER_FLAGS) --ldflags "$(GO_FLAGS)" -o xpumd .
 	go -C dist build $(GO_COVER_FLAGS) --ldflags "$(GO_FLAGS)" github.com/intel/xpumanager/xpumd/exporter/intelxpuinfo/xpuinfo-cli
@@ -110,7 +122,11 @@ build-cover:
 # Build race detector versions (incompatible with PIE mode)
 # Log errors to file with: GORACE=log_path=xpumd-races
 race:
-	sed -e 's/@OTEL_VERSION@/$(OTEL_VERSION)/' -e 's/@XPUMD_VERSION@/$(XPUMD_VERSION)/' builder-config.yaml.in |\
+	sed \
+	  -e 's/@OTEL_VERSION@/$(OTEL_VERSION)/' \
+	  -e 's/@OTEL_STABLE_VERSION@/$(OTEL_STABLE_VERSION)/' \
+	  -e 's/@XPUMD_VERSION@/$(XPUMD_VERSION)/' \
+	  builder-config.yaml.in | \
 	  GOFLAGS=-race go tool -modfile tools/go.mod builder --config=/dev/stdin
 	go -C dist build -race github.com/intel/xpumanager/xpumd/exporter/intelxpuinfo/xpuinfo-cli
 
