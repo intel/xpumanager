@@ -76,7 +76,6 @@ To enable also Prometheus exporter endpoint, Prometheus monitoring of that
 and Grafana dashboard for the collected metrics, add options:
 
 ```bash
-  --set config.service.pipelines.metrics.exporters="{intel_xpu_info,prometheus}" \
   --set prometheus.release=prometheus-stack \
   --set prometheus.monitor=true \
   --set grafana.dashboards=true \
@@ -246,7 +245,7 @@ And add following option to chart install:
 | nodeSelector | object | `{}` | Node selector for pod placement |
 | podAnnotations | object | `{}` | Annotations to add to the pod |
 | podSecurityContextOverride | object | `{}` | [Pod security context](https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-pod). NOTE: security settings control to what GPU metrics container has access to |
-| prometheus.monitor | bool | `false` | Add Prometheus service monitor for XPUMD, requires Prometheus to be installed. overrides `service.create` |
+| prometheus.monitor | bool | `false` | Add Prometheus service monitor for XPUMD, requires Prometheus to be installed. Also adds the `prometheus` exporter to the default `metrics` pipeline, unless that exporter was removed or a pipeline already uses a prometheus exporter; a named pipeline needs it added explicitly. Whichever exporter the ServiceMonitor scrapes must listen on port 8080. overrides `service.create` |
 | prometheus.release | string | `"prometheus-stack"` | Helm release name for Helm ('kube-prometheus') chart that installed Prometheus. (May be) needed for Prometheus to detect daemon serviceMonitor |
 | readinessProbe | object | `{"httpGet":{"path":"/","port":"health"},"periodSeconds":5}` | [Readiness probe](https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/) of the xpumd container. NOTE: requires the `health_check` extension to be enabled in `config.service.extensions` |
 | resourcesOverride | object | `{}` | [Resource requests and limits](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/) of the container. NOTE: overrides `gpuAccess` setting |
