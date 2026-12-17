@@ -21,6 +21,7 @@
 #include <charconv>
 #include "utility/compat/format.h"
 #include "utility/text.h"
+#include "utility/units/units.h"
 #include "utility/watchdog/watchdog.h"
 #include <frequency.h>
 #include <nlohmann/json.hpp>
@@ -37,9 +38,11 @@
 #include <cstdlib>
 #include <limits>
 
-// Conversion helpers between watts and milliwatts
-constexpr inline int mwToW(int32_t mw) { return static_cast<int>(mw / 1000); }
-constexpr inline uint32_t wToMw(int w) { return static_cast<uint32_t>(w) * 1000U; }
+// Sysman limits are int32_t milliwatts: a whole number of watts fits, truncated.
+constexpr int mwToW(int32_t mw)
+{
+	return static_cast<int>(xpum::units::powerCast<xpum::units::Watts>(xpum::units::Milliwatts{mw}).count());
+}
 
 // Fan curve input limits
 constexpr uint32_t FAN_CURVE_TEMP_MIN_C = 0;
@@ -1554,7 +1557,15 @@ ze_result_t cmdConfig::setPowerLimit(devInfo *d)
 		return ZE_RESULT_ERROR_UNKNOWN;
 	}
 
-	uint32_t limitMw = wToMw(powerLimit);
+	// Sysman takes the limit as int32_t milliwatts; a larger request would wrap to a small one.
+	const xpum::units::Milliwatts requested = xpum::units::Watts{powerLimit};
+	constexpr xpum::units::Milliwatts sysmanMax{std::numeric_limits<int32_t>::max()};
+	if (requested > sysmanMax) {
+		ERR("Invalid power limit value. Power limit must be at most {} W.\n",
+			xpum::units::powerCast<xpum::units::Watts>(sysmanMax).count());
+		return ZE_RESULT_ERROR_INVALID_ARGUMENT;
+	}
+	const auto limitMw = static_cast<uint32_t>(requested.count());
 
 	// Determine power type if specified
 	std::string powerType = configCmds[configCmdType::POWERTYPE].val;

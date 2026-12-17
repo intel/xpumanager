@@ -55,6 +55,7 @@ ial_cmn_deps = [
   bdf_dep,
   compat_dep,
   watchdog_dep,
+  units_dep,
 ]
 if is_linux
   ial_cmn_deps += [pciaccess_dep]

@@ -898,6 +898,39 @@ TEST_SUITE("cmdConfig::power")
 		CHECK(lastSetStandardLimitMw == 188000);
 	}
 
+	TEST_CASE("setPowerLimit refuses a limit too large for Sysman instead of wrapping it")
+	{
+		resetFakePowerState();
+		fakeStandardMaxLimitMw = 375000;
+		fakeStandardMinLimitMw = 187500;
+		zes_power_limit_ext_desc_t burstDesc{};
+		burstDesc.stype = ZES_STRUCTURE_TYPE_POWER_LIMIT_EXT_DESC;
+		burstDesc.level = ZES_POWER_LEVEL_BURST;
+		burstDesc.limit = 375000;
+		fakeStandardLimits = {burstDesc};
+
+		device dev;
+		REQUIRE(dev.getPower()->init(fakeHandle<zes_device_handle_t>(1), &dev) == ZE_RESULT_SUCCESS);
+		devInfo info{0, &dev, nullptr, fakeHandle<zes_device_handle_t>(1)};
+		cmdConfig cmd;
+
+		// 4295155 W x 1000 wrapped in uint32_t to 187704 mW, above the minimum, and was written.
+		for (const std::string tooLarge : {"4295155", "2147484", "2147483647"}) {
+			CAPTURE(tooLarge);
+			cmdConfig::setConfigOption(configCmdType::POWERLIMIT, tooLarge, true);
+			const StderrCapture capture;
+			CHECK(cmd.setPowerLimit(&info) == ZE_RESULT_ERROR_INVALID_ARGUMENT);
+			CHECK_MESSAGE(capture.text().find("at most 2147483 W") != std::string::npos, capture.text());
+		}
+		CHECK(setLimitsExtCalls == 0U);
+		CHECK(fakeStandardLimits.front().limit == 375000);
+
+		// The largest request Sysman can take is passed on; the driver clamps it to the maximum.
+		cmdConfig::setConfigOption(configCmdType::POWERLIMIT, "2147483", true);
+		CHECK(cmd.setPowerLimit(&info) == ZE_RESULT_SUCCESS);
+		CHECK(lastSetStandardLimitMw == 2147483000);
+	}
+
 	TEST_CASE("setPowerLimit rejects invalid --powertype without invoking setter")
 	{
 		resetFakePowerState();
