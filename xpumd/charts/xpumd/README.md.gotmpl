@@ -79,7 +79,6 @@ To enable also Prometheus exporter endpoint, Prometheus monitoring of that
 and Grafana dashboard for the collected metrics, add options:
 
 ```bash
-  --set config.service.pipelines.metrics.exporters="{intel_xpu_info,prometheus}" \
   --set prometheus.release=prometheus-stack \
   --set prometheus.monitor=true \
   --set grafana.dashboards=true \
