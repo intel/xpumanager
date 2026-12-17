@@ -66,6 +66,28 @@ typedef union
 
 static_assert(sizeof(stub_handle_t) == sizeof(void *), "stub_handle_t must be pointer-sized");
 
+// Type flag of the native (backend driver) handles. Loader handles lack it, so
+// that mixing the two fails like with the real loader intercepting handles.
+#define STUB_HANDLE_NATIVE 0x8000
+
+static inline void *stub_loader_to_native(const void *h)
+{
+	stub_handle_t handle = {.raw = (uintptr_t)h};
+	if (h != NULL)
+		handle.bits.type |= STUB_HANDLE_NATIVE;
+	return (void *)handle.raw;
+}
+
+// Returns NULL for a non-native handle.
+static inline void *stub_native_to_loader(const void *h)
+{
+	stub_handle_t handle = {.raw = (uintptr_t)h};
+	if (!(handle.bits.type & STUB_HANDLE_NATIVE))
+		return NULL;
+	handle.bits.type &= ~STUB_HANDLE_NATIVE;
+	return (void *)handle.raw;
+}
+
 #define MAKE_DRIVER_HANDLE(T, d)                                                                                       \
 	((T)(void *)(uintptr_t)(stub_handle_t){.bits = {.type = STUB_HANDLE_DRIVER, .drv = (d)}}.raw)
 

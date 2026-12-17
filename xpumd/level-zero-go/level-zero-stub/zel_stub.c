@@ -9,8 +9,7 @@
 
 #include "sysman_state.h"
 
-// The stub does not wrap the handles it hands out, so translation is a
-// pass-through, like in the real loader with handle interception disabled.
+// Translates loader handles to native ones, as the real loader does when it intercepts handles.
 ze_result_t zelLoaderTranslateHandle(zel_handle_type_t handleType, void *handleIn, void **handleOut)
 {
 	(void)handleType;
@@ -24,6 +23,6 @@ ze_result_t zelLoaderTranslateHandle(zel_handle_type_t handleType, void *handleI
 	if (!handleOut)
 		return ZE_RESULT_ERROR_INVALID_NULL_POINTER;
 
-	*handleOut = handleIn;
+	*handleOut = stub_loader_to_native(handleIn);
 	return ZE_RESULT_SUCCESS;
 }

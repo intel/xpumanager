@@ -869,7 +869,8 @@ static void test_error_cases(void)
 		uint32_t n = 0;
 		ASSERT_ZE_RET("zesIntelDriverRescanDevicesExp: NULL handle", zesIntelDriverRescanDevicesExp(bad_drv, &n, NULL),
 					  ZE_RESULT_ERROR_INVALID_NULL_HANDLE);
-		ASSERT_ZE_RET("zesIntelDriverRescanDevicesExp: NULL pCount", zesIntelDriverRescanDevicesExp(drv, NULL, NULL),
+		ASSERT_ZE_RET("zesIntelDriverRescanDevicesExp: NULL pCount",
+					  zesIntelDriverRescanDevicesExp(stub_loader_to_native(drv), NULL, NULL),
 					  ZE_RESULT_ERROR_INVALID_NULL_POINTER);
 	}
 
@@ -1419,10 +1420,31 @@ static void test_loader_translate_handle(void)
 	ze_driver_handle_t drv = NULL;
 	ASSERT_ZE_OK("zesDriverGet", zesDriverGet(&drv_n, &drv));
 
-	// The stub does not wrap handles, translation hands back what it got
+	// Translation hands out native handles, distinct from the loader ones
 	void *out = NULL;
 	ASSERT_ZE_OK("zelLoaderTranslateHandle", zelLoaderTranslateHandle(ZEL_HANDLE_DRIVER, drv, &out));
-	ASSERT("zelLoaderTranslateHandle: handle", out == (void *)drv);
+	ASSERT("zelLoaderTranslateHandle: handle", out != NULL && out != (void *)drv);
+	ASSERT("zelLoaderTranslateHandle: native handle", stub_native_to_loader(out) == (void *)drv);
+
+	// Backend functions take and return native handles only
+	uint32_t n = 0;
+	ASSERT_ZE_RET("zesIntelDriverRescanDevicesExp: loader handle", zesIntelDriverRescanDevicesExp(drv, &n, NULL),
+				  ZE_RESULT_ERROR_INVALID_NULL_HANDLE);
+	zes_device_handle_t dev = NULL;
+	ASSERT_ZE_OK("zesDeviceGet", zesDeviceGet(drv, &(uint32_t){1}, &dev));
+	zes_device_handle_t dev_native = NULL;
+	n = 1;
+	ASSERT_ZE_OK("zesIntelDriverRescanDevicesExp", zesIntelDriverRescanDevicesExp(out, &n, &dev_native));
+	ASSERT("zesIntelDriverRescanDevicesExp: count", n == 1);
+	ASSERT("zesIntelDriverRescanDevicesExp: native device", stub_native_to_loader(dev_native) == dev);
+
+	// A zero count with a buffer only queries the count, leaving the buffer untouched
+	dev_native = dev;
+	n = 0;
+	ASSERT_ZE_OK("zesIntelDriverRescanDevicesExp: count query", zesIntelDriverRescanDevicesExp(out, &n, &dev_native));
+	ASSERT("zesIntelDriverRescanDevicesExp: count query count", n == 1);
+	ASSERT("zesIntelDriverRescanDevicesExp: count query buffer", dev_native == dev);
+
 	ASSERT_ZE_OK("zelLoaderTranslateHandle: NULL handleIn", zelLoaderTranslateHandle(ZEL_HANDLE_DRIVER, NULL, &out));
 	ASSERT("zelLoaderTranslateHandle: NULL handleIn handle", out == NULL);
 	ASSERT_ZE_RET("zelLoaderTranslateHandle: NULL handleOut", zelLoaderTranslateHandle(ZEL_HANDLE_DRIVER, drv, NULL),

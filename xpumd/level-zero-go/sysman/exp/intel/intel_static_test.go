@@ -74,12 +74,14 @@ func TestDriverRescanDevices(t *testing.T) {
 		devices, err := driver.DeviceGet()
 		require.NoError(t, err)
 
-		// same handles as from DeviceGet
+		// same (loader) handles as from DeviceGet
 		rescanned, err := driver.RescanDevices()
 		require.NoError(t, err)
 		require.Len(t, rescanned, len(devices))
 		for i := range devices {
 			assert.Equal(t, devices[i].Handle(), rescanned[i].Handle())
+			_, err = rescanned[i].GetProperties()
+			require.NoError(t, err)
 		}
 	})
 	t.Run("SuccessNoDevices", func(t *testing.T) {

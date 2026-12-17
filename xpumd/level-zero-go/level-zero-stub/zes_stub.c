@@ -3361,10 +3361,13 @@ ze_result_t zesInfoLogInstanceDeleteExt(zes_info_log_instance_handle_t hInfoLogI
 // Device rescan (Intel experimental extension)
 // ------------------------------------------------------------------
 
-// The stub state does not change by itself, i.e. a rescan finds the devices as they are, as zesDeviceGet() does
-ze_result_t zesIntelDriverRescanDevicesExp(zes_driver_handle_t hDriver, uint32_t *pCount,
+// The stub state does not change by itself, i.e. a rescan finds the devices as they are, as zesDeviceGet() does.
+// Represents a backend driver function so it takes and returns native handles.
+ze_result_t zesIntelDriverRescanDevicesExp(zes_driver_handle_t hDriverNative, uint32_t *pCount,
 										   zes_device_handle_t *phDevices)
 {
+	zes_driver_handle_t hDriver = stub_native_to_loader(hDriverNative);
+
 	sysman_state_lock();
 	sysman_drivers_state_t *drv = (sysman_drivers_state_t *)resolve_handle(hDriver, STUB_HANDLE_DRIVER);
 	if (!drv)
@@ -3373,5 +3376,12 @@ ze_result_t zesIntelDriverRescanDevicesExp(zes_driver_handle_t hDriver, uint32_t
 		return sysman_unlock_and_return(ZE_RESULT_ERROR_UNSUPPORTED_FEATURE);
 	if (drv->return_values.zesIntelDriverRescanDevicesExp)
 		return sysman_unlock_and_return(drv->return_values.zesIntelDriverRescanDevicesExp);
-	return sysman_unlock_and_return(get_devices(drv, pCount, phDevices));
+
+	bool fill = pCount && *pCount && phDevices;
+	ze_result_t ret = get_devices(drv, pCount, phDevices);
+	if (ret == ZE_RESULT_SUCCESS && fill) {
+		for (uint32_t i = 0; i < *pCount; i++)
+			phDevices[i] = stub_loader_to_native(phDevices[i]);
+	}
+	return sysman_unlock_and_return(ret);
 }
