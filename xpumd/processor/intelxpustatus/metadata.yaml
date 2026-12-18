@@ -1,3 +1,4 @@
+github_project: intel/xpumanager
 display_name: Intel XPU Status Processor
 type: intel_xpu_status
 

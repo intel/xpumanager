@@ -1,3 +1,4 @@
+github_project: intel/xpumanager
 display_name: Intel XPU Info Exporter
 type: intel_xpu_info
 
