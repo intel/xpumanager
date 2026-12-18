@@ -2,7 +2,11 @@
 values:
 - values.yaml
 output: values.schema.json
-k8sSchemaVersion: "v1.34.2"
+# Pinned commit, bundled into values.schema.json, needed as Helm v3.22.2+/v4.3.3+ reject external $refs
+k8sSchemaURL: "https://raw.githubusercontent.com/yannh/kubernetes-json-schema/d1c4696e4196b30341bd6831f1eaead0585ce936/{{ .K8sSchemaVersion }}/"
+k8sSchemaVersion: "v1.38.0"
+bundle: true
+bundleWithoutID: true
 useHelmDocs: true
 schemaRoot:
   title: Helm Values Schema

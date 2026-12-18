@@ -51,6 +51,9 @@ Changes are listed in the following order:
   * Intel experimental driver device rescan extension support (`intel.Driver.RescanDevices()`)
 * Helm chart:
   * `otlpReceiver.enabled` option, for accepting metrics on a local gRPC Unix socket
+  * Values schema bundles the Kubernetes type definitions it uses, so the chart works with
+    Helm v3.22.2+ / v4.3.3+ that reject remote schema `$ref`s
+    ([#205](https://github.com/intel/xpumanager/issues/205))
 
 
 ## XPUM 2.4.1
