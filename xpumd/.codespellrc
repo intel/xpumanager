@@ -2,4 +2,4 @@
 # Ignore type names inherited to C & Go code from L0 headers
 ignore-words-list = pEvents,PEvents,renderD,NotIn
 # Skip generated and imported code
-skip = *.mod,*.sum,*/dist/*,*/tools/include/*,*/level-zero-go/level-zero/*.h,*/level-zero-go/include/intel/*.h
+skip = *.mod,*.sum,*/dist/*,*/tools/include/*,*/level-zero-go/level-zero/*.h,*/level-zero-go/include/intel/*.h,*/charts/*/values.schema.json
