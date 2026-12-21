@@ -73,6 +73,11 @@ Options
 
    Set the device-level power limit in watts.
 
+   A value below the minimum the device reports (``Min Power Limit`` in
+   ``xpu-smi query``) is refused, as is a value above 2147483 W. Any other value
+   above the maximum is lowered to the maximum, and the command prints the limit
+   that was applied.
+
 .. option:: --powertype <type>
 
    Device-level power limit type. Must be combined with ``--powerlimit``.

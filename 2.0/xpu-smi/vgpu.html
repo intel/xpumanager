@@ -160,12 +160,21 @@ instances for use in virtualized environments.</p>
 <p class="admonition-title">Note</p>
 <p>This command is supported on Linux only.</p>
 </div>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>Admin-only PF mode (the xe driver’s <code class="docutils literal notranslate"><span class="pre">admin_only_pf</span></code> configfs setting) is not
+supported. In that mode the physical GPU is used only to administer its
+virtual GPUs and is not exposed to Level Zero on the host, so <code class="docutils literal notranslate"><span class="pre">xpu-smi</span></code>
+cannot find the device and <code class="docutils literal notranslate"><span class="pre">vgpu</span></code> fails before it reaches the SR-IOV
+settings. Provision the virtual GPUs through the driver’s sysfs
+<code class="docutils literal notranslate"><span class="pre">sriov_admin</span></code> interface instead.</p>
+</div>
 <section id="synopsis">
 <h2>Synopsis<a class="headerlink" href="#synopsis" title="Link to this heading"></a></h2>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span>xpu-smi vgpu --precheck
-xpu-smi vgpu -d [deviceId] -c -n [vGpuNumber] --lmem [vGpuMemorySize]
-xpu-smi vgpu --device [deviceId] -c -n [vGpuNumber] --lmem [vGpuMemorySize]
-xpu-smi vgpu --device [pciBdfAddress] -c -n [vGpuNumber] --lmem [vGpuMemorySize]
+xpu-smi vgpu -d [deviceId] -c -n [vGpuNumber] [--lmem vGpuMemorySize]
+xpu-smi vgpu --device [deviceId] -c -n [vGpuNumber] [--lmem vGpuMemorySize]
+xpu-smi vgpu --device [pciBdfAddress] -c -n [vGpuNumber] [--lmem vGpuMemorySize]
 xpu-smi vgpu --device [deviceId] -r
 xpu-smi vgpu --device [pciBdfAddress] -r
 xpu-smi vgpu --device [deviceId] -l
@@ -206,20 +215,31 @@ to create virtual GPUs. Run this before attempting to create vGPUs.</p>
 <dl class="std option">
 <dt class="sig sig-object std" id="cmdoption-c">
 <span id="cmdoption-create"></span><span class="sig-name descname"><span class="pre">-c</span></span><span class="sig-prename descclassname"></span><span class="sig-prename descclassname"><span class="pre">,</span> </span><span class="sig-name descname"><span class="pre">--create</span></span><span class="sig-prename descclassname"></span><a class="headerlink" href="#cmdoption-c" title="Link to this definition"></a></dt>
-<dd><p>Create virtual GPUs on the specified physical GPU. Requires <code class="docutils literal notranslate"><span class="pre">-n</span></code> and <code class="docutils literal notranslate"><span class="pre">--lmem</span></code>.</p>
+<dd><p>Create virtual GPUs on the specified physical GPU. Requires <code class="docutils literal notranslate"><span class="pre">-n</span></code>; <code class="docutils literal notranslate"><span class="pre">--lmem</span></code> is optional.
+On success, the memory each virtual GPU was actually given is printed.</p>
 </dd></dl>
 
 <dl class="std option">
 <dt class="sig sig-object std" id="cmdoption-n">
 <span id="cmdoption-number"></span><span class="sig-name descname"><span class="pre">-n</span></span><span class="sig-prename descclassname"> <span class="pre">&lt;count&gt;</span></span><span class="sig-prename descclassname"><span class="pre">,</span> </span><span class="sig-name descname"><span class="pre">--number</span></span><span class="sig-prename descclassname"> <span class="pre">&lt;count&gt;</span></span><a class="headerlink" href="#cmdoption-n" title="Link to this definition"></a></dt>
-<dd><p>The number of virtual GPUs to create.</p>
+<dd><p>The number of virtual GPUs to create, between 1 and the number the device supports.</p>
 </dd></dl>
 
 <dl class="std option">
 <dt class="sig sig-object std" id="cmdoption-lmem">
-<span class="sig-name descname"><span class="pre">--lmem</span></span><span class="sig-prename descclassname"> <span class="pre">&lt;MiB&gt;</span></span><a class="headerlink" href="#cmdoption-lmem" title="Link to this definition"></a></dt>
-<dd><p>The local memory size (in MiB) to allocate to each virtual GPU.</p>
-<p>Example: <code class="docutils literal notranslate"><span class="pre">--lmem</span> <span class="pre">500</span></code></p>
+<span class="sig-name descname"><span class="pre">--lmem</span></span><span class="sig-prename descclassname"> <span class="pre">&lt;MiB&gt;[,&lt;MiB&gt;...]</span></span><a class="headerlink" href="#cmdoption-lmem" title="Link to this definition"></a></dt>
+<dd><p>The local memory size (in MiB) to allocate to the virtual GPUs. Discrete GPUs only.</p>
+<p>Give one value to allocate the same size to every virtual GPU, or a
+comma-separated list with exactly one value per virtual GPU, in VF order,
+to size them individually. An <code class="docutils literal notranslate"><span class="pre">M</span></code> or <code class="docutils literal notranslate"><span class="pre">MiB</span></code> suffix is accepted.</p>
+<p>Every size must be a multiple of 2 MiB; sizes are not rounded. The total
+must fit in the device memory the driver can provision to virtual GPUs:
+the free device memory less the amount it keeps back for the physical GPU.</p>
+<p>If <code class="docutils literal notranslate"><span class="pre">--lmem</span></code> is omitted, the driver gives each virtual GPU its default size.</p>
+<p>Memory still reserved for virtual GPUs beyond <code class="docutils literal notranslate"><span class="pre">-n</span></code> (for example, by an earlier
+attempt) is released before the sizes are checked. If creation fails at any
+step, every setting already changed, including those reservations, is restored.</p>
+<p>Examples: <code class="docutils literal notranslate"><span class="pre">--lmem</span> <span class="pre">500</span></code>, <code class="docutils literal notranslate"><span class="pre">--lmem</span> <span class="pre">8192,4096,4096</span></code></p>
 </dd></dl>
 
 <dl class="std option">
@@ -249,6 +269,10 @@ to create virtual GPUs. Run this before attempting to create vGPUs.</p>
 </div>
 <p>Create 4 virtual GPUs on device 0, each with 500 MiB of local memory:</p>
 <div class="highlight-shell notranslate"><div class="highlight"><pre><span></span>xpu-smi<span class="w"> </span>vgpu<span class="w"> </span>--device<span class="w"> </span><span class="m">0</span><span class="w"> </span>-c<span class="w"> </span>-n<span class="w"> </span><span class="m">4</span><span class="w"> </span>--lmem<span class="w"> </span><span class="m">500</span>
+</pre></div>
+</div>
+<p>Create 3 virtual GPUs on device 0 with 8 GiB, 4 GiB and 4 GiB of memory:</p>
+<div class="highlight-shell notranslate"><div class="highlight"><pre><span></span>xpu-smi<span class="w"> </span>vgpu<span class="w"> </span>--device<span class="w"> </span><span class="m">0</span><span class="w"> </span>-c<span class="w"> </span>-n<span class="w"> </span><span class="m">3</span><span class="w"> </span>--lmem<span class="w"> </span><span class="m">8192</span>,4096,4096
 </pre></div>
 </div>
 <p>List all virtual GPUs on device 0:</p>

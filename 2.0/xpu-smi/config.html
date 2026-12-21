@@ -233,6 +233,10 @@ frequency domain. Applies to the tile selected by <code class="docutils literal 
 <dt class="sig sig-object std" id="cmdoption-powerlimit">
 <span class="sig-name descname"><span class="pre">--powerlimit</span></span><span class="sig-prename descclassname"> <span class="pre">&lt;watts&gt;</span></span><a class="headerlink" href="#cmdoption-powerlimit" title="Link to this definition"></a></dt>
 <dd><p>Set the device-level power limit in watts.</p>
+<p>A value below the minimum the device reports (<code class="docutils literal notranslate"><span class="pre">Min</span> <span class="pre">Power</span> <span class="pre">Limit</span></code> in
+<code class="docutils literal notranslate"><span class="pre">xpu-smi</span> <span class="pre">query</span></code>) is refused, as is a value above 2147483 W. Any other value
+above the maximum is lowered to the maximum, and the command prints the limit
+that was applied.</p>
 </dd></dl>
 
 <dl class="std option">
