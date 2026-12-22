@@ -599,7 +599,7 @@ func TestInfoLogInstanceCollect(t *testing.T) {
 	// The stub reports the same result and status for the query and the read
 	// call, so a fake collectFunc is used to make them differ.
 	fake := func(queryDropped int64, readRet core.Result, readDropped int64) infoLogCollectFunc {
-		return func(_ infoLogInstanceHandle, _ uint64, pSize *uint32, buf []byte, pCount *uint32,
+		return func(_ traceCtx, _ infoLogInstanceHandle, _ uint64, pSize *uint32, buf []byte, pCount *uint32,
 			metadata []InfoLogMetadataExt, status *InfoLogReadStatusExt) core.Result {
 			if *pSize == 0 || *pCount == 0 {
 				*pSize, *pCount = uint32(len(data)), 1
@@ -651,7 +651,7 @@ func TestInfoLogInstanceCollect(t *testing.T) {
 	})
 	t.Run("QueryEmptySuccess", func(t *testing.T) {
 		// The DroppedRecordCount of a successful query is ignored even when there is nothing to read
-		emptyQuery := func(_ infoLogInstanceHandle, _ uint64, pSize *uint32, _ []byte, pCount *uint32,
+		emptyQuery := func(_ traceCtx, _ infoLogInstanceHandle, _ uint64, pSize *uint32, _ []byte, pCount *uint32,
 			_ []InfoLogMetadataExt, status *InfoLogReadStatusExt) core.Result {
 			*pSize, *pCount = 0, 0
 			status.DroppedRecordCount = 3

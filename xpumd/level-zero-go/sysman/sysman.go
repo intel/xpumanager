@@ -23,437 +23,525 @@ import (
 )
 
 // zesInit function as declared in level-zero/zes_api.h:711
-func zesInit(Flags InitFlags) core.Result {
+func zesInit(tc traceCtx, Flags InitFlags) core.Result {
 	cFlags, _ := (C.zes_init_flags_t)(Flags), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesInit")
 	__ret := C.zesInit(cFlags)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDriverGet function as declared in level-zero/zes_api.h:745
-func zesDriverGet(PCount *uint32, PhDrivers []driverHandle) core.Result {
+func zesDriverGet(tc traceCtx, PCount *uint32, PhDrivers []driverHandle) core.Result {
 	cPCount, _ := (*C.uint32_t)(unsafe.Pointer(PCount)), cgoAllocsUnknown
 	cPhDrivers, _ := (*C.zes_driver_handle_t)(unsafe.Pointer((*sliceHeader)(unsafe.Pointer(&PhDrivers)).Data)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDriverGet")
 	__ret := C.zesDriverGet(cPCount, cPhDrivers)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDriverGetProperties function as declared in level-zero/zes_api.h:803
-func zesDriverGetProperties(HDriver driverHandle, PDriverProperties *DriverProperties) core.Result {
+func zesDriverGetProperties(tc traceCtx, HDriver driverHandle, PDriverProperties *DriverProperties) core.Result {
 	cHDriver, _ := *(*C.zes_driver_handle_t)(unsafe.Pointer(&HDriver)), cgoAllocsUnknown
 	cPDriverProperties, _ := (*C.zes_driver_properties_t)(unsafe.Pointer(PDriverProperties)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDriverGetProperties")
 	__ret := C.zesDriverGetProperties(cHDriver, cPDriverProperties)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDriverGetExtensionProperties function as declared in level-zero/zes_api.h:849
-func zesDriverGetExtensionProperties(HDriver driverHandle, PCount *uint32, PExtensionProperties []DriverExtensionProperties) core.Result {
+func zesDriverGetExtensionProperties(tc traceCtx, HDriver driverHandle, PCount *uint32, PExtensionProperties []DriverExtensionProperties) core.Result {
 	cHDriver, _ := *(*C.zes_driver_handle_t)(unsafe.Pointer(&HDriver)), cgoAllocsUnknown
 	cPCount, _ := (*C.uint32_t)(unsafe.Pointer(PCount)), cgoAllocsUnknown
 	cPExtensionProperties, _ := (*C.zes_driver_extension_properties_t)(unsafe.Pointer((*sliceHeader)(unsafe.Pointer(&PExtensionProperties)).Data)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDriverGetExtensionProperties")
 	__ret := C.zesDriverGetExtensionProperties(cHDriver, cPCount, cPExtensionProperties)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDeviceGet function as declared in level-zero/zes_api.h:935
-func zesDeviceGet(HDriver driverHandle, PCount *uint32, PhDevices []deviceHandle) core.Result {
+func zesDeviceGet(tc traceCtx, HDriver driverHandle, PCount *uint32, PhDevices []deviceHandle) core.Result {
 	cHDriver, _ := *(*C.zes_driver_handle_t)(unsafe.Pointer(&HDriver)), cgoAllocsUnknown
 	cPCount, _ := (*C.uint32_t)(unsafe.Pointer(PCount)), cgoAllocsUnknown
 	cPhDevices, _ := (*C.zes_device_handle_t)(unsafe.Pointer((*sliceHeader)(unsafe.Pointer(&PhDevices)).Data)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDeviceGet")
 	__ret := C.zesDeviceGet(cHDriver, cPCount, cPhDevices)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDeviceGetProperties function as declared in level-zero/zes_api.h:1133
-func zesDeviceGetProperties(HDevice deviceHandle, PProperties *DeviceBaseProperties) core.Result {
+func zesDeviceGetProperties(tc traceCtx, HDevice deviceHandle, PProperties *DeviceBaseProperties) core.Result {
 	cHDevice, _ := *(*C.zes_device_handle_t)(unsafe.Pointer(&HDevice)), cgoAllocsUnknown
 	cPProperties, _ := (*C.zes_device_properties_t)(unsafe.Pointer(PProperties)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDeviceGetProperties")
 	__ret := C.zesDeviceGetProperties(cHDevice, cPProperties)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDeviceGetState function as declared in level-zero/zes_api.h:1165
-func zesDeviceGetState(HDevice deviceHandle, PState *DeviceBaseState) core.Result {
+func zesDeviceGetState(tc traceCtx, HDevice deviceHandle, PState *DeviceBaseState) core.Result {
 	cHDevice, _ := *(*C.zes_device_handle_t)(unsafe.Pointer(&HDevice)), cgoAllocsUnknown
 	cPState, _ := (*C.zes_device_state_t)(unsafe.Pointer(PState)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDeviceGetState")
 	__ret := C.zesDeviceGetState(cHDevice, cPState)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDeviceReset function as declared in level-zero/zes_api.h:1205
-func zesDeviceReset(HDevice deviceHandle, Force byte) core.Result {
+func zesDeviceReset(tc traceCtx, HDevice deviceHandle, Force byte) core.Result {
 	cHDevice, _ := *(*C.zes_device_handle_t)(unsafe.Pointer(&HDevice)), cgoAllocsUnknown
 	cForce, _ := (C.ze_bool_t)(Force), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDeviceReset")
 	__ret := C.zesDeviceReset(cHDevice, cForce)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDeviceResetExt function as declared in level-zero/zes_api.h:1248
-func zesDeviceResetExt(HDevice deviceHandle, PProperties *ResetProperties) core.Result {
+func zesDeviceResetExt(tc traceCtx, HDevice deviceHandle, PProperties *ResetProperties) core.Result {
 	cHDevice, _ := *(*C.zes_device_handle_t)(unsafe.Pointer(&HDevice)), cgoAllocsUnknown
 	cPProperties, _ := (*C.zes_reset_properties_t)(unsafe.Pointer(PProperties)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDeviceResetExt")
 	__ret := C.zesDeviceResetExt(cHDevice, cPProperties)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDeviceProcessesGetState function as declared in level-zero/zes_api.h:1309
-func zesDeviceProcessesGetState(HDevice deviceHandle, PCount *uint32, PProcesses []ProcessState) core.Result {
+func zesDeviceProcessesGetState(tc traceCtx, HDevice deviceHandle, PCount *uint32, PProcesses []ProcessState) core.Result {
 	cHDevice, _ := *(*C.zes_device_handle_t)(unsafe.Pointer(&HDevice)), cgoAllocsUnknown
 	cPCount, _ := (*C.uint32_t)(unsafe.Pointer(PCount)), cgoAllocsUnknown
 	cPProcesses, _ := (*C.zes_process_state_t)(unsafe.Pointer((*sliceHeader)(unsafe.Pointer(&PProcesses)).Data)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDeviceProcessesGetState")
 	__ret := C.zesDeviceProcessesGetState(cHDevice, cPCount, cPProcesses)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDevicePciGetProperties function as declared in level-zero/zes_api.h:1526
-func zesDevicePciGetProperties(HDevice deviceHandle, PProperties *PciBaseProperties) core.Result {
+func zesDevicePciGetProperties(tc traceCtx, HDevice deviceHandle, PProperties *PciBaseProperties) core.Result {
 	cHDevice, _ := *(*C.zes_device_handle_t)(unsafe.Pointer(&HDevice)), cgoAllocsUnknown
 	cPProperties, _ := (*C.zes_pci_properties_t)(unsafe.Pointer(PProperties)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDevicePciGetProperties")
 	__ret := C.zesDevicePciGetProperties(cHDevice, cPProperties)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDevicePciGetState function as declared in level-zero/zes_api.h:1557
-func zesDevicePciGetState(HDevice deviceHandle, PState *PciBaseState) core.Result {
+func zesDevicePciGetState(tc traceCtx, HDevice deviceHandle, PState *PciBaseState) core.Result {
 	cHDevice, _ := *(*C.zes_device_handle_t)(unsafe.Pointer(&HDevice)), cgoAllocsUnknown
 	cPState, _ := (*C.zes_pci_state_t)(unsafe.Pointer(PState)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDevicePciGetState")
 	__ret := C.zesDevicePciGetState(cHDevice, cPState)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDevicePciGetBars function as declared in level-zero/zes_api.h:1588
-func zesDevicePciGetBars(HDevice deviceHandle, PCount *uint32, PProperties []PciBarProperties) core.Result {
+func zesDevicePciGetBars(tc traceCtx, HDevice deviceHandle, PCount *uint32, PProperties []PciBarProperties) core.Result {
 	cHDevice, _ := *(*C.zes_device_handle_t)(unsafe.Pointer(&HDevice)), cgoAllocsUnknown
 	cPCount, _ := (*C.uint32_t)(unsafe.Pointer(PCount)), cgoAllocsUnknown
 	cPProperties, _ := (*C.zes_pci_bar_properties_t)(unsafe.Pointer((*sliceHeader)(unsafe.Pointer(&PProperties)).Data)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDevicePciGetBars")
 	__ret := C.zesDevicePciGetBars(cHDevice, cPCount, cPProperties)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDevicePciGetStats function as declared in level-zero/zes_api.h:1628
-func zesDevicePciGetStats(HDevice deviceHandle, PStats *PciStats) core.Result {
+func zesDevicePciGetStats(tc traceCtx, HDevice deviceHandle, PStats *PciStats) core.Result {
 	cHDevice, _ := *(*C.zes_device_handle_t)(unsafe.Pointer(&HDevice)), cgoAllocsUnknown
 	cPStats, _ := (*C.zes_pci_stats_t)(unsafe.Pointer(PStats)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDevicePciGetStats")
 	__ret := C.zesDevicePciGetStats(cHDevice, cPStats)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDeviceSetOverclockWaiver function as declared in level-zero/zes_api.h:1847
-func zesDeviceSetOverclockWaiver(HDevice deviceHandle) core.Result {
+func zesDeviceSetOverclockWaiver(tc traceCtx, HDevice deviceHandle) core.Result {
 	cHDevice, _ := *(*C.zes_device_handle_t)(unsafe.Pointer(&HDevice)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDeviceSetOverclockWaiver")
 	__ret := C.zesDeviceSetOverclockWaiver(cHDevice)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDeviceGetOverclockDomains function as declared in level-zero/zes_api.h:1878
-func zesDeviceGetOverclockDomains(HDevice deviceHandle, POverclockDomains *uint32) core.Result {
+func zesDeviceGetOverclockDomains(tc traceCtx, HDevice deviceHandle, POverclockDomains *uint32) core.Result {
 	cHDevice, _ := *(*C.zes_device_handle_t)(unsafe.Pointer(&HDevice)), cgoAllocsUnknown
 	cPOverclockDomains, _ := (*C.uint32_t)(unsafe.Pointer(POverclockDomains)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDeviceGetOverclockDomains")
 	__ret := C.zesDeviceGetOverclockDomains(cHDevice, cPOverclockDomains)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDeviceGetOverclockControls function as declared in level-zero/zes_api.h:1916
-func zesDeviceGetOverclockControls(HDevice deviceHandle, DomainType OverclockDomain, PAvailableControls *uint32) core.Result {
+func zesDeviceGetOverclockControls(tc traceCtx, HDevice deviceHandle, DomainType OverclockDomain, PAvailableControls *uint32) core.Result {
 	cHDevice, _ := *(*C.zes_device_handle_t)(unsafe.Pointer(&HDevice)), cgoAllocsUnknown
 	cDomainType, _ := (C.zes_overclock_domain_t)(DomainType), cgoAllocsUnknown
 	cPAvailableControls, _ := (*C.uint32_t)(unsafe.Pointer(PAvailableControls)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDeviceGetOverclockControls")
 	__ret := C.zesDeviceGetOverclockControls(cHDevice, cDomainType, cPAvailableControls)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDeviceResetOverclockSettings function as declared in level-zero/zes_api.h:1950
-func zesDeviceResetOverclockSettings(HDevice deviceHandle, OnShippedState byte) core.Result {
+func zesDeviceResetOverclockSettings(tc traceCtx, HDevice deviceHandle, OnShippedState byte) core.Result {
 	cHDevice, _ := *(*C.zes_device_handle_t)(unsafe.Pointer(&HDevice)), cgoAllocsUnknown
 	cOnShippedState, _ := (C.ze_bool_t)(OnShippedState), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDeviceResetOverclockSettings")
 	__ret := C.zesDeviceResetOverclockSettings(cHDevice, cOnShippedState)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDeviceReadOverclockState function as declared in level-zero/zes_api.h:1987
-func zesDeviceReadOverclockState(HDevice deviceHandle, POverclockMode *OverclockMode, PWaiverSetting *byte, POverclockState *byte, PPendingAction *PendingAction, PPendingReset *byte) core.Result {
+func zesDeviceReadOverclockState(tc traceCtx, HDevice deviceHandle, POverclockMode *OverclockMode, PWaiverSetting *byte, POverclockState *byte, PPendingAction *PendingAction, PPendingReset *byte) core.Result {
 	cHDevice, _ := *(*C.zes_device_handle_t)(unsafe.Pointer(&HDevice)), cgoAllocsUnknown
 	cPOverclockMode, _ := (*C.zes_overclock_mode_t)(unsafe.Pointer(POverclockMode)), cgoAllocsUnknown
 	cPWaiverSetting, _ := (*C.ze_bool_t)(unsafe.Pointer(PWaiverSetting)), cgoAllocsUnknown
 	cPOverclockState, _ := (*C.ze_bool_t)(unsafe.Pointer(POverclockState)), cgoAllocsUnknown
 	cPPendingAction, _ := (*C.zes_pending_action_t)(unsafe.Pointer(PPendingAction)), cgoAllocsUnknown
 	cPPendingReset, _ := (*C.ze_bool_t)(unsafe.Pointer(PPendingReset)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDeviceReadOverclockState")
 	__ret := C.zesDeviceReadOverclockState(cHDevice, cPOverclockMode, cPWaiverSetting, cPOverclockState, cPPendingAction, cPPendingReset)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDeviceEnumOverclockDomains function as declared in level-zero/zes_api.h:2023
-func zesDeviceEnumOverclockDomains(HDevice deviceHandle, PCount *uint32, phDomainHandle []overclockHandle) core.Result {
+func zesDeviceEnumOverclockDomains(tc traceCtx, HDevice deviceHandle, PCount *uint32, phDomainHandle []overclockHandle) core.Result {
 	cHDevice, _ := *(*C.zes_device_handle_t)(unsafe.Pointer(&HDevice)), cgoAllocsUnknown
 	cPCount, _ := (*C.uint32_t)(unsafe.Pointer(PCount)), cgoAllocsUnknown
 	cphDomainHandle, _ := (*C.zes_overclock_handle_t)(unsafe.Pointer((*sliceHeader)(unsafe.Pointer(&phDomainHandle)).Data)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDeviceEnumOverclockDomains")
 	__ret := C.zesDeviceEnumOverclockDomains(cHDevice, cPCount, cphDomainHandle)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesOverclockGetDomainProperties function as declared in level-zero/zes_api.h:2065
-func zesOverclockGetDomainProperties(hDomainHandle overclockHandle, PDomainProperties *OverclockProperties) core.Result {
+func zesOverclockGetDomainProperties(tc traceCtx, hDomainHandle overclockHandle, PDomainProperties *OverclockProperties) core.Result {
 	chDomainHandle, _ := *(*C.zes_overclock_handle_t)(unsafe.Pointer(&hDomainHandle)), cgoAllocsUnknown
 	cPDomainProperties, _ := (*C.zes_overclock_properties_t)(unsafe.Pointer(PDomainProperties)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesOverclockGetDomainProperties")
 	__ret := C.zesOverclockGetDomainProperties(chDomainHandle, cPDomainProperties)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesOverclockGetDomainVFProperties function as declared in level-zero/zes_api.h:2097
-func zesOverclockGetDomainVFProperties(hDomainHandle overclockHandle, PVFProperties *VfProperty) core.Result {
+func zesOverclockGetDomainVFProperties(tc traceCtx, hDomainHandle overclockHandle, PVFProperties *VfProperty) core.Result {
 	chDomainHandle, _ := *(*C.zes_overclock_handle_t)(unsafe.Pointer(&hDomainHandle)), cgoAllocsUnknown
 	cPVFProperties, _ := (*C.zes_vf_property_t)(unsafe.Pointer(PVFProperties)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesOverclockGetDomainVFProperties")
 	__ret := C.zesOverclockGetDomainVFProperties(chDomainHandle, cPVFProperties)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesOverclockGetDomainControlProperties function as declared in level-zero/zes_api.h:2132
-func zesOverclockGetDomainControlProperties(hDomainHandle overclockHandle, DomainControl OverclockControl, PControlProperties *ControlProperty) core.Result {
+func zesOverclockGetDomainControlProperties(tc traceCtx, hDomainHandle overclockHandle, DomainControl OverclockControl, PControlProperties *ControlProperty) core.Result {
 	chDomainHandle, _ := *(*C.zes_overclock_handle_t)(unsafe.Pointer(&hDomainHandle)), cgoAllocsUnknown
 	cDomainControl, _ := (C.zes_overclock_control_t)(DomainControl), cgoAllocsUnknown
 	cPControlProperties, _ := (*C.zes_control_property_t)(unsafe.Pointer(PControlProperties)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesOverclockGetDomainControlProperties")
 	__ret := C.zesOverclockGetDomainControlProperties(chDomainHandle, cDomainControl, cPControlProperties)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesOverclockGetControlCurrentValue function as declared in level-zero/zes_api.h:2168
-func zesOverclockGetControlCurrentValue(hDomainHandle overclockHandle, DomainControl OverclockControl, PValue *float64) core.Result {
+func zesOverclockGetControlCurrentValue(tc traceCtx, hDomainHandle overclockHandle, DomainControl OverclockControl, PValue *float64) core.Result {
 	chDomainHandle, _ := *(*C.zes_overclock_handle_t)(unsafe.Pointer(&hDomainHandle)), cgoAllocsUnknown
 	cDomainControl, _ := (C.zes_overclock_control_t)(DomainControl), cgoAllocsUnknown
 	cPValue, _ := (*C.double)(unsafe.Pointer(PValue)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesOverclockGetControlCurrentValue")
 	__ret := C.zesOverclockGetControlCurrentValue(chDomainHandle, cDomainControl, cPValue)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesOverclockGetControlPendingValue function as declared in level-zero/zes_api.h:2204
-func zesOverclockGetControlPendingValue(hDomainHandle overclockHandle, DomainControl OverclockControl, PValue *float64) core.Result {
+func zesOverclockGetControlPendingValue(tc traceCtx, hDomainHandle overclockHandle, DomainControl OverclockControl, PValue *float64) core.Result {
 	chDomainHandle, _ := *(*C.zes_overclock_handle_t)(unsafe.Pointer(&hDomainHandle)), cgoAllocsUnknown
 	cDomainControl, _ := (C.zes_overclock_control_t)(DomainControl), cgoAllocsUnknown
 	cPValue, _ := (*C.double)(unsafe.Pointer(PValue)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesOverclockGetControlPendingValue")
 	__ret := C.zesOverclockGetControlPendingValue(chDomainHandle, cDomainControl, cPValue)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesOverclockSetControlUserValue function as declared in level-zero/zes_api.h:2241
-func zesOverclockSetControlUserValue(hDomainHandle overclockHandle, DomainControl OverclockControl, PValue float64, PPendingAction *PendingAction) core.Result {
+func zesOverclockSetControlUserValue(tc traceCtx, hDomainHandle overclockHandle, DomainControl OverclockControl, PValue float64, PPendingAction *PendingAction) core.Result {
 	chDomainHandle, _ := *(*C.zes_overclock_handle_t)(unsafe.Pointer(&hDomainHandle)), cgoAllocsUnknown
 	cDomainControl, _ := (C.zes_overclock_control_t)(DomainControl), cgoAllocsUnknown
 	cPValue, _ := (C.double)(PValue), cgoAllocsUnknown
 	cPPendingAction, _ := (*C.zes_pending_action_t)(unsafe.Pointer(PPendingAction)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesOverclockSetControlUserValue")
 	__ret := C.zesOverclockSetControlUserValue(chDomainHandle, cDomainControl, cPValue, cPPendingAction)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesOverclockGetControlState function as declared in level-zero/zes_api.h:2280
-func zesOverclockGetControlState(hDomainHandle overclockHandle, DomainControl OverclockControl, PControlState *ControlState, PPendingAction *PendingAction) core.Result {
+func zesOverclockGetControlState(tc traceCtx, hDomainHandle overclockHandle, DomainControl OverclockControl, PControlState *ControlState, PPendingAction *PendingAction) core.Result {
 	chDomainHandle, _ := *(*C.zes_overclock_handle_t)(unsafe.Pointer(&hDomainHandle)), cgoAllocsUnknown
 	cDomainControl, _ := (C.zes_overclock_control_t)(DomainControl), cgoAllocsUnknown
 	cPControlState, _ := (*C.zes_control_state_t)(unsafe.Pointer(PControlState)), cgoAllocsUnknown
 	cPPendingAction, _ := (*C.zes_pending_action_t)(unsafe.Pointer(PPendingAction)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesOverclockGetControlState")
 	__ret := C.zesOverclockGetControlState(chDomainHandle, cDomainControl, cPControlState, cPPendingAction)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesOverclockGetVFPointValues function as declared in level-zero/zes_api.h:2319
-func zesOverclockGetVFPointValues(hDomainHandle overclockHandle, VFType VfType, VFArrayType VfArrayType, PointIndex uint32, PointValue *uint32) core.Result {
+func zesOverclockGetVFPointValues(tc traceCtx, hDomainHandle overclockHandle, VFType VfType, VFArrayType VfArrayType, PointIndex uint32, PointValue *uint32) core.Result {
 	chDomainHandle, _ := *(*C.zes_overclock_handle_t)(unsafe.Pointer(&hDomainHandle)), cgoAllocsUnknown
 	cVFType, _ := (C.zes_vf_type_t)(VFType), cgoAllocsUnknown
 	cVFArrayType, _ := (C.zes_vf_array_type_t)(VFArrayType), cgoAllocsUnknown
 	cPointIndex, _ := (C.uint32_t)(PointIndex), cgoAllocsUnknown
 	cPointValue, _ := (*C.uint32_t)(unsafe.Pointer(PointValue)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesOverclockGetVFPointValues")
 	__ret := C.zesOverclockGetVFPointValues(chDomainHandle, cVFType, cVFArrayType, cPointIndex, cPointValue)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesOverclockSetVFPointValues function as declared in level-zero/zes_api.h:2356
-func zesOverclockSetVFPointValues(hDomainHandle overclockHandle, VFType VfType, PointIndex uint32, PointValue uint32) core.Result {
+func zesOverclockSetVFPointValues(tc traceCtx, hDomainHandle overclockHandle, VFType VfType, PointIndex uint32, PointValue uint32) core.Result {
 	chDomainHandle, _ := *(*C.zes_overclock_handle_t)(unsafe.Pointer(&hDomainHandle)), cgoAllocsUnknown
 	cVFType, _ := (C.zes_vf_type_t)(VFType), cgoAllocsUnknown
 	cPointIndex, _ := (C.uint32_t)(PointIndex), cgoAllocsUnknown
 	cPointValue, _ := (C.uint32_t)(PointValue), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesOverclockSetVFPointValues")
 	__ret := C.zesOverclockSetVFPointValues(chDomainHandle, cVFType, cPointIndex, cPointValue)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDeviceEnumDiagnosticTestSuites function as declared in level-zero/zes_api.h:2448
-func zesDeviceEnumDiagnosticTestSuites(HDevice deviceHandle, PCount *uint32, PhDiagnostics []diagHandle) core.Result {
+func zesDeviceEnumDiagnosticTestSuites(tc traceCtx, HDevice deviceHandle, PCount *uint32, PhDiagnostics []diagHandle) core.Result {
 	cHDevice, _ := *(*C.zes_device_handle_t)(unsafe.Pointer(&HDevice)), cgoAllocsUnknown
 	cPCount, _ := (*C.uint32_t)(unsafe.Pointer(PCount)), cgoAllocsUnknown
 	cPhDiagnostics, _ := (*C.zes_diag_handle_t)(unsafe.Pointer((*sliceHeader)(unsafe.Pointer(&PhDiagnostics)).Data)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDeviceEnumDiagnosticTestSuites")
 	__ret := C.zesDeviceEnumDiagnosticTestSuites(cHDevice, cPCount, cPhDiagnostics)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDiagnosticsGetProperties function as declared in level-zero/zes_api.h:2489
-func zesDiagnosticsGetProperties(HDiagnostics diagHandle, PProperties *DiagProperties) core.Result {
+func zesDiagnosticsGetProperties(tc traceCtx, HDiagnostics diagHandle, PProperties *DiagProperties) core.Result {
 	cHDiagnostics, _ := *(*C.zes_diag_handle_t)(unsafe.Pointer(&HDiagnostics)), cgoAllocsUnknown
 	cPProperties, _ := (*C.zes_diag_properties_t)(unsafe.Pointer(PProperties)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDiagnosticsGetProperties")
 	__ret := C.zesDiagnosticsGetProperties(cHDiagnostics, cPProperties)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDiagnosticsGetTests function as declared in level-zero/zes_api.h:2525
-func zesDiagnosticsGetTests(HDiagnostics diagHandle, PCount *uint32, PTests []DiagTest) core.Result {
+func zesDiagnosticsGetTests(tc traceCtx, HDiagnostics diagHandle, PCount *uint32, PTests []DiagTest) core.Result {
 	cHDiagnostics, _ := *(*C.zes_diag_handle_t)(unsafe.Pointer(&HDiagnostics)), cgoAllocsUnknown
 	cPCount, _ := (*C.uint32_t)(unsafe.Pointer(PCount)), cgoAllocsUnknown
 	cPTests, _ := (*C.zes_diag_test_t)(unsafe.Pointer((*sliceHeader)(unsafe.Pointer(&PTests)).Data)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDiagnosticsGetTests")
 	__ret := C.zesDiagnosticsGetTests(cHDiagnostics, cPCount, cPTests)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDiagnosticsRunTests function as declared in level-zero/zes_api.h:2574
-func zesDiagnosticsRunTests(HDiagnostics diagHandle, StartIndex uint32, EndIndex uint32, PResult *DiagResult) core.Result {
+func zesDiagnosticsRunTests(tc traceCtx, HDiagnostics diagHandle, StartIndex uint32, EndIndex uint32, PResult *DiagResult) core.Result {
 	cHDiagnostics, _ := *(*C.zes_diag_handle_t)(unsafe.Pointer(&HDiagnostics)), cgoAllocsUnknown
 	cStartIndex, _ := (C.uint32_t)(StartIndex), cgoAllocsUnknown
 	cEndIndex, _ := (C.uint32_t)(EndIndex), cgoAllocsUnknown
 	cPResult, _ := (*C.zes_diag_result_t)(unsafe.Pointer(PResult)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDiagnosticsRunTests")
 	__ret := C.zesDiagnosticsRunTests(cHDiagnostics, cStartIndex, cEndIndex, cPResult)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDeviceEccAvailable function as declared in level-zero/zes_api.h:2663
-func zesDeviceEccAvailable(HDevice deviceHandle, PAvailable *byte) core.Result {
+func zesDeviceEccAvailable(tc traceCtx, HDevice deviceHandle, PAvailable *byte) core.Result {
 	cHDevice, _ := *(*C.zes_device_handle_t)(unsafe.Pointer(&HDevice)), cgoAllocsUnknown
 	cPAvailable, _ := (*C.ze_bool_t)(unsafe.Pointer(PAvailable)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDeviceEccAvailable")
 	__ret := C.zesDeviceEccAvailable(cHDevice, cPAvailable)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDeviceEccConfigurable function as declared in level-zero/zes_api.h:2694
-func zesDeviceEccConfigurable(HDevice deviceHandle, PConfigurable *byte) core.Result {
+func zesDeviceEccConfigurable(tc traceCtx, HDevice deviceHandle, PConfigurable *byte) core.Result {
 	cHDevice, _ := *(*C.zes_device_handle_t)(unsafe.Pointer(&HDevice)), cgoAllocsUnknown
 	cPConfigurable, _ := (*C.ze_bool_t)(unsafe.Pointer(PConfigurable)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDeviceEccConfigurable")
 	__ret := C.zesDeviceEccConfigurable(cHDevice, cPConfigurable)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDeviceGetEccState function as declared in level-zero/zes_api.h:2725
-func zesDeviceGetEccState(HDevice deviceHandle, PState *DeviceEccProperties) core.Result {
+func zesDeviceGetEccState(tc traceCtx, HDevice deviceHandle, PState *DeviceEccProperties) core.Result {
 	cHDevice, _ := *(*C.zes_device_handle_t)(unsafe.Pointer(&HDevice)), cgoAllocsUnknown
 	cPState, _ := (*C.zes_device_ecc_properties_t)(unsafe.Pointer(PState)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDeviceGetEccState")
 	__ret := C.zesDeviceGetEccState(cHDevice, cPState)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDeviceSetEccState function as declared in level-zero/zes_api.h:2764
-func zesDeviceSetEccState(HDevice deviceHandle, NewState *DeviceEccDesc, PState *DeviceEccProperties) core.Result {
+func zesDeviceSetEccState(tc traceCtx, HDevice deviceHandle, NewState *DeviceEccDesc, PState *DeviceEccProperties) core.Result {
 	cHDevice, _ := *(*C.zes_device_handle_t)(unsafe.Pointer(&HDevice)), cgoAllocsUnknown
 	cNewState, _ := (*C.zes_device_ecc_desc_t)(unsafe.Pointer(NewState)), cgoAllocsUnknown
 	cPState, _ := (*C.zes_device_ecc_properties_t)(unsafe.Pointer(PState)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDeviceSetEccState")
 	__ret := C.zesDeviceSetEccState(cHDevice, cNewState, cPState)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDeviceEnumEngineGroups function as declared in level-zero/zes_api.h:2891
-func zesDeviceEnumEngineGroups(HDevice deviceHandle, PCount *uint32, PhEngine []engineHandle) core.Result {
+func zesDeviceEnumEngineGroups(tc traceCtx, HDevice deviceHandle, PCount *uint32, PhEngine []engineHandle) core.Result {
 	cHDevice, _ := *(*C.zes_device_handle_t)(unsafe.Pointer(&HDevice)), cgoAllocsUnknown
 	cPCount, _ := (*C.uint32_t)(unsafe.Pointer(PCount)), cgoAllocsUnknown
 	cPhEngine, _ := (*C.zes_engine_handle_t)(unsafe.Pointer((*sliceHeader)(unsafe.Pointer(&PhEngine)).Data)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDeviceEnumEngineGroups")
 	__ret := C.zesDeviceEnumEngineGroups(cHDevice, cPCount, cPhEngine)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesEngineGetProperties function as declared in level-zero/zes_api.h:2932
-func zesEngineGetProperties(HEngine engineHandle, PProperties *EngineBaseProperties) core.Result {
+func zesEngineGetProperties(tc traceCtx, HEngine engineHandle, PProperties *EngineBaseProperties) core.Result {
 	cHEngine, _ := *(*C.zes_engine_handle_t)(unsafe.Pointer(&HEngine)), cgoAllocsUnknown
 	cPProperties, _ := (*C.zes_engine_properties_t)(unsafe.Pointer(PProperties)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesEngineGetProperties")
 	__ret := C.zesEngineGetProperties(cHEngine, cPProperties)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesEngineGetActivity function as declared in level-zero/zes_api.h:2965
-func zesEngineGetActivity(HEngine engineHandle, PStats *EngineStats) core.Result {
+func zesEngineGetActivity(tc traceCtx, HEngine engineHandle, PStats *EngineStats) core.Result {
 	cHEngine, _ := *(*C.zes_engine_handle_t)(unsafe.Pointer(&HEngine)), cgoAllocsUnknown
 	cPStats, _ := (*C.zes_engine_stats_t)(unsafe.Pointer(PStats)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesEngineGetActivity")
 	__ret := C.zesEngineGetActivity(cHEngine, cPStats)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDeviceEventRegister function as declared in level-zero/zes_api.h:3043
-func zesDeviceEventRegister(HDevice deviceHandle, Events EventTypeFlags) core.Result {
+func zesDeviceEventRegister(tc traceCtx, HDevice deviceHandle, Events EventTypeFlags) core.Result {
 	cHDevice, _ := *(*C.zes_device_handle_t)(unsafe.Pointer(&HDevice)), cgoAllocsUnknown
 	cEvents, _ := (C.zes_event_type_flags_t)(Events), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDeviceEventRegister")
 	__ret := C.zesDeviceEventRegister(cHDevice, cEvents)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDriverEventListen function as declared in level-zero/zes_api.h:3078
-func zesDriverEventListen(HDriver driverHandle, Timeout uint32, Count uint32, PhDevices []deviceHandle, PNumDeviceEvents *uint32, PEvents []EventTypeFlags) core.Result {
+func zesDriverEventListen(tc traceCtx, HDriver driverHandle, Timeout uint32, Count uint32, PhDevices []deviceHandle, PNumDeviceEvents *uint32, PEvents []EventTypeFlags) core.Result {
 	cHDriver, _ := *(*C.ze_driver_handle_t)(unsafe.Pointer(&HDriver)), cgoAllocsUnknown
 	cTimeout, _ := (C.uint32_t)(Timeout), cgoAllocsUnknown
 	cCount, _ := (C.uint32_t)(Count), cgoAllocsUnknown
 	cPhDevices, _ := (*C.zes_device_handle_t)(unsafe.Pointer((*sliceHeader)(unsafe.Pointer(&PhDevices)).Data)), cgoAllocsUnknown
 	cPNumDeviceEvents, _ := (*C.uint32_t)(unsafe.Pointer(PNumDeviceEvents)), cgoAllocsUnknown
 	cPEvents, _ := (*C.zes_event_type_flags_t)(unsafe.Pointer((*sliceHeader)(unsafe.Pointer(&PEvents)).Data)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDriverEventListen")
 	__ret := C.zesDriverEventListen(cHDriver, cTimeout, cCount, cPhDevices, cPNumDeviceEvents, cPEvents)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDriverEventListenEx function as declared in level-zero/zes_api.h:3129
-func zesDriverEventListenEx(HDriver driverHandle, Timeout uint64, Count uint32, PhDevices []deviceHandle, PNumDeviceEvents *uint32, PEvents []EventTypeFlags) core.Result {
+func zesDriverEventListenEx(tc traceCtx, HDriver driverHandle, Timeout uint64, Count uint32, PhDevices []deviceHandle, PNumDeviceEvents *uint32, PEvents []EventTypeFlags) core.Result {
 	cHDriver, _ := *(*C.ze_driver_handle_t)(unsafe.Pointer(&HDriver)), cgoAllocsUnknown
 	cTimeout, _ := (C.uint64_t)(Timeout), cgoAllocsUnknown
 	cCount, _ := (C.uint32_t)(Count), cgoAllocsUnknown
 	cPhDevices, _ := (*C.zes_device_handle_t)(unsafe.Pointer((*sliceHeader)(unsafe.Pointer(&PhDevices)).Data)), cgoAllocsUnknown
 	cPNumDeviceEvents, _ := (*C.uint32_t)(unsafe.Pointer(PNumDeviceEvents)), cgoAllocsUnknown
 	cPEvents, _ := (*C.zes_event_type_flags_t)(unsafe.Pointer((*sliceHeader)(unsafe.Pointer(&PEvents)).Data)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDriverEventListenEx")
 	__ret := C.zesDriverEventListenEx(cHDriver, cTimeout, cCount, cPhDevices, cPNumDeviceEvents, cPEvents)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDriverEventRegisterExt function as declared in level-zero/zes_api.h:3190
-func zesDriverEventRegisterExt(HDriver driverHandle, Events EventTypeFlags) core.Result {
+func zesDriverEventRegisterExt(tc traceCtx, HDriver driverHandle, Events EventTypeFlags) core.Result {
 	cHDriver, _ := *(*C.zes_driver_handle_t)(unsafe.Pointer(&HDriver)), cgoAllocsUnknown
 	cEvents, _ := (C.zes_event_type_flags_t)(Events), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDriverEventRegisterExt")
 	__ret := C.zesDriverEventRegisterExt(cHDriver, cEvents)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDriverEventListenExt function as declared in level-zero/zes_api.h:3244
-func zesDriverEventListenExt(HDriver driverHandle, Timeout uint64, Count uint32, PhDevices []deviceHandle, PNumDeviceEvents *uint32, PEvents []EventTypeFlags, PDriverEvents *EventTypeFlags) core.Result {
+func zesDriverEventListenExt(tc traceCtx, HDriver driverHandle, Timeout uint64, Count uint32, PhDevices []deviceHandle, PNumDeviceEvents *uint32, PEvents []EventTypeFlags, PDriverEvents *EventTypeFlags) core.Result {
 	cHDriver, _ := *(*C.zes_driver_handle_t)(unsafe.Pointer(&HDriver)), cgoAllocsUnknown
 	cTimeout, _ := (C.uint64_t)(Timeout), cgoAllocsUnknown
 	cCount, _ := (C.uint32_t)(Count), cgoAllocsUnknown
@@ -461,791 +549,959 @@ func zesDriverEventListenExt(HDriver driverHandle, Timeout uint64, Count uint32,
 	cPNumDeviceEvents, _ := (*C.uint32_t)(unsafe.Pointer(PNumDeviceEvents)), cgoAllocsUnknown
 	cPEvents, _ := (*C.zes_event_type_flags_t)(unsafe.Pointer((*sliceHeader)(unsafe.Pointer(&PEvents)).Data)), cgoAllocsUnknown
 	cPDriverEvents, _ := (*C.zes_event_type_flags_t)(unsafe.Pointer(PDriverEvents)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDriverEventListenExt")
 	__ret := C.zesDriverEventListenExt(cHDriver, cTimeout, cCount, cPhDevices, cPNumDeviceEvents, cPEvents, cPDriverEvents)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDeviceEnumFabricPorts function as declared in level-zero/zes_api.h:3492
-func zesDeviceEnumFabricPorts(HDevice deviceHandle, PCount *uint32, PhPort []fabricPortHandle) core.Result {
+func zesDeviceEnumFabricPorts(tc traceCtx, HDevice deviceHandle, PCount *uint32, PhPort []fabricPortHandle) core.Result {
 	cHDevice, _ := *(*C.zes_device_handle_t)(unsafe.Pointer(&HDevice)), cgoAllocsUnknown
 	cPCount, _ := (*C.uint32_t)(unsafe.Pointer(PCount)), cgoAllocsUnknown
 	cPhPort, _ := (*C.zes_fabric_port_handle_t)(unsafe.Pointer((*sliceHeader)(unsafe.Pointer(&PhPort)).Data)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDeviceEnumFabricPorts")
 	__ret := C.zesDeviceEnumFabricPorts(cHDevice, cPCount, cPhPort)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesFabricPortGetProperties function as declared in level-zero/zes_api.h:3533
-func zesFabricPortGetProperties(HPort fabricPortHandle, PProperties *FabricPortProperties) core.Result {
+func zesFabricPortGetProperties(tc traceCtx, HPort fabricPortHandle, PProperties *FabricPortProperties) core.Result {
 	cHPort, _ := *(*C.zes_fabric_port_handle_t)(unsafe.Pointer(&HPort)), cgoAllocsUnknown
 	cPProperties, _ := (*C.zes_fabric_port_properties_t)(unsafe.Pointer(PProperties)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesFabricPortGetProperties")
 	__ret := C.zesFabricPortGetProperties(cHPort, cPProperties)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesFabricPortGetLinkType function as declared in level-zero/zes_api.h:3564
-func zesFabricPortGetLinkType(HPort fabricPortHandle, PLinkType *FabricLinkType) core.Result {
+func zesFabricPortGetLinkType(tc traceCtx, HPort fabricPortHandle, PLinkType *FabricLinkType) core.Result {
 	cHPort, _ := *(*C.zes_fabric_port_handle_t)(unsafe.Pointer(&HPort)), cgoAllocsUnknown
 	cPLinkType, _ := (*C.zes_fabric_link_type_t)(unsafe.Pointer(PLinkType)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesFabricPortGetLinkType")
 	__ret := C.zesFabricPortGetLinkType(cHPort, cPLinkType)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesFabricPortGetConfig function as declared in level-zero/zes_api.h:3596
-func zesFabricPortGetConfig(HPort fabricPortHandle, PConfig *FabricPortConfig) core.Result {
+func zesFabricPortGetConfig(tc traceCtx, HPort fabricPortHandle, PConfig *FabricPortConfig) core.Result {
 	cHPort, _ := *(*C.zes_fabric_port_handle_t)(unsafe.Pointer(&HPort)), cgoAllocsUnknown
 	cPConfig, _ := (*C.zes_fabric_port_config_t)(unsafe.Pointer(PConfig)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesFabricPortGetConfig")
 	__ret := C.zesFabricPortGetConfig(cHPort, cPConfig)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesFabricPortSetConfig function as declared in level-zero/zes_api.h:3628
-func zesFabricPortSetConfig(HPort fabricPortHandle, PConfig *FabricPortConfig) core.Result {
+func zesFabricPortSetConfig(tc traceCtx, HPort fabricPortHandle, PConfig *FabricPortConfig) core.Result {
 	cHPort, _ := *(*C.zes_fabric_port_handle_t)(unsafe.Pointer(&HPort)), cgoAllocsUnknown
 	cPConfig, _ := (*C.zes_fabric_port_config_t)(unsafe.Pointer(PConfig)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesFabricPortSetConfig")
 	__ret := C.zesFabricPortSetConfig(cHPort, cPConfig)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesFabricPortGetState function as declared in level-zero/zes_api.h:3660
-func zesFabricPortGetState(HPort fabricPortHandle, PState *FabricPortState) core.Result {
+func zesFabricPortGetState(tc traceCtx, HPort fabricPortHandle, PState *FabricPortState) core.Result {
 	cHPort, _ := *(*C.zes_fabric_port_handle_t)(unsafe.Pointer(&HPort)), cgoAllocsUnknown
 	cPState, _ := (*C.zes_fabric_port_state_t)(unsafe.Pointer(PState)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesFabricPortGetState")
 	__ret := C.zesFabricPortGetState(cHPort, cPState)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesFabricPortGetThroughput function as declared in level-zero/zes_api.h:3692
-func zesFabricPortGetThroughput(HPort fabricPortHandle, PThroughput *FabricPortThroughput) core.Result {
+func zesFabricPortGetThroughput(tc traceCtx, HPort fabricPortHandle, PThroughput *FabricPortThroughput) core.Result {
 	cHPort, _ := *(*C.zes_fabric_port_handle_t)(unsafe.Pointer(&HPort)), cgoAllocsUnknown
 	cPThroughput, _ := (*C.zes_fabric_port_throughput_t)(unsafe.Pointer(PThroughput)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesFabricPortGetThroughput")
 	__ret := C.zesFabricPortGetThroughput(cHPort, cPThroughput)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesFabricPortGetFabricErrorCounters function as declared in level-zero/zes_api.h:3727
-func zesFabricPortGetFabricErrorCounters(HPort fabricPortHandle, PErrors *FabricPortErrorCounters) core.Result {
+func zesFabricPortGetFabricErrorCounters(tc traceCtx, HPort fabricPortHandle, PErrors *FabricPortErrorCounters) core.Result {
 	cHPort, _ := *(*C.zes_fabric_port_handle_t)(unsafe.Pointer(&HPort)), cgoAllocsUnknown
 	cPErrors, _ := (*C.zes_fabric_port_error_counters_t)(unsafe.Pointer(PErrors)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesFabricPortGetFabricErrorCounters")
 	__ret := C.zesFabricPortGetFabricErrorCounters(cHPort, cPErrors)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesFabricPortGetMultiPortThroughput function as declared in level-zero/zes_api.h:3759
-func zesFabricPortGetMultiPortThroughput(HDevice deviceHandle, NumPorts uint32, PhPort []fabricPortHandle, PThroughput []*FabricPortThroughput) core.Result {
+func zesFabricPortGetMultiPortThroughput(tc traceCtx, HDevice deviceHandle, NumPorts uint32, PhPort []fabricPortHandle, PThroughput []*FabricPortThroughput) core.Result {
 	cHDevice, _ := *(*C.zes_device_handle_t)(unsafe.Pointer(&HDevice)), cgoAllocsUnknown
 	cNumPorts, _ := (C.uint32_t)(NumPorts), cgoAllocsUnknown
 	cPhPort, _ := (*C.zes_fabric_port_handle_t)(unsafe.Pointer((*sliceHeader)(unsafe.Pointer(&PhPort)).Data)), cgoAllocsUnknown
 	cPThroughput, _ := (**C.zes_fabric_port_throughput_t)(unsafe.Pointer((*sliceHeader)(unsafe.Pointer(&PThroughput)).Data)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesFabricPortGetMultiPortThroughput")
 	__ret := C.zesFabricPortGetMultiPortThroughput(cHDevice, cNumPorts, cPhPort, cPThroughput)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDeviceEnumFans function as declared in level-zero/zes_api.h:3898
-func zesDeviceEnumFans(HDevice deviceHandle, PCount *uint32, PhFan []fanHandle) core.Result {
+func zesDeviceEnumFans(tc traceCtx, HDevice deviceHandle, PCount *uint32, PhFan []fanHandle) core.Result {
 	cHDevice, _ := *(*C.zes_device_handle_t)(unsafe.Pointer(&HDevice)), cgoAllocsUnknown
 	cPCount, _ := (*C.uint32_t)(unsafe.Pointer(PCount)), cgoAllocsUnknown
 	cPhFan, _ := (*C.zes_fan_handle_t)(unsafe.Pointer((*sliceHeader)(unsafe.Pointer(&PhFan)).Data)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDeviceEnumFans")
 	__ret := C.zesDeviceEnumFans(cHDevice, cPCount, cPhFan)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesFanGetProperties function as declared in level-zero/zes_api.h:3939
-func zesFanGetProperties(HFan fanHandle, PProperties *FanProperties) core.Result {
+func zesFanGetProperties(tc traceCtx, HFan fanHandle, PProperties *FanProperties) core.Result {
 	cHFan, _ := *(*C.zes_fan_handle_t)(unsafe.Pointer(&HFan)), cgoAllocsUnknown
 	cPProperties, _ := (*C.zes_fan_properties_t)(unsafe.Pointer(PProperties)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesFanGetProperties")
 	__ret := C.zesFanGetProperties(cHFan, cPProperties)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesFanGetConfig function as declared in level-zero/zes_api.h:3971
-func zesFanGetConfig(HFan fanHandle, PConfig *FanConfig) core.Result {
+func zesFanGetConfig(tc traceCtx, HFan fanHandle, PConfig *FanConfig) core.Result {
 	cHFan, _ := *(*C.zes_fan_handle_t)(unsafe.Pointer(&HFan)), cgoAllocsUnknown
 	cPConfig, _ := (*C.zes_fan_config_t)(unsafe.Pointer(PConfig)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesFanGetConfig")
 	__ret := C.zesFanGetConfig(cHFan, cPConfig)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesFanSetDefaultMode function as declared in level-zero/zes_api.h:4002
-func zesFanSetDefaultMode(HFan fanHandle) core.Result {
+func zesFanSetDefaultMode(tc traceCtx, HFan fanHandle) core.Result {
 	cHFan, _ := *(*C.zes_fan_handle_t)(unsafe.Pointer(&HFan)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesFanSetDefaultMode")
 	__ret := C.zesFanSetDefaultMode(cHFan)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesFanSetFixedSpeedMode function as declared in level-zero/zes_api.h:4035
-func zesFanSetFixedSpeedMode(HFan fanHandle, Speed *FanSpeed) core.Result {
+func zesFanSetFixedSpeedMode(tc traceCtx, HFan fanHandle, Speed *FanSpeed) core.Result {
 	cHFan, _ := *(*C.zes_fan_handle_t)(unsafe.Pointer(&HFan)), cgoAllocsUnknown
 	cSpeed, _ := (*C.zes_fan_speed_t)(unsafe.Pointer(Speed)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesFanSetFixedSpeedMode")
 	__ret := C.zesFanSetFixedSpeedMode(cHFan, cSpeed)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesFanSetSpeedTableMode function as declared in level-zero/zes_api.h:4070
-func zesFanSetSpeedTableMode(HFan fanHandle, SpeedTable *FanSpeedTable) core.Result {
+func zesFanSetSpeedTableMode(tc traceCtx, HFan fanHandle, SpeedTable *FanSpeedTable) core.Result {
 	cHFan, _ := *(*C.zes_fan_handle_t)(unsafe.Pointer(&HFan)), cgoAllocsUnknown
 	cSpeedTable, _ := (*C.zes_fan_speed_table_t)(unsafe.Pointer(SpeedTable)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesFanSetSpeedTableMode")
 	__ret := C.zesFanSetSpeedTableMode(cHFan, cSpeedTable)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesFanGetState function as declared in level-zero/zes_api.h:4105
-func zesFanGetState(HFan fanHandle, Units FanSpeedUnits, PSpeed *int32) core.Result {
+func zesFanGetState(tc traceCtx, HFan fanHandle, Units FanSpeedUnits, PSpeed *int32) core.Result {
 	cHFan, _ := *(*C.zes_fan_handle_t)(unsafe.Pointer(&HFan)), cgoAllocsUnknown
 	cUnits, _ := (C.zes_fan_speed_units_t)(Units), cgoAllocsUnknown
 	cPSpeed, _ := (*C.int32_t)(unsafe.Pointer(PSpeed)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesFanGetState")
 	__ret := C.zesFanGetState(cHFan, cUnits, cPSpeed)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDeviceEnumFirmwares function as declared in level-zero/zes_api.h:4165
-func zesDeviceEnumFirmwares(HDevice deviceHandle, PCount *uint32, PhFirmware []firmwareHandle) core.Result {
+func zesDeviceEnumFirmwares(tc traceCtx, HDevice deviceHandle, PCount *uint32, PhFirmware []firmwareHandle) core.Result {
 	cHDevice, _ := *(*C.zes_device_handle_t)(unsafe.Pointer(&HDevice)), cgoAllocsUnknown
 	cPCount, _ := (*C.uint32_t)(unsafe.Pointer(PCount)), cgoAllocsUnknown
 	cPhFirmware, _ := (*C.zes_firmware_handle_t)(unsafe.Pointer((*sliceHeader)(unsafe.Pointer(&PhFirmware)).Data)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDeviceEnumFirmwares")
 	__ret := C.zesDeviceEnumFirmwares(cHDevice, cPCount, cPhFirmware)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesFirmwareGetProperties function as declared in level-zero/zes_api.h:4206
-func zesFirmwareGetProperties(HFirmware firmwareHandle, PProperties *FirmwareProperties) core.Result {
+func zesFirmwareGetProperties(tc traceCtx, HFirmware firmwareHandle, PProperties *FirmwareProperties) core.Result {
 	cHFirmware, _ := *(*C.zes_firmware_handle_t)(unsafe.Pointer(&HFirmware)), cgoAllocsUnknown
 	cPProperties, _ := (*C.zes_firmware_properties_t)(unsafe.Pointer(PProperties)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesFirmwareGetProperties")
 	__ret := C.zesFirmwareGetProperties(cHFirmware, cPProperties)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesFirmwareFlash function as declared in level-zero/zes_api.h:4243
-func zesFirmwareFlash(HFirmware firmwareHandle, PImage unsafe.Pointer, Size uint32) core.Result {
+func zesFirmwareFlash(tc traceCtx, HFirmware firmwareHandle, PImage unsafe.Pointer, Size uint32) core.Result {
 	cHFirmware, _ := *(*C.zes_firmware_handle_t)(unsafe.Pointer(&HFirmware)), cgoAllocsUnknown
 	cPImage, _ := PImage, cgoAllocsUnknown
 	cSize, _ := (C.uint32_t)(Size), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesFirmwareFlash")
 	__ret := C.zesFirmwareFlash(cHFirmware, cPImage, cSize)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesFirmwareGetFlashProgress function as declared in level-zero/zes_api.h:4275
-func zesFirmwareGetFlashProgress(HFirmware firmwareHandle, PCompletionPercent *uint32) core.Result {
+func zesFirmwareGetFlashProgress(tc traceCtx, HFirmware firmwareHandle, PCompletionPercent *uint32) core.Result {
 	cHFirmware, _ := *(*C.zes_firmware_handle_t)(unsafe.Pointer(&HFirmware)), cgoAllocsUnknown
 	cPCompletionPercent, _ := (*C.uint32_t)(unsafe.Pointer(PCompletionPercent)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesFirmwareGetFlashProgress")
 	__ret := C.zesFirmwareGetFlashProgress(cHFirmware, cPCompletionPercent)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesFirmwareGetConsoleLogs function as declared in level-zero/zes_api.h:4309
-func zesFirmwareGetConsoleLogs(HFirmware firmwareHandle, PSize *uint64, PFirmwareLog *byte) core.Result {
+func zesFirmwareGetConsoleLogs(tc traceCtx, HFirmware firmwareHandle, PSize *uint64, PFirmwareLog *byte) core.Result {
 	cHFirmware, _ := *(*C.zes_firmware_handle_t)(unsafe.Pointer(&HFirmware)), cgoAllocsUnknown
 	cPSize, _ := (*C.size_t)(unsafe.Pointer(PSize)), cgoAllocsUnknown
 	cPFirmwareLog, _ := (*C.char)(unsafe.Pointer(PFirmwareLog)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesFirmwareGetConsoleLogs")
 	__ret := C.zesFirmwareGetConsoleLogs(cHFirmware, cPSize, cPFirmwareLog)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDeviceEnumFrequencyDomains function as declared in level-zero/zes_api.h:4547
-func zesDeviceEnumFrequencyDomains(HDevice deviceHandle, PCount *uint32, PhFrequency []freqHandle) core.Result {
+func zesDeviceEnumFrequencyDomains(tc traceCtx, HDevice deviceHandle, PCount *uint32, PhFrequency []freqHandle) core.Result {
 	cHDevice, _ := *(*C.zes_device_handle_t)(unsafe.Pointer(&HDevice)), cgoAllocsUnknown
 	cPCount, _ := (*C.uint32_t)(unsafe.Pointer(PCount)), cgoAllocsUnknown
 	cPhFrequency, _ := (*C.zes_freq_handle_t)(unsafe.Pointer((*sliceHeader)(unsafe.Pointer(&PhFrequency)).Data)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDeviceEnumFrequencyDomains")
 	__ret := C.zesDeviceEnumFrequencyDomains(cHDevice, cPCount, cPhFrequency)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesFrequencyGetProperties function as declared in level-zero/zes_api.h:4588
-func zesFrequencyGetProperties(HFrequency freqHandle, PProperties *FreqProperties) core.Result {
+func zesFrequencyGetProperties(tc traceCtx, HFrequency freqHandle, PProperties *FreqProperties) core.Result {
 	cHFrequency, _ := *(*C.zes_freq_handle_t)(unsafe.Pointer(&HFrequency)), cgoAllocsUnknown
 	cPProperties, _ := (*C.zes_freq_properties_t)(unsafe.Pointer(PProperties)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesFrequencyGetProperties")
 	__ret := C.zesFrequencyGetProperties(cHFrequency, cPProperties)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesFrequencyGetAvailableClocks function as declared in level-zero/zes_api.h:4622
-func zesFrequencyGetAvailableClocks(HFrequency freqHandle, PCount *uint32, PhFrequency []float64) core.Result {
+func zesFrequencyGetAvailableClocks(tc traceCtx, HFrequency freqHandle, PCount *uint32, PhFrequency []float64) core.Result {
 	cHFrequency, _ := *(*C.zes_freq_handle_t)(unsafe.Pointer(&HFrequency)), cgoAllocsUnknown
 	cPCount, _ := (*C.uint32_t)(unsafe.Pointer(PCount)), cgoAllocsUnknown
 	cPhFrequency, _ := (*C.double)(unsafe.Pointer((*sliceHeader)(unsafe.Pointer(&PhFrequency)).Data)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesFrequencyGetAvailableClocks")
 	__ret := C.zesFrequencyGetAvailableClocks(cHFrequency, cPCount, cPhFrequency)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesFrequencyGetRange function as declared in level-zero/zes_api.h:4661
-func zesFrequencyGetRange(HFrequency freqHandle, PLimits *FreqRange) core.Result {
+func zesFrequencyGetRange(tc traceCtx, HFrequency freqHandle, PLimits *FreqRange) core.Result {
 	cHFrequency, _ := *(*C.zes_freq_handle_t)(unsafe.Pointer(&HFrequency)), cgoAllocsUnknown
 	cPLimits, _ := (*C.zes_freq_range_t)(unsafe.Pointer(PLimits)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesFrequencyGetRange")
 	__ret := C.zesFrequencyGetRange(cHFrequency, cPLimits)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesFrequencySetRange function as declared in level-zero/zes_api.h:4697
-func zesFrequencySetRange(HFrequency freqHandle, PLimits *FreqRange) core.Result {
+func zesFrequencySetRange(tc traceCtx, HFrequency freqHandle, PLimits *FreqRange) core.Result {
 	cHFrequency, _ := *(*C.zes_freq_handle_t)(unsafe.Pointer(&HFrequency)), cgoAllocsUnknown
 	cPLimits, _ := (*C.zes_freq_range_t)(unsafe.Pointer(PLimits)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesFrequencySetRange")
 	__ret := C.zesFrequencySetRange(cHFrequency, cPLimits)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesFrequencyGetState function as declared in level-zero/zes_api.h:4730
-func zesFrequencyGetState(HFrequency freqHandle, PState *FreqState) core.Result {
+func zesFrequencyGetState(tc traceCtx, HFrequency freqHandle, PState *FreqState) core.Result {
 	cHFrequency, _ := *(*C.zes_freq_handle_t)(unsafe.Pointer(&HFrequency)), cgoAllocsUnknown
 	cPState, _ := (*C.zes_freq_state_t)(unsafe.Pointer(PState)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesFrequencyGetState")
 	__ret := C.zesFrequencyGetState(cHFrequency, cPState)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesFrequencyGetThrottleTime function as declared in level-zero/zes_api.h:4761
-func zesFrequencyGetThrottleTime(HFrequency freqHandle, PThrottleTime *FreqThrottleTime) core.Result {
+func zesFrequencyGetThrottleTime(tc traceCtx, HFrequency freqHandle, PThrottleTime *FreqThrottleTime) core.Result {
 	cHFrequency, _ := *(*C.zes_freq_handle_t)(unsafe.Pointer(&HFrequency)), cgoAllocsUnknown
 	cPThrottleTime, _ := (*C.zes_freq_throttle_time_t)(unsafe.Pointer(PThrottleTime)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesFrequencyGetThrottleTime")
 	__ret := C.zesFrequencyGetThrottleTime(cHFrequency, cPThrottleTime)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDeviceEnumLeds function as declared in level-zero/zes_api.h:5252
-func zesDeviceEnumLeds(HDevice deviceHandle, PCount *uint32, PhLed []ledHandle) core.Result {
+func zesDeviceEnumLeds(tc traceCtx, HDevice deviceHandle, PCount *uint32, PhLed []ledHandle) core.Result {
 	cHDevice, _ := *(*C.zes_device_handle_t)(unsafe.Pointer(&HDevice)), cgoAllocsUnknown
 	cPCount, _ := (*C.uint32_t)(unsafe.Pointer(PCount)), cgoAllocsUnknown
 	cPhLed, _ := (*C.zes_led_handle_t)(unsafe.Pointer((*sliceHeader)(unsafe.Pointer(&PhLed)).Data)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDeviceEnumLeds")
 	__ret := C.zesDeviceEnumLeds(cHDevice, cPCount, cPhLed)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesLedGetProperties function as declared in level-zero/zes_api.h:5293
-func zesLedGetProperties(HLed ledHandle, PProperties *LedProperties) core.Result {
+func zesLedGetProperties(tc traceCtx, HLed ledHandle, PProperties *LedProperties) core.Result {
 	cHLed, _ := *(*C.zes_led_handle_t)(unsafe.Pointer(&HLed)), cgoAllocsUnknown
 	cPProperties, _ := (*C.zes_led_properties_t)(unsafe.Pointer(PProperties)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesLedGetProperties")
 	__ret := C.zesLedGetProperties(cHLed, cPProperties)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesLedGetState function as declared in level-zero/zes_api.h:5324
-func zesLedGetState(HLed ledHandle, PState *LedState) core.Result {
+func zesLedGetState(tc traceCtx, HLed ledHandle, PState *LedState) core.Result {
 	cHLed, _ := *(*C.zes_led_handle_t)(unsafe.Pointer(&HLed)), cgoAllocsUnknown
 	cPState, _ := (*C.zes_led_state_t)(unsafe.Pointer(PState)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesLedGetState")
 	__ret := C.zesLedGetState(cHLed, cPState)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesLedSetState function as declared in level-zero/zes_api.h:5354
-func zesLedSetState(HLed ledHandle, Enable byte) core.Result {
+func zesLedSetState(tc traceCtx, HLed ledHandle, Enable byte) core.Result {
 	cHLed, _ := *(*C.zes_led_handle_t)(unsafe.Pointer(&HLed)), cgoAllocsUnknown
 	cEnable, _ := (C.ze_bool_t)(Enable), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesLedSetState")
 	__ret := C.zesLedSetState(cHLed, cEnable)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesLedSetColor function as declared in level-zero/zes_api.h:5387
-func zesLedSetColor(HLed ledHandle, PColor *LedColor) core.Result {
+func zesLedSetColor(tc traceCtx, HLed ledHandle, PColor *LedColor) core.Result {
 	cHLed, _ := *(*C.zes_led_handle_t)(unsafe.Pointer(&HLed)), cgoAllocsUnknown
 	cPColor, _ := (*C.zes_led_color_t)(unsafe.Pointer(PColor)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesLedSetColor")
 	__ret := C.zesLedSetColor(cHLed, cPColor)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDeviceEnumMemoryModules function as declared in level-zero/zes_api.h:5573
-func zesDeviceEnumMemoryModules(HDevice deviceHandle, PCount *uint32, PhMemory []memHandle) core.Result {
+func zesDeviceEnumMemoryModules(tc traceCtx, HDevice deviceHandle, PCount *uint32, PhMemory []memHandle) core.Result {
 	cHDevice, _ := *(*C.zes_device_handle_t)(unsafe.Pointer(&HDevice)), cgoAllocsUnknown
 	cPCount, _ := (*C.uint32_t)(unsafe.Pointer(PCount)), cgoAllocsUnknown
 	cPhMemory, _ := (*C.zes_mem_handle_t)(unsafe.Pointer((*sliceHeader)(unsafe.Pointer(&PhMemory)).Data)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDeviceEnumMemoryModules")
 	__ret := C.zesDeviceEnumMemoryModules(cHDevice, cPCount, cPhMemory)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesMemoryGetProperties function as declared in level-zero/zes_api.h:5614
-func zesMemoryGetProperties(HMemory memHandle, PProperties *MemBaseProperties) core.Result {
+func zesMemoryGetProperties(tc traceCtx, HMemory memHandle, PProperties *MemBaseProperties) core.Result {
 	cHMemory, _ := *(*C.zes_mem_handle_t)(unsafe.Pointer(&HMemory)), cgoAllocsUnknown
 	cPProperties, _ := (*C.zes_mem_properties_t)(unsafe.Pointer(PProperties)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesMemoryGetProperties")
 	__ret := C.zesMemoryGetProperties(cHMemory, cPProperties)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesMemoryGetState function as declared in level-zero/zes_api.h:5645
-func zesMemoryGetState(HMemory memHandle, PState *MemState) core.Result {
+func zesMemoryGetState(tc traceCtx, HMemory memHandle, PState *MemState) core.Result {
 	cHMemory, _ := *(*C.zes_mem_handle_t)(unsafe.Pointer(&HMemory)), cgoAllocsUnknown
 	cPState, _ := (*C.zes_mem_state_t)(unsafe.Pointer(PState)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesMemoryGetState")
 	__ret := C.zesMemoryGetState(cHMemory, cPState)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesMemoryGetBandwidth function as declared in level-zero/zes_api.h:5677
-func zesMemoryGetBandwidth(HMemory memHandle, PBandwidth *MemBandwidth) core.Result {
+func zesMemoryGetBandwidth(tc traceCtx, HMemory memHandle, PBandwidth *MemBandwidth) core.Result {
 	cHMemory, _ := *(*C.zes_mem_handle_t)(unsafe.Pointer(&HMemory)), cgoAllocsUnknown
 	cPBandwidth, _ := (*C.zes_mem_bandwidth_t)(unsafe.Pointer(PBandwidth)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesMemoryGetBandwidth")
 	__ret := C.zesMemoryGetBandwidth(cHMemory, cPBandwidth)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDeviceEnumPerformanceFactorDomains function as declared in level-zero/zes_api.h:5733
-func zesDeviceEnumPerformanceFactorDomains(HDevice deviceHandle, PCount *uint32, PhPerf []perfHandle) core.Result {
+func zesDeviceEnumPerformanceFactorDomains(tc traceCtx, HDevice deviceHandle, PCount *uint32, PhPerf []perfHandle) core.Result {
 	cHDevice, _ := *(*C.zes_device_handle_t)(unsafe.Pointer(&HDevice)), cgoAllocsUnknown
 	cPCount, _ := (*C.uint32_t)(unsafe.Pointer(PCount)), cgoAllocsUnknown
 	cPhPerf, _ := (*C.zes_perf_handle_t)(unsafe.Pointer((*sliceHeader)(unsafe.Pointer(&PhPerf)).Data)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDeviceEnumPerformanceFactorDomains")
 	__ret := C.zesDeviceEnumPerformanceFactorDomains(cHDevice, cPCount, cPhPerf)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesPerformanceFactorGetProperties function as declared in level-zero/zes_api.h:5774
-func zesPerformanceFactorGetProperties(HPerf perfHandle, PProperties *PerfProperties) core.Result {
+func zesPerformanceFactorGetProperties(tc traceCtx, HPerf perfHandle, PProperties *PerfProperties) core.Result {
 	cHPerf, _ := *(*C.zes_perf_handle_t)(unsafe.Pointer(&HPerf)), cgoAllocsUnknown
 	cPProperties, _ := (*C.zes_perf_properties_t)(unsafe.Pointer(PProperties)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesPerformanceFactorGetProperties")
 	__ret := C.zesPerformanceFactorGetProperties(cHPerf, cPProperties)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesPerformanceFactorGetConfig function as declared in level-zero/zes_api.h:5806
-func zesPerformanceFactorGetConfig(HPerf perfHandle, PFactor *float64) core.Result {
+func zesPerformanceFactorGetConfig(tc traceCtx, HPerf perfHandle, PFactor *float64) core.Result {
 	cHPerf, _ := *(*C.zes_perf_handle_t)(unsafe.Pointer(&HPerf)), cgoAllocsUnknown
 	cPFactor, _ := (*C.double)(unsafe.Pointer(PFactor)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesPerformanceFactorGetConfig")
 	__ret := C.zesPerformanceFactorGetConfig(cHPerf, cPFactor)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesPerformanceFactorSetConfig function as declared in level-zero/zes_api.h:5841
-func zesPerformanceFactorSetConfig(HPerf perfHandle, Factor float64) core.Result {
+func zesPerformanceFactorSetConfig(tc traceCtx, HPerf perfHandle, Factor float64) core.Result {
 	cHPerf, _ := *(*C.zes_perf_handle_t)(unsafe.Pointer(&HPerf)), cgoAllocsUnknown
 	cFactor, _ := (C.double)(Factor), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesPerformanceFactorSetConfig")
 	__ret := C.zesPerformanceFactorSetConfig(cHPerf, cFactor)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDeviceEnumPowerDomains function as declared in level-zero/zes_api.h:6050
-func zesDeviceEnumPowerDomains(HDevice deviceHandle, PCount *uint32, PhPower []pwrHandle) core.Result {
+func zesDeviceEnumPowerDomains(tc traceCtx, HDevice deviceHandle, PCount *uint32, PhPower []pwrHandle) core.Result {
 	cHDevice, _ := *(*C.zes_device_handle_t)(unsafe.Pointer(&HDevice)), cgoAllocsUnknown
 	cPCount, _ := (*C.uint32_t)(unsafe.Pointer(PCount)), cgoAllocsUnknown
 	cPhPower, _ := (*C.zes_pwr_handle_t)(unsafe.Pointer((*sliceHeader)(unsafe.Pointer(&PhPower)).Data)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDeviceEnumPowerDomains")
 	__ret := C.zesDeviceEnumPowerDomains(cHDevice, cPCount, cPhPower)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesPowerGetProperties function as declared in level-zero/zes_api.h:6124
-func zesPowerGetProperties(HPower pwrHandle, PProperties *PowerBaseProperties) core.Result {
+func zesPowerGetProperties(tc traceCtx, HPower pwrHandle, PProperties *PowerBaseProperties) core.Result {
 	cHPower, _ := *(*C.zes_pwr_handle_t)(unsafe.Pointer(&HPower)), cgoAllocsUnknown
 	cPProperties, _ := (*C.zes_power_properties_t)(unsafe.Pointer(PProperties)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesPowerGetProperties")
 	__ret := C.zesPowerGetProperties(cHPower, cPProperties)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesPowerGetEnergyCounter function as declared in level-zero/zes_api.h:6155
-func zesPowerGetEnergyCounter(HPower pwrHandle, PEnergy *PowerEnergyCounter) core.Result {
+func zesPowerGetEnergyCounter(tc traceCtx, HPower pwrHandle, PEnergy *PowerEnergyCounter) core.Result {
 	cHPower, _ := *(*C.zes_pwr_handle_t)(unsafe.Pointer(&HPower)), cgoAllocsUnknown
 	cPEnergy, _ := (*C.zes_power_energy_counter_t)(unsafe.Pointer(PEnergy)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesPowerGetEnergyCounter")
 	__ret := C.zesPowerGetEnergyCounter(cHPower, cPEnergy)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesPowerGetEnergyThreshold function as declared in level-zero/zes_api.h:6261
-func zesPowerGetEnergyThreshold(HPower pwrHandle, PThreshold *EnergyThreshold) core.Result {
+func zesPowerGetEnergyThreshold(tc traceCtx, HPower pwrHandle, PThreshold *EnergyThreshold) core.Result {
 	cHPower, _ := *(*C.zes_pwr_handle_t)(unsafe.Pointer(&HPower)), cgoAllocsUnknown
 	cPThreshold, _ := (*C.zes_energy_threshold_t)(unsafe.Pointer(PThreshold)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesPowerGetEnergyThreshold")
 	__ret := C.zesPowerGetEnergyThreshold(cHPower, cPThreshold)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesPowerSetEnergyThreshold function as declared in level-zero/zes_api.h:6308
-func zesPowerSetEnergyThreshold(HPower pwrHandle, Threshold float64) core.Result {
+func zesPowerSetEnergyThreshold(tc traceCtx, HPower pwrHandle, Threshold float64) core.Result {
 	cHPower, _ := *(*C.zes_pwr_handle_t)(unsafe.Pointer(&HPower)), cgoAllocsUnknown
 	cThreshold, _ := (C.double)(Threshold), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesPowerSetEnergyThreshold")
 	__ret := C.zesPowerSetEnergyThreshold(cHPower, cThreshold)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesPowerGetUsage function as declared in level-zero/zes_api.h:6347
-func zesPowerGetUsage(HPower pwrHandle, PInstantPower *uint32, PAveragePower *uint32) core.Result {
+func zesPowerGetUsage(tc traceCtx, HPower pwrHandle, PInstantPower *uint32, PAveragePower *uint32) core.Result {
 	cHPower, _ := *(*C.zes_pwr_handle_t)(unsafe.Pointer(&HPower)), cgoAllocsUnknown
 	cPInstantPower, _ := (*C.uint32_t)(unsafe.Pointer(PInstantPower)), cgoAllocsUnknown
 	cPAveragePower, _ := (*C.uint32_t)(unsafe.Pointer(PAveragePower)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesPowerGetUsage")
 	__ret := C.zesPowerGetUsage(cHPower, cPInstantPower, cPAveragePower)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDeviceEnumPsus function as declared in level-zero/zes_api.h:6434
-func zesDeviceEnumPsus(HDevice deviceHandle, PCount *uint32, PhPsu []psuHandle) core.Result {
+func zesDeviceEnumPsus(tc traceCtx, HDevice deviceHandle, PCount *uint32, PhPsu []psuHandle) core.Result {
 	cHDevice, _ := *(*C.zes_device_handle_t)(unsafe.Pointer(&HDevice)), cgoAllocsUnknown
 	cPCount, _ := (*C.uint32_t)(unsafe.Pointer(PCount)), cgoAllocsUnknown
 	cPhPsu, _ := (*C.zes_psu_handle_t)(unsafe.Pointer((*sliceHeader)(unsafe.Pointer(&PhPsu)).Data)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDeviceEnumPsus")
 	__ret := C.zesDeviceEnumPsus(cHDevice, cPCount, cPhPsu)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesPsuGetProperties function as declared in level-zero/zes_api.h:6475
-func zesPsuGetProperties(HPsu psuHandle, PProperties *PsuProperties) core.Result {
+func zesPsuGetProperties(tc traceCtx, HPsu psuHandle, PProperties *PsuProperties) core.Result {
 	cHPsu, _ := *(*C.zes_psu_handle_t)(unsafe.Pointer(&HPsu)), cgoAllocsUnknown
 	cPProperties, _ := (*C.zes_psu_properties_t)(unsafe.Pointer(PProperties)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesPsuGetProperties")
 	__ret := C.zesPsuGetProperties(cHPsu, cPProperties)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesPsuGetState function as declared in level-zero/zes_api.h:6506
-func zesPsuGetState(HPsu psuHandle, PState *PsuState) core.Result {
+func zesPsuGetState(tc traceCtx, HPsu psuHandle, PState *PsuState) core.Result {
 	cHPsu, _ := *(*C.zes_psu_handle_t)(unsafe.Pointer(&HPsu)), cgoAllocsUnknown
 	cPState, _ := (*C.zes_psu_state_t)(unsafe.Pointer(PState)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesPsuGetState")
 	__ret := C.zesPsuGetState(cHPsu, cPState)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDeviceEnumRasErrorSets function as declared in level-zero/zes_api.h:6643
-func zesDeviceEnumRasErrorSets(HDevice deviceHandle, PCount *uint32, PhRas []rasHandle) core.Result {
+func zesDeviceEnumRasErrorSets(tc traceCtx, HDevice deviceHandle, PCount *uint32, PhRas []rasHandle) core.Result {
 	cHDevice, _ := *(*C.zes_device_handle_t)(unsafe.Pointer(&HDevice)), cgoAllocsUnknown
 	cPCount, _ := (*C.uint32_t)(unsafe.Pointer(PCount)), cgoAllocsUnknown
 	cPhRas, _ := (*C.zes_ras_handle_t)(unsafe.Pointer((*sliceHeader)(unsafe.Pointer(&PhRas)).Data)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDeviceEnumRasErrorSets")
 	__ret := C.zesDeviceEnumRasErrorSets(cHDevice, cPCount, cPhRas)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesRasGetProperties function as declared in level-zero/zes_api.h:6686
-func zesRasGetProperties(HRas rasHandle, PProperties *RasProperties) core.Result {
+func zesRasGetProperties(tc traceCtx, HRas rasHandle, PProperties *RasProperties) core.Result {
 	cHRas, _ := *(*C.zes_ras_handle_t)(unsafe.Pointer(&HRas)), cgoAllocsUnknown
 	cPProperties, _ := (*C.zes_ras_properties_t)(unsafe.Pointer(PProperties)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesRasGetProperties")
 	__ret := C.zesRasGetProperties(cHRas, cPProperties)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesRasGetConfig function as declared in level-zero/zes_api.h:6728
-func zesRasGetConfig(HRas rasHandle, PConfig *RasConfig) core.Result {
+func zesRasGetConfig(tc traceCtx, HRas rasHandle, PConfig *RasConfig) core.Result {
 	cHRas, _ := *(*C.zes_ras_handle_t)(unsafe.Pointer(&HRas)), cgoAllocsUnknown
 	cPConfig, _ := (*C.zes_ras_config_t)(unsafe.Pointer(PConfig)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesRasGetConfig")
 	__ret := C.zesRasGetConfig(cHRas, cPConfig)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesRasSetConfig function as declared in level-zero/zes_api.h:6775
-func zesRasSetConfig(HRas rasHandle, PConfig *RasConfig) core.Result {
+func zesRasSetConfig(tc traceCtx, HRas rasHandle, PConfig *RasConfig) core.Result {
 	cHRas, _ := *(*C.zes_ras_handle_t)(unsafe.Pointer(&HRas)), cgoAllocsUnknown
 	cPConfig, _ := (*C.zes_ras_config_t)(unsafe.Pointer(PConfig)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesRasSetConfig")
 	__ret := C.zesRasSetConfig(cHRas, cPConfig)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesRasGetState function as declared in level-zero/zes_api.h:6810
-func zesRasGetState(HRas rasHandle, Clear byte, PState *RasState) core.Result {
+func zesRasGetState(tc traceCtx, HRas rasHandle, Clear byte, PState *RasState) core.Result {
 	cHRas, _ := *(*C.zes_ras_handle_t)(unsafe.Pointer(&HRas)), cgoAllocsUnknown
 	cClear, _ := (C.ze_bool_t)(Clear), cgoAllocsUnknown
 	cPState, _ := (*C.zes_ras_state_t)(unsafe.Pointer(PState)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesRasGetState")
 	__ret := C.zesRasGetState(cHRas, cClear, cPState)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDeviceEnumSchedulers function as declared in level-zero/zes_api.h:6935
-func zesDeviceEnumSchedulers(HDevice deviceHandle, PCount *uint32, PhScheduler []schedHandle) core.Result {
+func zesDeviceEnumSchedulers(tc traceCtx, HDevice deviceHandle, PCount *uint32, PhScheduler []schedHandle) core.Result {
 	cHDevice, _ := *(*C.zes_device_handle_t)(unsafe.Pointer(&HDevice)), cgoAllocsUnknown
 	cPCount, _ := (*C.uint32_t)(unsafe.Pointer(PCount)), cgoAllocsUnknown
 	cPhScheduler, _ := (*C.zes_sched_handle_t)(unsafe.Pointer((*sliceHeader)(unsafe.Pointer(&PhScheduler)).Data)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDeviceEnumSchedulers")
 	__ret := C.zesDeviceEnumSchedulers(cHDevice, cPCount, cPhScheduler)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesSchedulerGetProperties function as declared in level-zero/zes_api.h:6976
-func zesSchedulerGetProperties(HScheduler schedHandle, PProperties *SchedProperties) core.Result {
+func zesSchedulerGetProperties(tc traceCtx, HScheduler schedHandle, PProperties *SchedProperties) core.Result {
 	cHScheduler, _ := *(*C.zes_sched_handle_t)(unsafe.Pointer(&HScheduler)), cgoAllocsUnknown
 	cPProperties, _ := (*C.zes_sched_properties_t)(unsafe.Pointer(PProperties)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesSchedulerGetProperties")
 	__ret := C.zesSchedulerGetProperties(cHScheduler, cPProperties)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesSchedulerGetCurrentMode function as declared in level-zero/zes_api.h:7008
-func zesSchedulerGetCurrentMode(HScheduler schedHandle, PMode *SchedMode) core.Result {
+func zesSchedulerGetCurrentMode(tc traceCtx, HScheduler schedHandle, PMode *SchedMode) core.Result {
 	cHScheduler, _ := *(*C.zes_sched_handle_t)(unsafe.Pointer(&HScheduler)), cgoAllocsUnknown
 	cPMode, _ := (*C.zes_sched_mode_t)(unsafe.Pointer(PMode)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesSchedulerGetCurrentMode")
 	__ret := C.zesSchedulerGetCurrentMode(cHScheduler, cPMode)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesSchedulerGetTimeoutModeProperties function as declared in level-zero/zes_api.h:7040
-func zesSchedulerGetTimeoutModeProperties(HScheduler schedHandle, GetDefaults byte, PConfig *SchedTimeoutProperties) core.Result {
+func zesSchedulerGetTimeoutModeProperties(tc traceCtx, HScheduler schedHandle, GetDefaults byte, PConfig *SchedTimeoutProperties) core.Result {
 	cHScheduler, _ := *(*C.zes_sched_handle_t)(unsafe.Pointer(&HScheduler)), cgoAllocsUnknown
 	cGetDefaults, _ := (C.ze_bool_t)(GetDefaults), cgoAllocsUnknown
 	cPConfig, _ := (*C.zes_sched_timeout_properties_t)(unsafe.Pointer(PConfig)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesSchedulerGetTimeoutModeProperties")
 	__ret := C.zesSchedulerGetTimeoutModeProperties(cHScheduler, cGetDefaults, cPConfig)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesSchedulerGetTimesliceModeProperties function as declared in level-zero/zes_api.h:7074
-func zesSchedulerGetTimesliceModeProperties(HScheduler schedHandle, GetDefaults byte, PConfig *SchedTimesliceProperties) core.Result {
+func zesSchedulerGetTimesliceModeProperties(tc traceCtx, HScheduler schedHandle, GetDefaults byte, PConfig *SchedTimesliceProperties) core.Result {
 	cHScheduler, _ := *(*C.zes_sched_handle_t)(unsafe.Pointer(&HScheduler)), cgoAllocsUnknown
 	cGetDefaults, _ := (C.ze_bool_t)(GetDefaults), cgoAllocsUnknown
 	cPConfig, _ := (*C.zes_sched_timeslice_properties_t)(unsafe.Pointer(PConfig)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesSchedulerGetTimesliceModeProperties")
 	__ret := C.zesSchedulerGetTimesliceModeProperties(cHScheduler, cGetDefaults, cPConfig)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesSchedulerSetTimeoutMode function as declared in level-zero/zes_api.h:7115
-func zesSchedulerSetTimeoutMode(HScheduler schedHandle, PProperties *SchedTimeoutProperties, PNeedReload *byte) core.Result {
+func zesSchedulerSetTimeoutMode(tc traceCtx, HScheduler schedHandle, PProperties *SchedTimeoutProperties, PNeedReload *byte) core.Result {
 	cHScheduler, _ := *(*C.zes_sched_handle_t)(unsafe.Pointer(&HScheduler)), cgoAllocsUnknown
 	cPProperties, _ := (*C.zes_sched_timeout_properties_t)(unsafe.Pointer(PProperties)), cgoAllocsUnknown
 	cPNeedReload, _ := (*C.ze_bool_t)(unsafe.Pointer(PNeedReload)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesSchedulerSetTimeoutMode")
 	__ret := C.zesSchedulerSetTimeoutMode(cHScheduler, cPProperties, cPNeedReload)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesSchedulerSetTimesliceMode function as declared in level-zero/zes_api.h:7155
-func zesSchedulerSetTimesliceMode(HScheduler schedHandle, PProperties *SchedTimesliceProperties, PNeedReload *byte) core.Result {
+func zesSchedulerSetTimesliceMode(tc traceCtx, HScheduler schedHandle, PProperties *SchedTimesliceProperties, PNeedReload *byte) core.Result {
 	cHScheduler, _ := *(*C.zes_sched_handle_t)(unsafe.Pointer(&HScheduler)), cgoAllocsUnknown
 	cPProperties, _ := (*C.zes_sched_timeslice_properties_t)(unsafe.Pointer(PProperties)), cgoAllocsUnknown
 	cPNeedReload, _ := (*C.ze_bool_t)(unsafe.Pointer(PNeedReload)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesSchedulerSetTimesliceMode")
 	__ret := C.zesSchedulerSetTimesliceMode(cHScheduler, cPProperties, cPNeedReload)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesSchedulerSetExclusiveMode function as declared in level-zero/zes_api.h:7194
-func zesSchedulerSetExclusiveMode(HScheduler schedHandle, PNeedReload *byte) core.Result {
+func zesSchedulerSetExclusiveMode(tc traceCtx, HScheduler schedHandle, PNeedReload *byte) core.Result {
 	cHScheduler, _ := *(*C.zes_sched_handle_t)(unsafe.Pointer(&HScheduler)), cgoAllocsUnknown
 	cPNeedReload, _ := (*C.ze_bool_t)(unsafe.Pointer(PNeedReload)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesSchedulerSetExclusiveMode")
 	__ret := C.zesSchedulerSetExclusiveMode(cHScheduler, cPNeedReload)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDeviceEnumStandbyDomains function as declared in level-zero/zes_api.h:7307
-func zesDeviceEnumStandbyDomains(HDevice deviceHandle, PCount *uint32, PhStandby []standbyHandle) core.Result {
+func zesDeviceEnumStandbyDomains(tc traceCtx, HDevice deviceHandle, PCount *uint32, PhStandby []standbyHandle) core.Result {
 	cHDevice, _ := *(*C.zes_device_handle_t)(unsafe.Pointer(&HDevice)), cgoAllocsUnknown
 	cPCount, _ := (*C.uint32_t)(unsafe.Pointer(PCount)), cgoAllocsUnknown
 	cPhStandby, _ := (*C.zes_standby_handle_t)(unsafe.Pointer((*sliceHeader)(unsafe.Pointer(&PhStandby)).Data)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDeviceEnumStandbyDomains")
 	__ret := C.zesDeviceEnumStandbyDomains(cHDevice, cPCount, cPhStandby)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesStandbyGetProperties function as declared in level-zero/zes_api.h:7348
-func zesStandbyGetProperties(HStandby standbyHandle, PProperties *StandbyProperties) core.Result {
+func zesStandbyGetProperties(tc traceCtx, HStandby standbyHandle, PProperties *StandbyProperties) core.Result {
 	cHStandby, _ := *(*C.zes_standby_handle_t)(unsafe.Pointer(&HStandby)), cgoAllocsUnknown
 	cPProperties, _ := (*C.zes_standby_properties_t)(unsafe.Pointer(PProperties)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesStandbyGetProperties")
 	__ret := C.zesStandbyGetProperties(cHStandby, cPProperties)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesStandbyGetMode function as declared in level-zero/zes_api.h:7379
-func zesStandbyGetMode(HStandby standbyHandle, PMode *StandbyPromoMode) core.Result {
+func zesStandbyGetMode(tc traceCtx, HStandby standbyHandle, PMode *StandbyPromoMode) core.Result {
 	cHStandby, _ := *(*C.zes_standby_handle_t)(unsafe.Pointer(&HStandby)), cgoAllocsUnknown
 	cPMode, _ := (*C.zes_standby_promo_mode_t)(unsafe.Pointer(PMode)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesStandbyGetMode")
 	__ret := C.zesStandbyGetMode(cHStandby, cPMode)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesStandbySetMode function as declared in level-zero/zes_api.h:7412
-func zesStandbySetMode(HStandby standbyHandle, Mode StandbyPromoMode) core.Result {
+func zesStandbySetMode(tc traceCtx, HStandby standbyHandle, Mode StandbyPromoMode) core.Result {
 	cHStandby, _ := *(*C.zes_standby_handle_t)(unsafe.Pointer(&HStandby)), cgoAllocsUnknown
 	cMode, _ := (C.zes_standby_promo_mode_t)(Mode), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesStandbySetMode")
 	__ret := C.zesStandbySetMode(cHStandby, cMode)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDeviceEnumTemperatureSensors function as declared in level-zero/zes_api.h:7524
-func zesDeviceEnumTemperatureSensors(HDevice deviceHandle, PCount *uint32, PhTemperature []tempHandle) core.Result {
+func zesDeviceEnumTemperatureSensors(tc traceCtx, HDevice deviceHandle, PCount *uint32, PhTemperature []tempHandle) core.Result {
 	cHDevice, _ := *(*C.zes_device_handle_t)(unsafe.Pointer(&HDevice)), cgoAllocsUnknown
 	cPCount, _ := (*C.uint32_t)(unsafe.Pointer(PCount)), cgoAllocsUnknown
 	cPhTemperature, _ := (*C.zes_temp_handle_t)(unsafe.Pointer((*sliceHeader)(unsafe.Pointer(&PhTemperature)).Data)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDeviceEnumTemperatureSensors")
 	__ret := C.zesDeviceEnumTemperatureSensors(cHDevice, cPCount, cPhTemperature)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesTemperatureGetProperties function as declared in level-zero/zes_api.h:7565
-func zesTemperatureGetProperties(HTemperature tempHandle, PProperties *TempProperties) core.Result {
+func zesTemperatureGetProperties(tc traceCtx, HTemperature tempHandle, PProperties *TempProperties) core.Result {
 	cHTemperature, _ := *(*C.zes_temp_handle_t)(unsafe.Pointer(&HTemperature)), cgoAllocsUnknown
 	cPProperties, _ := (*C.zes_temp_properties_t)(unsafe.Pointer(PProperties)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesTemperatureGetProperties")
 	__ret := C.zesTemperatureGetProperties(cHTemperature, cPProperties)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesTemperatureGetConfig function as declared in level-zero/zes_api.h:7600
-func zesTemperatureGetConfig(HTemperature tempHandle, PConfig *TempConfig) core.Result {
+func zesTemperatureGetConfig(tc traceCtx, HTemperature tempHandle, PConfig *TempConfig) core.Result {
 	cHTemperature, _ := *(*C.zes_temp_handle_t)(unsafe.Pointer(&HTemperature)), cgoAllocsUnknown
 	cPConfig, _ := (*C.zes_temp_config_t)(unsafe.Pointer(PConfig)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesTemperatureGetConfig")
 	__ret := C.zesTemperatureGetConfig(cHTemperature, cPConfig)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesTemperatureSetConfig function as declared in level-zero/zes_api.h:7650
-func zesTemperatureSetConfig(HTemperature tempHandle, PConfig *TempConfig) core.Result {
+func zesTemperatureSetConfig(tc traceCtx, HTemperature tempHandle, PConfig *TempConfig) core.Result {
 	cHTemperature, _ := *(*C.zes_temp_handle_t)(unsafe.Pointer(&HTemperature)), cgoAllocsUnknown
 	cPConfig, _ := (*C.zes_temp_config_t)(unsafe.Pointer(PConfig)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesTemperatureSetConfig")
 	__ret := C.zesTemperatureSetConfig(cHTemperature, cPConfig)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesTemperatureGetState function as declared in level-zero/zes_api.h:7681
-func zesTemperatureGetState(HTemperature tempHandle, PTemperature *float64) core.Result {
+func zesTemperatureGetState(tc traceCtx, HTemperature tempHandle, PTemperature *float64) core.Result {
 	cHTemperature, _ := *(*C.zes_temp_handle_t)(unsafe.Pointer(&HTemperature)), cgoAllocsUnknown
 	cPTemperature, _ := (*C.double)(unsafe.Pointer(PTemperature)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesTemperatureGetState")
 	__ret := C.zesTemperatureGetState(cHTemperature, cPTemperature)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesPowerGetLimitsExt function as declared in level-zero/zes_api.h:7786
-func zesPowerGetLimitsExt(HPower pwrHandle, PCount *uint32, PSustained []PowerLimitExtDesc) core.Result {
+func zesPowerGetLimitsExt(tc traceCtx, HPower pwrHandle, PCount *uint32, PSustained []PowerLimitExtDesc) core.Result {
 	cHPower, _ := *(*C.zes_pwr_handle_t)(unsafe.Pointer(&HPower)), cgoAllocsUnknown
 	cPCount, _ := (*C.uint32_t)(unsafe.Pointer(PCount)), cgoAllocsUnknown
 	cPSustained, _ := (*C.zes_power_limit_ext_desc_t)(unsafe.Pointer((*sliceHeader)(unsafe.Pointer(&PSustained)).Data)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesPowerGetLimitsExt")
 	__ret := C.zesPowerGetLimitsExt(cHPower, cPCount, cPSustained)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesPowerSetLimitsExt function as declared in level-zero/zes_api.h:7835
-func zesPowerSetLimitsExt(HPower pwrHandle, PCount *uint32, PSustained []PowerLimitExtDesc) core.Result {
+func zesPowerSetLimitsExt(tc traceCtx, HPower pwrHandle, PCount *uint32, PSustained []PowerLimitExtDesc) core.Result {
 	cHPower, _ := *(*C.zes_pwr_handle_t)(unsafe.Pointer(&HPower)), cgoAllocsUnknown
 	cPCount, _ := (*C.uint32_t)(unsafe.Pointer(PCount)), cgoAllocsUnknown
 	cPSustained, _ := (*C.zes_power_limit_ext_desc_t)(unsafe.Pointer((*sliceHeader)(unsafe.Pointer(&PSustained)).Data)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesPowerSetLimitsExt")
 	__ret := C.zesPowerSetLimitsExt(cHPower, cPCount, cPSustained)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesPowerGetLimitsExt2 function as declared in level-zero/zes_api.h:7869
-func zesPowerGetLimitsExt2(HPower pwrHandle, PLimit *uint32) core.Result {
+func zesPowerGetLimitsExt2(tc traceCtx, HPower pwrHandle, PLimit *uint32) core.Result {
 	cHPower, _ := *(*C.zes_pwr_handle_t)(unsafe.Pointer(&HPower)), cgoAllocsUnknown
 	cPLimit, _ := (*C.uint32_t)(unsafe.Pointer(PLimit)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesPowerGetLimitsExt2")
 	__ret := C.zesPowerGetLimitsExt2(cHPower, cPLimit)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesPowerSetLimitsExt2 function as declared in level-zero/zes_api.h:7901
-func zesPowerSetLimitsExt2(HPower pwrHandle, Limit uint32) core.Result {
+func zesPowerSetLimitsExt2(tc traceCtx, HPower pwrHandle, Limit uint32) core.Result {
 	cHPower, _ := *(*C.zes_pwr_handle_t)(unsafe.Pointer(&HPower)), cgoAllocsUnknown
 	cLimit, _ := (C.uint32_t)(Limit), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesPowerSetLimitsExt2")
 	__ret := C.zesPowerSetLimitsExt2(cHPower, cLimit)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesEngineGetActivityExt function as declared in level-zero/zes_api.h:7980
-func zesEngineGetActivityExt(HEngine engineHandle, PCount *uint32, PStats []EngineStats) core.Result {
+func zesEngineGetActivityExt(tc traceCtx, HEngine engineHandle, PCount *uint32, PStats []EngineStats) core.Result {
 	cHEngine, _ := *(*C.zes_engine_handle_t)(unsafe.Pointer(&HEngine)), cgoAllocsUnknown
 	cPCount, _ := (*C.uint32_t)(unsafe.Pointer(PCount)), cgoAllocsUnknown
 	cPStats, _ := (*C.zes_engine_stats_t)(unsafe.Pointer((*sliceHeader)(unsafe.Pointer(&PStats)).Data)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesEngineGetActivityExt")
 	__ret := C.zesEngineGetActivityExt(cHEngine, cPCount, cPStats)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDevicePciLinkSpeedUpdateExt function as declared in level-zero/zes_api.h:9340
-func zesDevicePciLinkSpeedUpdateExt(HDevice deviceHandle, ShouldDowngrade byte, PendingAction *DeviceAction) core.Result {
+func zesDevicePciLinkSpeedUpdateExt(tc traceCtx, HDevice deviceHandle, ShouldDowngrade byte, PendingAction *DeviceAction) core.Result {
 	cHDevice, _ := *(*C.zes_device_handle_t)(unsafe.Pointer(&HDevice)), cgoAllocsUnknown
 	cShouldDowngrade, _ := (C.ze_bool_t)(ShouldDowngrade), cgoAllocsUnknown
 	cPendingAction, _ := (*C.zes_device_action_t)(unsafe.Pointer(PendingAction)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDevicePciLinkSpeedUpdateExt")
 	__ret := C.zesDevicePciLinkSpeedUpdateExt(cHDevice, cShouldDowngrade, cPendingAction)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDeviceGetHealthStatusExt function as declared in level-zero/zes_api.h:9522
-func zesDeviceGetHealthStatusExt(HDevice deviceHandle, PHealth *DeviceHealthStatusExt) core.Result {
+func zesDeviceGetHealthStatusExt(tc traceCtx, HDevice deviceHandle, PHealth *DeviceHealthStatusExt) core.Result {
 	cHDevice, _ := *(*C.zes_device_handle_t)(unsafe.Pointer(&HDevice)), cgoAllocsUnknown
 	cPHealth, _ := (*C.zes_device_health_status_ext_t)(unsafe.Pointer(PHealth)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDeviceGetHealthStatusExt")
 	__ret := C.zesDeviceGetHealthStatusExt(cHDevice, cPHealth)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDeviceSetHealthStatusExt function as declared in level-zero/zes_api.h:9559
-func zesDeviceSetHealthStatusExt(HDevice deviceHandle, Health DeviceHealthStatusExt) core.Result {
+func zesDeviceSetHealthStatusExt(tc traceCtx, HDevice deviceHandle, Health DeviceHealthStatusExt) core.Result {
 	cHDevice, _ := *(*C.zes_device_handle_t)(unsafe.Pointer(&HDevice)), cgoAllocsUnknown
 	cHealth, _ := (C.zes_device_health_status_ext_t)(Health), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDeviceSetHealthStatusExt")
 	__ret := C.zesDeviceSetHealthStatusExt(cHDevice, cHealth)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesDriverEnumInfoLogsExt function as declared in level-zero/zes_api.h:9849
-func zesDriverEnumInfoLogsExt(HDriver driverHandle, PCount *uint32, PhInfoLogs []infoLogHandle) core.Result {
+func zesDriverEnumInfoLogsExt(tc traceCtx, HDriver driverHandle, PCount *uint32, PhInfoLogs []infoLogHandle) core.Result {
 	cHDriver, _ := *(*C.zes_driver_handle_t)(unsafe.Pointer(&HDriver)), cgoAllocsUnknown
 	cPCount, _ := (*C.uint32_t)(unsafe.Pointer(PCount)), cgoAllocsUnknown
 	cPhInfoLogs, _ := (*C.zes_info_log_handle_t)(unsafe.Pointer((*sliceHeader)(unsafe.Pointer(&PhInfoLogs)).Data)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesDriverEnumInfoLogsExt")
 	__ret := C.zesDriverEnumInfoLogsExt(cHDriver, cPCount, cPhInfoLogs)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesInfoLogGetPropertiesExt function as declared in level-zero/zes_api.h:9887
-func zesInfoLogGetPropertiesExt(HInfoLog infoLogHandle, PProperties *InfoLogExtProperties) core.Result {
+func zesInfoLogGetPropertiesExt(tc traceCtx, HInfoLog infoLogHandle, PProperties *InfoLogExtProperties) core.Result {
 	cHInfoLog, _ := *(*C.zes_info_log_handle_t)(unsafe.Pointer(&HInfoLog)), cgoAllocsUnknown
 	cPProperties, _ := (*C.zes_info_log_ext_properties_t)(unsafe.Pointer(PProperties)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesInfoLogGetPropertiesExt")
 	__ret := C.zesInfoLogGetPropertiesExt(cHInfoLog, cPProperties)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesInfoLogCreateInstanceExt function as declared in level-zero/zes_api.h:9938
-func zesInfoLogCreateInstanceExt(HInfoLog infoLogHandle, PInstanceName string, PDesc *infoLogInstanceExtDesc, PhInfoLogInstance *infoLogInstanceHandle) core.Result {
+func zesInfoLogCreateInstanceExt(tc traceCtx, HInfoLog infoLogHandle, PInstanceName string, PDesc *infoLogInstanceExtDesc, PhInfoLogInstance *infoLogInstanceHandle) core.Result {
 	cHInfoLog, _ := *(*C.zes_info_log_handle_t)(unsafe.Pointer(&HInfoLog)), cgoAllocsUnknown
 	cPInstanceName, _ := unpackPCharString(PInstanceName)
 	cPDesc, _ := (*C.zes_info_log_instance_ext_desc_t)(unsafe.Pointer(PDesc)), cgoAllocsUnknown
 	cPhInfoLogInstance, _ := (*C.zes_info_log_instance_handle_t)(unsafe.Pointer(PhInfoLogInstance)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesInfoLogCreateInstanceExt")
 	__ret := C.zesInfoLogCreateInstanceExt(cHInfoLog, cPInstanceName, cPDesc, cPhInfoLogInstance)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesInfoLogInstanceReadWithMetadataExt function as declared in level-zero/zes_api.h:9997
-func zesInfoLogInstanceReadWithMetadataExt(HInfoLogInstance infoLogInstanceHandle, Timeout uint64, PSize *uint32, PBuffer []byte, PRecordCount *uint32, PDescriptors []InfoLogMetadataExt, PReadStatus *InfoLogReadStatusExt) core.Result {
+func zesInfoLogInstanceReadWithMetadataExt(tc traceCtx, HInfoLogInstance infoLogInstanceHandle, Timeout uint64, PSize *uint32, PBuffer []byte, PRecordCount *uint32, PDescriptors []InfoLogMetadataExt, PReadStatus *InfoLogReadStatusExt) core.Result {
 	cHInfoLogInstance, _ := *(*C.zes_info_log_instance_handle_t)(unsafe.Pointer(&HInfoLogInstance)), cgoAllocsUnknown
 	cTimeout, _ := (C.uint64_t)(Timeout), cgoAllocsUnknown
 	cPSize, _ := (*C.uint32_t)(unsafe.Pointer(PSize)), cgoAllocsUnknown
@@ -1253,13 +1509,15 @@ func zesInfoLogInstanceReadWithMetadataExt(HInfoLogInstance infoLogInstanceHandl
 	cPRecordCount, _ := (*C.uint32_t)(unsafe.Pointer(PRecordCount)), cgoAllocsUnknown
 	cPDescriptors, _ := (*C.zes_info_log_metadata_ext_t)(unsafe.Pointer((*sliceHeader)(unsafe.Pointer(&PDescriptors)).Data)), cgoAllocsUnknown
 	cPReadStatus, _ := (*C.zes_info_log_read_status_ext_t)(unsafe.Pointer(PReadStatus)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesInfoLogInstanceReadWithMetadataExt")
 	__ret := C.zesInfoLogInstanceReadWithMetadataExt(cHInfoLogInstance, cTimeout, cPSize, cPBuffer, cPRecordCount, cPDescriptors, cPReadStatus)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesInfoLogInstancePeekWithMetadataExt function as declared in level-zero/zes_api.h:10088
-func zesInfoLogInstancePeekWithMetadataExt(HInfoLogInstance infoLogInstanceHandle, Timeout uint64, PSize *uint32, PBuffer []byte, PRecordCount *uint32, PDescriptors []InfoLogMetadataExt, PReadStatus *InfoLogReadStatusExt) core.Result {
+func zesInfoLogInstancePeekWithMetadataExt(tc traceCtx, HInfoLogInstance infoLogInstanceHandle, Timeout uint64, PSize *uint32, PBuffer []byte, PRecordCount *uint32, PDescriptors []InfoLogMetadataExt, PReadStatus *InfoLogReadStatusExt) core.Result {
 	cHInfoLogInstance, _ := *(*C.zes_info_log_instance_handle_t)(unsafe.Pointer(&HInfoLogInstance)), cgoAllocsUnknown
 	cTimeout, _ := (C.uint64_t)(Timeout), cgoAllocsUnknown
 	cPSize, _ := (*C.uint32_t)(unsafe.Pointer(PSize)), cgoAllocsUnknown
@@ -1267,15 +1525,19 @@ func zesInfoLogInstancePeekWithMetadataExt(HInfoLogInstance infoLogInstanceHandl
 	cPRecordCount, _ := (*C.uint32_t)(unsafe.Pointer(PRecordCount)), cgoAllocsUnknown
 	cPDescriptors, _ := (*C.zes_info_log_metadata_ext_t)(unsafe.Pointer((*sliceHeader)(unsafe.Pointer(&PDescriptors)).Data)), cgoAllocsUnknown
 	cPReadStatus, _ := (*C.zes_info_log_read_status_ext_t)(unsafe.Pointer(PReadStatus)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesInfoLogInstancePeekWithMetadataExt")
 	__ret := C.zesInfoLogInstancePeekWithMetadataExt(cHInfoLogInstance, cTimeout, cPSize, cPBuffer, cPRecordCount, cPDescriptors, cPReadStatus)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesInfoLogInstanceDeleteExt function as declared in level-zero/zes_api.h:10160
-func zesInfoLogInstanceDeleteExt(HInfoLogInstance infoLogInstanceHandle) core.Result {
+func zesInfoLogInstanceDeleteExt(tc traceCtx, HInfoLogInstance infoLogInstanceHandle) core.Result {
 	cHInfoLogInstance, _ := *(*C.zes_info_log_instance_handle_t)(unsafe.Pointer(&HInfoLogInstance)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesInfoLogInstanceDeleteExt")
 	__ret := C.zesInfoLogInstanceDeleteExt(cHInfoLogInstance)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }

@@ -42,7 +42,7 @@ func (z *Driver) resolveFunctions(state *extensionState, extension string, versi
 func (z *Driver) resolveDriverRescanFunctions() core.Result {
 	return z.resolveFunctions(&z.ext.driverRescan, DRIVER_RESCAN_DEVICES_EXP_NAME,
 		uint32(DRIVER_RESCAN_DEVICES_EXP_VERSION_CURRENT), func() core.Result {
-			return driverRescanResolveFunctions(z.handle)
+			return driverRescanResolveFunctions(z.TraceContext(), z.handle)
 		})
 }
 
@@ -71,13 +71,13 @@ func (z *Driver) RescanDevices() ([]*sysman.Device, error) {
 	// TODO: once driver is updated to a newer version, drop the DeviceGet
 	// above and size the buffer from the count alone.
 	var count uint32
-	if ret := zesIntelDriverRescanDevicesExp(z.handle, &count, nil); ret != core.RESULT_SUCCESS {
+	if ret := zesIntelDriverRescanDevicesExp(z.TraceContext(), z.handle, &count, nil); ret != core.RESULT_SUCCESS {
 		return nil, ret.ToError()
 	}
 	// NOTE: the driver rescans only when given an output buffer.
 	handles := make([]deviceHandle, max(int(count), len(before), 1))
 	count = uint32(len(handles))
-	if ret := zesIntelDriverRescanDevicesExp(z.handle, &count, handles); ret != core.RESULT_SUCCESS {
+	if ret := zesIntelDriverRescanDevicesExp(z.TraceContext(), z.handle, &count, handles); ret != core.RESULT_SUCCESS {
 		return nil, ret.ToError()
 	}
 	handles = internal.TrimToCount(handles, count)

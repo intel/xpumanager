@@ -26,3 +26,6 @@ func WithContext[W sysmanWrapper, PW interface {
 func (w *handleWrapper[H]) setContext(ctx context.Context) {
 	w.tc = trace.FromContext(ctx)
 }
+
+// untraced is the zero trace context, for the calls that have no wrapper to carry one.
+var untraced trace.Ctx

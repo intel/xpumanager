@@ -27,7 +27,7 @@ func boolToByte(b bool) byte {
 // Init wraps the zesInit function:
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/global.html#zesinit
 func Init(flags InitFlags) error {
-	ret := zesInit(flags)
+	ret := zesInit(untraced, flags)
 	return ret.ToError()
 }
 
@@ -35,11 +35,11 @@ func Init(flags InitFlags) error {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/driver.html#zesdriverget
 func DriverGet() ([]*Driver, error) {
 	count := uint32(0)
-	if ret := zesDriverGet(&count, nil); ret != core.RESULT_SUCCESS {
+	if ret := zesDriverGet(untraced, &count, nil); ret != core.RESULT_SUCCESS {
 		return nil, ret.ToError()
 	}
 	handles := make([]driverHandle, count)
-	ret := zesDriverGet(&count, handles)
+	ret := zesDriverGet(untraced, &count, handles)
 	handles = internal.TrimToCount(handles, count)
 	if ret != core.RESULT_SUCCESS {
 		return nil, ret.ToError()
@@ -72,11 +72,11 @@ func DriverGet() ([]*Driver, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/driver.html#zesdrivergetextensionproperties
 func (z *Driver) GetExtensionProperties() ([]DriverExtensionProperties, error) {
 	count := uint32(0)
-	if ret := zesDriverGetExtensionProperties(z.handle, &count, nil); ret != core.RESULT_SUCCESS {
+	if ret := zesDriverGetExtensionProperties(z.tc, z.handle, &count, nil); ret != core.RESULT_SUCCESS {
 		return nil, ret.ToError()
 	}
 	extensions := make([]DriverExtensionProperties, count)
-	ret := zesDriverGetExtensionProperties(z.handle, &count, extensions)
+	ret := zesDriverGetExtensionProperties(z.tc, z.handle, &count, extensions)
 	extensions = internal.TrimToCount(extensions, count)
 	return extensions, ret.ToError()
 }
@@ -85,11 +85,11 @@ func (z *Driver) GetExtensionProperties() ([]DriverExtensionProperties, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/device-2.html#zesdeviceget
 func (z *Driver) DeviceGet() ([]*Device, error) {
 	count := uint32(0)
-	if ret := zesDeviceGet(z.handle, &count, nil); ret != core.RESULT_SUCCESS {
+	if ret := zesDeviceGet(z.tc, z.handle, &count, nil); ret != core.RESULT_SUCCESS {
 		return nil, ret.ToError()
 	}
 	handles := make([]deviceHandle, count)
-	ret := zesDeviceGet(z.handle, &count, handles)
+	ret := zesDeviceGet(z.tc, z.handle, &count, handles)
 	handles = internal.TrimToCount(handles, count)
 	if ret != core.RESULT_SUCCESS {
 		return nil, ret.ToError()
@@ -114,7 +114,7 @@ func (z *Driver) EventListen(timeout time.Duration, devices []*Device) (uint32, 
 	var numEvents uint32
 	events := make([]EventTypeFlags, len(handles))
 	ms := internal.DurationToMillisecondsUint32(timeout)
-	ret := zesDriverEventListen(z.handle, ms, uint32(len(handles)), handles, &numEvents, events)
+	ret := zesDriverEventListen(z.tc, z.handle, ms, uint32(len(handles)), handles, &numEvents, events)
 	return numEvents, events, ret.ToError()
 }
 
@@ -125,7 +125,7 @@ func (z *Driver) EventListenEx(timeout time.Duration, devices []*Device) (uint32
 	var numEvents uint32
 	events := make([]EventTypeFlags, len(handles))
 	ms := internal.DurationToMillisecondsUint64(timeout)
-	ret := zesDriverEventListenEx(z.handle, ms, uint32(len(handles)), handles, &numEvents, events)
+	ret := zesDriverEventListenEx(z.tc, z.handle, ms, uint32(len(handles)), handles, &numEvents, events)
 	return numEvents, events, ret.ToError()
 }
 
@@ -133,7 +133,7 @@ func (z *Driver) EventListenEx(timeout time.Duration, devices []*Device) (uint32
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/driver.html#zesdrivergetproperties
 func (z *Driver) GetProperties() (DriverProperties, error) {
 	props := DriverProperties{stype: _STRUCTURE_TYPE_DRIVER_PROPERTIES}
-	ret := zesDriverGetProperties(z.handle, &props)
+	ret := zesDriverGetProperties(z.tc, z.handle, &props)
 	return props, ret.ToError()
 }
 
@@ -154,7 +154,7 @@ func (z *Driver) GetProperties() (DriverProperties, error) {
 // updates that call, so an event registered after a listen has started can
 // still be reported by it.
 func (z *Driver) EventRegisterExt(events EventTypeFlags) error {
-	ret := zesDriverEventRegisterExt(z.handle, events)
+	ret := zesDriverEventRegisterExt(z.tc, z.handle, events)
 	return ret.ToError()
 }
 
@@ -180,7 +180,7 @@ func (z *Driver) EventListenExt(timeout time.Duration,
 	var driverEvents EventTypeFlags
 	events := make([]EventTypeFlags, len(handles))
 	ms := internal.DurationToMillisecondsUint64(timeout)
-	ret := zesDriverEventListenExt(z.handle, ms, uint32(len(handles)), handles, &numEvents, events, &driverEvents)
+	ret := zesDriverEventListenExt(z.tc, z.handle, ms, uint32(len(handles)), handles, &numEvents, events, &driverEvents)
 	return numEvents, events, driverEvents, ret.ToError()
 }
 
@@ -210,7 +210,7 @@ func (z *Device) GetProperties() (DeviceProperties, error) {
 		props.DeviceExtProperties.pnext = unsafe.Pointer(&extProps)
 	}
 
-	ret := zesDeviceGetProperties(z.handle, &props.DeviceBaseProperties)
+	ret := zesDeviceGetProperties(z.tc, z.handle, &props.DeviceBaseProperties)
 
 	if hasOemSerialId && ret == core.RESULT_SUCCESS {
 		length := min(int(extProps.Length), len(extProps.OemSerialId))
@@ -238,7 +238,7 @@ func (z *Device) GetState() (DeviceState, error) {
 		state.DeviceBaseState.pnext = unsafe.Pointer(state.ExtendedState)
 	}
 
-	ret := zesDeviceGetState(z.handle, &state.DeviceBaseState)
+	ret := zesDeviceGetState(z.tc, z.handle, &state.DeviceBaseState)
 
 	return state, ret.ToError()
 }
@@ -247,28 +247,28 @@ func (z *Device) GetState() (DeviceState, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/extensions/device.html#zesdevicegethealthstatusext
 func (z *Device) GetHealthStatusExt() (DeviceHealthStatusExt, error) {
 	var health DeviceHealthStatusExt
-	ret := zesDeviceGetHealthStatusExt(z.handle, &health)
+	ret := zesDeviceGetHealthStatusExt(z.tc, z.handle, &health)
 	return health, ret.ToError()
 }
 
 // SetHealthStatusExt wraps the zesDeviceSetHealthStatusExt function:
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/extensions/device.html#zesdevicesethealthstatusext
 func (z *Device) SetHealthStatusExt(health DeviceHealthStatusExt) error {
-	ret := zesDeviceSetHealthStatusExt(z.handle, health)
+	ret := zesDeviceSetHealthStatusExt(z.tc, z.handle, health)
 	return ret.ToError()
 }
 
 // Reset wraps the zesDeviceReset function:
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/device.html#zesdevicereset
 func (z *Device) Reset(force bool) error {
-	ret := zesDeviceReset(z.handle, boolToByte(force))
+	ret := zesDeviceReset(z.tc, z.handle, boolToByte(force))
 	return ret.ToError()
 }
 
 // ResetExt wraps the zesDeviceResetExt function:
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/extensions/device.html#zesdeviceresetext
 func (z *Device) ResetExt(properties *ResetProperties) error {
-	ret := zesDeviceResetExt(z.handle, properties)
+	ret := zesDeviceResetExt(z.tc, z.handle, properties)
 	return ret.ToError()
 }
 
@@ -276,11 +276,11 @@ func (z *Device) ResetExt(properties *ResetProperties) error {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/device.html#zesdeviceprocessesgetstate
 func (z *Device) ProcessesGetState() ([]ProcessState, error) {
 	count := uint32(0)
-	if ret := zesDeviceProcessesGetState(z.handle, &count, nil); ret != core.RESULT_SUCCESS {
+	if ret := zesDeviceProcessesGetState(z.tc, z.handle, &count, nil); ret != core.RESULT_SUCCESS {
 		return nil, ret.ToError()
 	}
 	processes := make([]ProcessState, count)
-	ret := zesDeviceProcessesGetState(z.handle, &count, processes)
+	ret := zesDeviceProcessesGetState(z.tc, z.handle, &count, processes)
 	processes = internal.TrimToCount(processes, count)
 	return processes, ret.ToError()
 }
@@ -295,7 +295,7 @@ func (z *Device) ProcessesGetState() ([]ProcessState, error) {
 // returns the successfully registered set of flags.
 func (z *Device) EventRegister(flags EventTypeFlags) (EventTypeFlags, error) {
 	// Fastpath: try to register all requested flags
-	ret := zesDeviceEventRegister(z.handle, flags)
+	ret := zesDeviceEventRegister(z.tc, z.handle, flags)
 	if ret == core.RESULT_SUCCESS {
 		return flags, nil
 	}
@@ -310,7 +310,7 @@ func (z *Device) EventRegister(flags EventTypeFlags) (EventTypeFlags, error) {
 	var registered EventTypeFlags
 	for _, flag := range flags.Bits() {
 		f := EventTypeFlags(flag)
-		if ret := zesDeviceEventRegister(z.handle, f); ret != core.RESULT_SUCCESS {
+		if ret := zesDeviceEventRegister(z.tc, z.handle, f); ret != core.RESULT_SUCCESS {
 			if ret == core.RESULT_ERROR_INVALID_ENUMERATION || ret == core.RESULT_ERROR_UNSUPPORTED_ENUMERATION {
 				continue
 			}
@@ -319,7 +319,7 @@ func (z *Device) EventRegister(flags EventTypeFlags) (EventTypeFlags, error) {
 		}
 		registered |= f
 	}
-	ret = zesDeviceEventRegister(z.handle, registered)
+	ret = zesDeviceEventRegister(z.tc, z.handle, registered)
 	if ret != core.RESULT_SUCCESS {
 		return 0, ret.ToError()
 	}
@@ -344,7 +344,7 @@ func (z *Device) PciGetProperties() (PciProperties, error) {
 		props.PciBaseProperties.pnext = unsafe.Pointer(props.LinkSpeedDowngrade)
 	}
 
-	ret := zesDevicePciGetProperties(z.handle, &props.PciBaseProperties)
+	ret := zesDevicePciGetProperties(z.tc, z.handle, &props.PciBaseProperties)
 	return props, ret.ToError()
 }
 
@@ -365,7 +365,7 @@ func (z *Device) PciGetState() (PciState, error) {
 		//nolint:staticcheck // could remove embedded field from selector
 		state.PciBaseState.pnext = unsafe.Pointer(state.LinkSpeedDowngrade)
 	}
-	ret := zesDevicePciGetState(z.handle, &state.PciBaseState)
+	ret := zesDevicePciGetState(z.tc, z.handle, &state.PciBaseState)
 	return state, ret.ToError()
 }
 
@@ -373,11 +373,11 @@ func (z *Device) PciGetState() (PciState, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/device.html#zesdevicepcigetbars
 func (z *Device) PciGetBars() ([]PciBarProperties, error) {
 	count := uint32(0)
-	if ret := zesDevicePciGetBars(z.handle, &count, nil); ret != core.RESULT_SUCCESS {
+	if ret := zesDevicePciGetBars(z.tc, z.handle, &count, nil); ret != core.RESULT_SUCCESS {
 		return nil, ret.ToError()
 	}
 	bars := make([]PciBarProperties, count)
-	ret := zesDevicePciGetBars(z.handle, &count, bars)
+	ret := zesDevicePciGetBars(z.tc, z.handle, &count, bars)
 	bars = internal.TrimToCount(bars, count)
 	return bars, ret.ToError()
 }
@@ -386,7 +386,7 @@ func (z *Device) PciGetBars() ([]PciBarProperties, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/device.html#zesdevicepcigetstats
 func (z *Device) PciGetStats() (PciStats, error) {
 	var stats PciStats
-	ret := zesDevicePciGetStats(z.handle, &stats)
+	ret := zesDevicePciGetStats(z.tc, z.handle, &stats)
 	return stats, ret.ToError()
 }
 
@@ -394,14 +394,14 @@ func (z *Device) PciGetStats() (PciStats, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/extensions/device.html#zesdevicepcilinkspeedupdateext
 func (z *Device) PciLinkSpeedUpdateExt(shouldDowngrade bool) (DeviceAction, error) {
 	var pendingAction DeviceAction
-	ret := zesDevicePciLinkSpeedUpdateExt(z.handle, boolToByte(shouldDowngrade), &pendingAction)
+	ret := zesDevicePciLinkSpeedUpdateExt(z.tc, z.handle, boolToByte(shouldDowngrade), &pendingAction)
 	return pendingAction, ret.ToError()
 }
 
 // SetOverclockWaiver wraps the zesDeviceSetOverclockWaiver function:
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/device-2.html#zesdevicesetoverclockwaiver
 func (z *Device) SetOverclockWaiver() error {
-	ret := zesDeviceSetOverclockWaiver(z.handle)
+	ret := zesDeviceSetOverclockWaiver(z.tc, z.handle)
 	return ret.ToError()
 }
 
@@ -409,7 +409,7 @@ func (z *Device) SetOverclockWaiver() error {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/device-2.html#zesdevicegetoverclockdomains
 func (z *Device) GetOverclockDomains() (OverclockDomains, error) {
 	var domains uint32
-	ret := zesDeviceGetOverclockDomains(z.handle, &domains)
+	ret := zesDeviceGetOverclockDomains(z.tc, z.handle, &domains)
 	return OverclockDomains(domains), ret.ToError()
 }
 
@@ -417,14 +417,14 @@ func (z *Device) GetOverclockDomains() (OverclockDomains, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/device-2.html#zesdevicegetoverclockcontrols
 func (z *Device) GetOverclockControls(domainType OverclockDomain) (OverclockControls, error) {
 	var controls uint32
-	ret := zesDeviceGetOverclockControls(z.handle, domainType, &controls)
+	ret := zesDeviceGetOverclockControls(z.tc, z.handle, domainType, &controls)
 	return OverclockControls(controls), ret.ToError()
 }
 
 // ResetOverclockSettings wraps the zesDeviceResetOverclockSettings function:
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/device-2.html#zesdeviceresetoverclocksettings
 func (z *Device) ResetOverclockSettings(onShippedState bool) error {
-	ret := zesDeviceResetOverclockSettings(z.handle, boolToByte(onShippedState))
+	ret := zesDeviceResetOverclockSettings(z.tc, z.handle, boolToByte(onShippedState))
 	return ret.ToError()
 }
 
@@ -438,7 +438,7 @@ func (z *Device) ReadOverclockState() (OverclockState, error) {
 		pendingAction PendingAction
 		pendingReset  byte
 	)
-	ret := zesDeviceReadOverclockState(z.handle, &mode, &waiverSetting, &state, &pendingAction, &pendingReset)
+	ret := zesDeviceReadOverclockState(z.tc, z.handle, &mode, &waiverSetting, &state, &pendingAction, &pendingReset)
 	return OverclockState{
 		Mode:          mode,
 		WaiverSetting: waiverSetting != 0,
@@ -452,7 +452,7 @@ func (z *Device) ReadOverclockState() (OverclockState, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/device-2.html#zesdeviceeccavailable
 func (z *Device) EccAvailable() (bool, error) {
 	var available byte
-	ret := zesDeviceEccAvailable(z.handle, &available)
+	ret := zesDeviceEccAvailable(z.tc, z.handle, &available)
 	return available != 0, ret.ToError()
 }
 
@@ -460,7 +460,7 @@ func (z *Device) EccAvailable() (bool, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/device-2.html#zesdeviceeccconfigurable
 func (z *Device) EccConfigurable() (bool, error) {
 	var configurable byte
-	ret := zesDeviceEccConfigurable(z.handle, &configurable)
+	ret := zesDeviceEccConfigurable(z.tc, z.handle, &configurable)
 	return configurable != 0, ret.ToError()
 }
 
@@ -481,7 +481,7 @@ func (z *Device) GetEccState() (EccProperties, error) {
 		props.DeviceEccProperties.pnext = unsafe.Pointer(props.ExtendedProperties)
 	}
 
-	ret := zesDeviceGetEccState(z.handle, &props.DeviceEccProperties)
+	ret := zesDeviceGetEccState(z.tc, z.handle, &props.DeviceEccProperties)
 
 	return props, ret.ToError()
 }
@@ -490,7 +490,7 @@ func (z *Device) GetEccState() (EccProperties, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/device-2.html#zesdeviceseteccstate
 func (z *Device) SetEccState(newState DeviceEccDesc) (DeviceEccProperties, error) {
 	var state DeviceEccProperties
-	ret := zesDeviceSetEccState(z.handle, &newState, &state)
+	ret := zesDeviceSetEccState(z.tc, z.handle, &newState, &state)
 	return state, ret.ToError()
 }
 
@@ -498,11 +498,11 @@ func (z *Device) SetEccState(newState DeviceEccDesc) (DeviceEccProperties, error
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/device-2.html#zesdeviceenumoverclockdomains
 func (z *Device) EnumOverclockDomains() ([]*Overclock, error) {
 	count := uint32(0)
-	if ret := zesDeviceEnumOverclockDomains(z.handle, &count, nil); ret != core.RESULT_SUCCESS {
+	if ret := zesDeviceEnumOverclockDomains(z.tc, z.handle, &count, nil); ret != core.RESULT_SUCCESS {
 		return nil, ret.ToError()
 	}
 	handles := make([]overclockHandle, count)
-	ret := zesDeviceEnumOverclockDomains(z.handle, &count, handles)
+	ret := zesDeviceEnumOverclockDomains(z.tc, z.handle, &count, handles)
 	handles = internal.TrimToCount(handles, count)
 	return handlesToWrappers[Overclock](handles, z), ret.ToError()
 }
@@ -522,7 +522,7 @@ func (z *Device) FabricPortGetMultiPortThroughput(ports []*FabricPort) ([]Fabric
 		pinner.Pin(&throughputs[i])
 		ptrs[i] = &throughputs[i]
 	}
-	ret := zesFabricPortGetMultiPortThroughput(z.handle, count, handles, ptrs)
+	ret := zesFabricPortGetMultiPortThroughput(z.tc, z.handle, count, handles, ptrs)
 	return throughputs, ret.ToError()
 }
 
@@ -530,7 +530,7 @@ func (z *Device) FabricPortGetMultiPortThroughput(ports []*FabricPort) ([]Fabric
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/overclock.html#zesoverclockgetdomainproperties
 func (z *Overclock) GetDomainProperties() (OverclockProperties, error) {
 	var props OverclockProperties
-	ret := zesOverclockGetDomainProperties(z.handle, &props)
+	ret := zesOverclockGetDomainProperties(z.tc, z.handle, &props)
 	return props, ret.ToError()
 }
 
@@ -538,7 +538,7 @@ func (z *Overclock) GetDomainProperties() (OverclockProperties, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/overclock.html#zesoverclockgetdomainvfproperties
 func (z *Overclock) GetDomainVFProperties() (VfProperty, error) {
 	var props VfProperty
-	ret := zesOverclockGetDomainVFProperties(z.handle, &props)
+	ret := zesOverclockGetDomainVFProperties(z.tc, z.handle, &props)
 	return props, ret.ToError()
 }
 
@@ -546,7 +546,7 @@ func (z *Overclock) GetDomainVFProperties() (VfProperty, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/overclock.html#zesoverclockgetdomaincontrolproperties
 func (z *Overclock) GetDomainControlProperties(domainControl OverclockControl) (ControlProperty, error) {
 	var props ControlProperty
-	ret := zesOverclockGetDomainControlProperties(z.handle, domainControl, &props)
+	ret := zesOverclockGetDomainControlProperties(z.tc, z.handle, domainControl, &props)
 	return props, ret.ToError()
 }
 
@@ -554,7 +554,7 @@ func (z *Overclock) GetDomainControlProperties(domainControl OverclockControl) (
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/overclock.html#zesoverclockgetcontrolcurrentvalue
 func (z *Overclock) GetControlCurrentValue(domainControl OverclockControl) (float64, error) {
 	var value float64
-	ret := zesOverclockGetControlCurrentValue(z.handle, domainControl, &value)
+	ret := zesOverclockGetControlCurrentValue(z.tc, z.handle, domainControl, &value)
 	return value, ret.ToError()
 }
 
@@ -562,7 +562,7 @@ func (z *Overclock) GetControlCurrentValue(domainControl OverclockControl) (floa
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/overclock.html#zesoverclockgetcontrolpendingvalue
 func (z *Overclock) GetControlPendingValue(domainControl OverclockControl) (float64, error) {
 	var value float64
-	ret := zesOverclockGetControlPendingValue(z.handle, domainControl, &value)
+	ret := zesOverclockGetControlPendingValue(z.tc, z.handle, domainControl, &value)
 	return value, ret.ToError()
 }
 
@@ -570,7 +570,7 @@ func (z *Overclock) GetControlPendingValue(domainControl OverclockControl) (floa
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/overclock.html#zesoverclocksetcontroluservalue
 func (z *Overclock) SetControlUserValue(domainControl OverclockControl, value float64) (PendingAction, error) {
 	var pendingAction PendingAction
-	ret := zesOverclockSetControlUserValue(z.handle, domainControl, value, &pendingAction)
+	ret := zesOverclockSetControlUserValue(z.tc, z.handle, domainControl, value, &pendingAction)
 	return pendingAction, ret.ToError()
 }
 
@@ -581,7 +581,7 @@ func (z *Overclock) GetControlState(domainControl OverclockControl) (ControlStat
 		state         ControlState
 		pendingAction PendingAction
 	)
-	ret := zesOverclockGetControlState(z.handle, domainControl, &state, &pendingAction)
+	ret := zesOverclockGetControlState(z.tc, z.handle, domainControl, &state, &pendingAction)
 	return state, pendingAction, ret.ToError()
 }
 
@@ -589,14 +589,14 @@ func (z *Overclock) GetControlState(domainControl OverclockControl) (ControlStat
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/overclock.html#zesoverclockgetvfpointvalues
 func (z *Overclock) GetVFPointValues(vfType VfType, arrayType VfArrayType, pointIndex uint32) (uint32, error) {
 	var value uint32
-	ret := zesOverclockGetVFPointValues(z.handle, vfType, arrayType, pointIndex, &value)
+	ret := zesOverclockGetVFPointValues(z.tc, z.handle, vfType, arrayType, pointIndex, &value)
 	return value, ret.ToError()
 }
 
 // SetVFPointValues wraps the zesOverclockSetVFPointValues function:
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/overclock.html#zesoverclocksetvfpointvalues
 func (z *Overclock) SetVFPointValues(vfType VfType, pointIndex uint32, value uint32) error {
-	ret := zesOverclockSetVFPointValues(z.handle, vfType, pointIndex, value)
+	ret := zesOverclockSetVFPointValues(z.tc, z.handle, vfType, pointIndex, value)
 	return ret.ToError()
 }
 
@@ -604,11 +604,11 @@ func (z *Overclock) SetVFPointValues(vfType VfType, pointIndex uint32, value uin
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/device.html#zesdeviceenumdiagnostictestsuites
 func (z *Device) EnumDiagnosticTestSuites() ([]*Diagnostics, error) {
 	count := uint32(0)
-	if ret := zesDeviceEnumDiagnosticTestSuites(z.handle, &count, nil); ret != core.RESULT_SUCCESS {
+	if ret := zesDeviceEnumDiagnosticTestSuites(z.tc, z.handle, &count, nil); ret != core.RESULT_SUCCESS {
 		return nil, ret.ToError()
 	}
 	handles := make([]diagHandle, count)
-	ret := zesDeviceEnumDiagnosticTestSuites(z.handle, &count, handles)
+	ret := zesDeviceEnumDiagnosticTestSuites(z.tc, z.handle, &count, handles)
 	handles = internal.TrimToCount(handles, count)
 	return handlesToWrappers[Diagnostics](handles, z), ret.ToError()
 }
@@ -617,7 +617,7 @@ func (z *Device) EnumDiagnosticTestSuites() ([]*Diagnostics, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/diagnostics.html#zesdiagnosticsgetproperties
 func (z *Diagnostics) GetProperties() (DiagProperties, error) {
 	var props DiagProperties
-	ret := zesDiagnosticsGetProperties(z.handle, &props)
+	ret := zesDiagnosticsGetProperties(z.tc, z.handle, &props)
 	return props, ret.ToError()
 }
 
@@ -626,11 +626,11 @@ func (z *Diagnostics) GetProperties() (DiagProperties, error) {
 // TODO: static type for DiagTest that contains golang strings
 func (z *Diagnostics) GetTests() ([]DiagTest, error) {
 	count := uint32(0)
-	if ret := zesDiagnosticsGetTests(z.handle, &count, nil); ret != core.RESULT_SUCCESS {
+	if ret := zesDiagnosticsGetTests(z.tc, z.handle, &count, nil); ret != core.RESULT_SUCCESS {
 		return nil, ret.ToError()
 	}
 	tests := make([]DiagTest, count)
-	ret := zesDiagnosticsGetTests(z.handle, &count, tests)
+	ret := zesDiagnosticsGetTests(z.tc, z.handle, &count, tests)
 	tests = internal.TrimToCount(tests, count)
 	return tests, ret.ToError()
 }
@@ -639,7 +639,7 @@ func (z *Diagnostics) GetTests() ([]DiagTest, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/diagnostics.html#zesdiagnosticsruntests
 func (z *Diagnostics) RunTests(startIdx, endIdx uint32) (DiagResult, error) {
 	var result DiagResult
-	ret := zesDiagnosticsRunTests(z.handle, startIdx, endIdx, &result)
+	ret := zesDiagnosticsRunTests(z.tc, z.handle, startIdx, endIdx, &result)
 	return result, ret.ToError()
 }
 
@@ -647,11 +647,11 @@ func (z *Diagnostics) RunTests(startIdx, endIdx uint32) (DiagResult, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/device.html#zesdeviceenumenginegroups
 func (z *Device) EnumEngineGroups() ([]*Engine, error) {
 	count := uint32(0)
-	if ret := zesDeviceEnumEngineGroups(z.handle, &count, nil); ret != core.RESULT_SUCCESS {
+	if ret := zesDeviceEnumEngineGroups(z.tc, z.handle, &count, nil); ret != core.RESULT_SUCCESS {
 		return nil, ret.ToError()
 	}
 	handles := make([]engineHandle, count)
-	ret := zesDeviceEnumEngineGroups(z.handle, &count, handles)
+	ret := zesDeviceEnumEngineGroups(z.tc, z.handle, &count, handles)
 	handles = internal.TrimToCount(handles, count)
 	engines := handlesToWrappers[Engine](handles, z)
 	return engines, ret.ToError()
@@ -674,7 +674,7 @@ func (z *Engine) GetProperties() (EngineProperties, error) {
 		props.EngineBaseProperties.pnext = unsafe.Pointer(props.ExtendedProperties)
 	}
 
-	ret := zesEngineGetProperties(z.handle, &props.EngineBaseProperties)
+	ret := zesEngineGetProperties(z.tc, z.handle, &props.EngineBaseProperties)
 
 	return props, ret.ToError()
 }
@@ -683,7 +683,7 @@ func (z *Engine) GetProperties() (EngineProperties, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/engine.html#zesenginegetactivity
 func (z *Engine) GetActivity() (EngineStats, error) {
 	var stats EngineStats
-	ret := zesEngineGetActivity(z.handle, &stats)
+	ret := zesEngineGetActivity(z.tc, z.handle, &stats)
 	return stats, ret.ToError()
 }
 
@@ -691,11 +691,11 @@ func (z *Engine) GetActivity() (EngineStats, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/extensions/engine.html#zesenginegetactivityext
 func (z *Engine) GetActivityExt() ([]EngineStats, error) {
 	count := uint32(0)
-	if ret := zesEngineGetActivityExt(z.handle, &count, nil); ret != core.RESULT_SUCCESS {
+	if ret := zesEngineGetActivityExt(z.tc, z.handle, &count, nil); ret != core.RESULT_SUCCESS {
 		return nil, ret.ToError()
 	}
 	stats := make([]EngineStats, count)
-	ret := zesEngineGetActivityExt(z.handle, &count, stats)
+	ret := zesEngineGetActivityExt(z.tc, z.handle, &count, stats)
 	stats = internal.TrimToCount(stats, count)
 	return stats, ret.ToError()
 }
@@ -704,11 +704,11 @@ func (z *Engine) GetActivityExt() ([]EngineStats, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/device.html#zesdeviceenumfabricports
 func (z *Device) EnumFabricPorts() ([]*FabricPort, error) {
 	count := uint32(0)
-	if ret := zesDeviceEnumFabricPorts(z.handle, &count, nil); ret != core.RESULT_SUCCESS {
+	if ret := zesDeviceEnumFabricPorts(z.tc, z.handle, &count, nil); ret != core.RESULT_SUCCESS {
 		return nil, ret.ToError()
 	}
 	handles := make([]fabricPortHandle, count)
-	ret := zesDeviceEnumFabricPorts(z.handle, &count, handles)
+	ret := zesDeviceEnumFabricPorts(z.tc, z.handle, &count, handles)
 	handles = internal.TrimToCount(handles, count)
 	return handlesToWrappers[FabricPort](handles, z), ret.ToError()
 }
@@ -717,7 +717,7 @@ func (z *Device) EnumFabricPorts() ([]*FabricPort, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/fabric_port.html#zesfabricportgetproperties
 func (z *FabricPort) GetProperties() (FabricPortProperties, error) {
 	var props FabricPortProperties
-	ret := zesFabricPortGetProperties(z.handle, &props)
+	ret := zesFabricPortGetProperties(z.tc, z.handle, &props)
 	return props, ret.ToError()
 }
 
@@ -725,7 +725,7 @@ func (z *FabricPort) GetProperties() (FabricPortProperties, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/fabric_port.html#zesfabricportgetlinktype
 func (z *FabricPort) GetLinkType() (FabricLinkType, error) {
 	var linkType FabricLinkType
-	ret := zesFabricPortGetLinkType(z.handle, &linkType)
+	ret := zesFabricPortGetLinkType(z.tc, z.handle, &linkType)
 	return linkType, ret.ToError()
 }
 
@@ -733,14 +733,14 @@ func (z *FabricPort) GetLinkType() (FabricLinkType, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/fabric_port.html#zesfabricportgetconfig
 func (z *FabricPort) GetConfig() (FabricPortConfig, error) {
 	var config FabricPortConfig
-	ret := zesFabricPortGetConfig(z.handle, &config)
+	ret := zesFabricPortGetConfig(z.tc, z.handle, &config)
 	return config, ret.ToError()
 }
 
 // SetConfig wraps the zesFabricPortSetConfig function:
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/fabric_port.html#zesfabricportsetconfig
 func (z *FabricPort) SetConfig(config *FabricPortConfig) error {
-	ret := zesFabricPortSetConfig(z.handle, config)
+	ret := zesFabricPortSetConfig(z.tc, z.handle, config)
 	return ret.ToError()
 }
 
@@ -748,7 +748,7 @@ func (z *FabricPort) SetConfig(config *FabricPortConfig) error {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/fabric_port.html#zesfabricportgetstate
 func (z *FabricPort) GetState() (FabricPortState, error) {
 	var state FabricPortState
-	ret := zesFabricPortGetState(z.handle, &state)
+	ret := zesFabricPortGetState(z.tc, z.handle, &state)
 	return state, ret.ToError()
 }
 
@@ -756,7 +756,7 @@ func (z *FabricPort) GetState() (FabricPortState, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/fabric_port.html#zesfabricportgetthroughput
 func (z *FabricPort) GetThroughput() (FabricPortThroughput, error) {
 	var throughput FabricPortThroughput
-	ret := zesFabricPortGetThroughput(z.handle, &throughput)
+	ret := zesFabricPortGetThroughput(z.tc, z.handle, &throughput)
 	return throughput, ret.ToError()
 }
 
@@ -764,7 +764,7 @@ func (z *FabricPort) GetThroughput() (FabricPortThroughput, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/fabric_port.html#zesfabricportgetfabricerrorcounters
 func (z *FabricPort) GetFabricErrorCounters() (FabricPortErrorCounters, error) {
 	var counters FabricPortErrorCounters
-	ret := zesFabricPortGetFabricErrorCounters(z.handle, &counters)
+	ret := zesFabricPortGetFabricErrorCounters(z.tc, z.handle, &counters)
 	return counters, ret.ToError()
 }
 
@@ -772,11 +772,11 @@ func (z *FabricPort) GetFabricErrorCounters() (FabricPortErrorCounters, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/device.html#zesdeviceenumfans
 func (z *Device) EnumFans() ([]*Fan, error) {
 	count := uint32(0)
-	if ret := zesDeviceEnumFans(z.handle, &count, nil); ret != core.RESULT_SUCCESS {
+	if ret := zesDeviceEnumFans(z.tc, z.handle, &count, nil); ret != core.RESULT_SUCCESS {
 		return nil, ret.ToError()
 	}
 	handles := make([]fanHandle, count)
-	ret := zesDeviceEnumFans(z.handle, &count, handles)
+	ret := zesDeviceEnumFans(z.tc, z.handle, &count, handles)
 	handles = internal.TrimToCount(handles, count)
 	return handlesToWrappers[Fan](handles, z), ret.ToError()
 }
@@ -785,7 +785,7 @@ func (z *Device) EnumFans() ([]*Fan, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/fan.html#zesfangetproperties
 func (z *Fan) GetProperties() (FanProperties, error) {
 	var props FanProperties
-	ret := zesFanGetProperties(z.handle, &props)
+	ret := zesFanGetProperties(z.tc, z.handle, &props)
 	return props, ret.ToError()
 }
 
@@ -793,28 +793,28 @@ func (z *Fan) GetProperties() (FanProperties, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/fan.html#zesfangetconfig
 func (z *Fan) GetConfig() (FanConfig, error) {
 	var config FanConfig
-	ret := zesFanGetConfig(z.handle, &config)
+	ret := zesFanGetConfig(z.tc, z.handle, &config)
 	return config, ret.ToError()
 }
 
 // SetDefaultMode wraps the zesFanSetDefaultMode function:
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/fan.html#zesfansetdefaultmode
 func (z *Fan) SetDefaultMode() error {
-	ret := zesFanSetDefaultMode(z.handle)
+	ret := zesFanSetDefaultMode(z.tc, z.handle)
 	return ret.ToError()
 }
 
 // SetFixedSpeedMode wraps the zesFanSetFixedSpeedMode function:
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/fan.html#zesfansetfixedspeedmode
 func (z *Fan) SetFixedSpeedMode(speed FanSpeed) error {
-	ret := zesFanSetFixedSpeedMode(z.handle, &speed)
+	ret := zesFanSetFixedSpeedMode(z.tc, z.handle, &speed)
 	return ret.ToError()
 }
 
 // SetSpeedTableMode wraps the zesFanSetSpeedTableMode function:
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/fan.html#zesfansetspeedtablemode
 func (z *Fan) SetSpeedTableMode(speedTable *FanSpeedTable) error {
-	ret := zesFanSetSpeedTableMode(z.handle, speedTable)
+	ret := zesFanSetSpeedTableMode(z.tc, z.handle, speedTable)
 	return ret.ToError()
 }
 
@@ -822,7 +822,7 @@ func (z *Fan) SetSpeedTableMode(speedTable *FanSpeedTable) error {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/fan.html#zesfangetstate
 func (z *Fan) GetState(units FanSpeedUnits) (int32, error) {
 	var speed int32
-	ret := zesFanGetState(z.handle, units, &speed)
+	ret := zesFanGetState(z.tc, z.handle, units, &speed)
 	return speed, ret.ToError()
 }
 
@@ -830,11 +830,11 @@ func (z *Fan) GetState(units FanSpeedUnits) (int32, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/device.html#zesdeviceenumfirmwares
 func (z *Device) EnumFirmwares() ([]*Firmware, error) {
 	count := uint32(0)
-	if ret := zesDeviceEnumFirmwares(z.handle, &count, nil); ret != core.RESULT_SUCCESS {
+	if ret := zesDeviceEnumFirmwares(z.tc, z.handle, &count, nil); ret != core.RESULT_SUCCESS {
 		return nil, ret.ToError()
 	}
 	handles := make([]firmwareHandle, count)
-	ret := zesDeviceEnumFirmwares(z.handle, &count, handles)
+	ret := zesDeviceEnumFirmwares(z.tc, z.handle, &count, handles)
 	handles = internal.TrimToCount(handles, count)
 	return handlesToWrappers[Firmware](handles, z), ret.ToError()
 }
@@ -843,7 +843,7 @@ func (z *Device) EnumFirmwares() ([]*Firmware, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/firmware.html#zesfirmwaregetproperties
 func (z *Firmware) GetProperties() (FirmwareProperties, error) {
 	var props FirmwareProperties
-	ret := zesFirmwareGetProperties(z.handle, &props)
+	ret := zesFirmwareGetProperties(z.tc, z.handle, &props)
 	return props, ret.ToError()
 }
 
@@ -851,7 +851,7 @@ func (z *Firmware) GetProperties() (FirmwareProperties, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/firmware.html#zesfirmwareflash
 // TODO: what a good way to handle FW blobs, size??
 func (z *Firmware) Flash(firmwareImage []byte) error {
-	ret := zesFirmwareFlash(z.handle, unsafe.Pointer(&firmwareImage[0]), uint32(len(firmwareImage)))
+	ret := zesFirmwareFlash(z.tc, z.handle, unsafe.Pointer(&firmwareImage[0]), uint32(len(firmwareImage)))
 	return ret.ToError()
 }
 
@@ -859,7 +859,7 @@ func (z *Firmware) Flash(firmwareImage []byte) error {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/firmware.html#zesfirmwaregetflashprogress
 func (z *Firmware) GetFlashProgress() (uint32, error) {
 	var progress uint32
-	ret := zesFirmwareGetFlashProgress(z.handle, &progress)
+	ret := zesFirmwareGetFlashProgress(z.tc, z.handle, &progress)
 	return progress, ret.ToError()
 }
 
@@ -871,7 +871,7 @@ func (z *Firmware) GetConsoleLogs() (string, error) {
 		logs string
 	)
 	// Get size
-	ret := zesFirmwareGetConsoleLogs(z.handle, &size, nil)
+	ret := zesFirmwareGetConsoleLogs(z.tc, z.handle, &size, nil)
 	if ret != core.RESULT_SUCCESS {
 		return "", ret.ToError()
 	}
@@ -880,7 +880,7 @@ func (z *Firmware) GetConsoleLogs() (string, error) {
 	}
 	// Get logs
 	buf := make([]byte, size)
-	ret = zesFirmwareGetConsoleLogs(z.handle, &size, &buf[0])
+	ret = zesFirmwareGetConsoleLogs(z.tc, z.handle, &size, &buf[0])
 	if ret != core.RESULT_SUCCESS {
 		return "", ret.ToError()
 	}
@@ -892,11 +892,11 @@ func (z *Firmware) GetConsoleLogs() (string, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/device.html#zesdeviceenumfrequencydomains
 func (z *Device) EnumFrequencyDomains() ([]*Frequency, error) {
 	count := uint32(0)
-	if ret := zesDeviceEnumFrequencyDomains(z.handle, &count, nil); ret != core.RESULT_SUCCESS {
+	if ret := zesDeviceEnumFrequencyDomains(z.tc, z.handle, &count, nil); ret != core.RESULT_SUCCESS {
 		return nil, ret.ToError()
 	}
 	handles := make([]freqHandle, count)
-	ret := zesDeviceEnumFrequencyDomains(z.handle, &count, handles)
+	ret := zesDeviceEnumFrequencyDomains(z.tc, z.handle, &count, handles)
 	handles = internal.TrimToCount(handles, count)
 	return handlesToWrappers[Frequency](handles, z), ret.ToError()
 }
@@ -905,7 +905,7 @@ func (z *Device) EnumFrequencyDomains() ([]*Frequency, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/frequency.html#zesfrequencygetproperties
 func (z *Frequency) GetProperties() (FreqProperties, error) {
 	var props FreqProperties
-	ret := zesFrequencyGetProperties(z.handle, &props)
+	ret := zesFrequencyGetProperties(z.tc, z.handle, &props)
 	return props, ret.ToError()
 }
 
@@ -913,11 +913,11 @@ func (z *Frequency) GetProperties() (FreqProperties, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/frequency.html#zesfrequencygetavailableclocks
 func (z *Frequency) GetAvailableClocks() ([]float64, error) {
 	count := uint32(0)
-	if ret := zesFrequencyGetAvailableClocks(z.handle, &count, nil); ret != core.RESULT_SUCCESS {
+	if ret := zesFrequencyGetAvailableClocks(z.tc, z.handle, &count, nil); ret != core.RESULT_SUCCESS {
 		return nil, ret.ToError()
 	}
 	clocks := make([]float64, count)
-	ret := zesFrequencyGetAvailableClocks(z.handle, &count, clocks)
+	ret := zesFrequencyGetAvailableClocks(z.tc, z.handle, &count, clocks)
 	clocks = internal.TrimToCount(clocks, count)
 	return clocks, ret.ToError()
 }
@@ -926,14 +926,14 @@ func (z *Frequency) GetAvailableClocks() ([]float64, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/frequency.html#zesfrequencygetrange
 func (z *Frequency) GetRange() (FreqRange, error) {
 	var freqRange FreqRange
-	ret := zesFrequencyGetRange(z.handle, &freqRange)
+	ret := zesFrequencyGetRange(z.tc, z.handle, &freqRange)
 	return freqRange, ret.ToError()
 }
 
 // SetRange wraps the zesFrequencySetRange function:
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/frequency.html#zesfrequencysetrange
 func (z *Frequency) SetRange(freqRange *FreqRange) error {
-	ret := zesFrequencySetRange(z.handle, freqRange)
+	ret := zesFrequencySetRange(z.tc, z.handle, freqRange)
 	return ret.ToError()
 }
 
@@ -941,7 +941,7 @@ func (z *Frequency) SetRange(freqRange *FreqRange) error {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/frequency.html#zesfrequencygetstate
 func (z *Frequency) GetState() (FreqState, error) {
 	var state FreqState
-	ret := zesFrequencyGetState(z.handle, &state)
+	ret := zesFrequencyGetState(z.tc, z.handle, &state)
 	return state, ret.ToError()
 }
 
@@ -949,7 +949,7 @@ func (z *Frequency) GetState() (FreqState, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/frequency.html#zesfrequencygetthrottletime
 func (z *Frequency) GetThrottleTime() (FreqThrottleTime, error) {
 	var throttleTime FreqThrottleTime
-	ret := zesFrequencyGetThrottleTime(z.handle, &throttleTime)
+	ret := zesFrequencyGetThrottleTime(z.tc, z.handle, &throttleTime)
 	return throttleTime, ret.ToError()
 }
 
@@ -957,11 +957,11 @@ func (z *Frequency) GetThrottleTime() (FreqThrottleTime, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/device.html#zesdeviceenumleds
 func (z *Device) EnumLeds() ([]*Led, error) {
 	count := uint32(0)
-	if ret := zesDeviceEnumLeds(z.handle, &count, nil); ret != core.RESULT_SUCCESS {
+	if ret := zesDeviceEnumLeds(z.tc, z.handle, &count, nil); ret != core.RESULT_SUCCESS {
 		return nil, ret.ToError()
 	}
 	handles := make([]ledHandle, count)
-	ret := zesDeviceEnumLeds(z.handle, &count, handles)
+	ret := zesDeviceEnumLeds(z.tc, z.handle, &count, handles)
 	handles = internal.TrimToCount(handles, count)
 	return handlesToWrappers[Led](handles, z), ret.ToError()
 }
@@ -970,7 +970,7 @@ func (z *Device) EnumLeds() ([]*Led, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/led.html#zesledgetproperties
 func (z *Led) GetProperties() (LedProperties, error) {
 	var props LedProperties
-	ret := zesLedGetProperties(z.handle, &props)
+	ret := zesLedGetProperties(z.tc, z.handle, &props)
 	return props, ret.ToError()
 }
 
@@ -978,21 +978,21 @@ func (z *Led) GetProperties() (LedProperties, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/led.html#zesledgetstate
 func (z *Led) GetState() (LedState, error) {
 	var state LedState
-	ret := zesLedGetState(z.handle, &state)
+	ret := zesLedGetState(z.tc, z.handle, &state)
 	return state, ret.ToError()
 }
 
 // SetState wraps the zesLedSetState function:
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/led.html#zesledsetstate
 func (z *Led) SetState(enable bool) error {
-	ret := zesLedSetState(z.handle, boolToByte(enable))
+	ret := zesLedSetState(z.tc, z.handle, boolToByte(enable))
 	return ret.ToError()
 }
 
 // SetColor wraps the zesLedSetColor function:
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/led.html#zesledsetcolor
 func (z *Led) SetColor(color LedColor) error {
-	ret := zesLedSetColor(z.handle, &color)
+	ret := zesLedSetColor(z.tc, z.handle, &color)
 	return ret.ToError()
 }
 
@@ -1000,11 +1000,11 @@ func (z *Led) SetColor(color LedColor) error {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/device.html#zesdeviceenummemorymodules
 func (z *Device) EnumMemoryModules() ([]*Memory, error) {
 	count := uint32(0)
-	if ret := zesDeviceEnumMemoryModules(z.handle, &count, nil); ret != core.RESULT_SUCCESS {
+	if ret := zesDeviceEnumMemoryModules(z.tc, z.handle, &count, nil); ret != core.RESULT_SUCCESS {
 		return nil, ret.ToError()
 	}
 	handles := make([]memHandle, count)
-	ret := zesDeviceEnumMemoryModules(z.handle, &count, handles)
+	ret := zesDeviceEnumMemoryModules(z.tc, z.handle, &count, handles)
 	handles = internal.TrimToCount(handles, count)
 	return handlesToWrappers[Memory](handles, z), ret.ToError()
 }
@@ -1027,7 +1027,7 @@ func (z *Memory) GetProperties() (MemProperties, error) {
 		props.MemBaseProperties.pnext = unsafe.Pointer(&vendorInfo)
 	}
 
-	ret := zesMemoryGetProperties(z.handle, &props.MemBaseProperties)
+	ret := zesMemoryGetProperties(z.tc, z.handle, &props.MemBaseProperties)
 
 	if hasExtension && ret == core.RESULT_SUCCESS {
 		length := min(int(vendorInfo.Length), len(vendorInfo.VendorName))
@@ -1042,7 +1042,7 @@ func (z *Memory) GetProperties() (MemProperties, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/memory.html#zesmemorygetstate
 func (z *Memory) GetState() (MemState, error) {
 	var state MemState
-	ret := zesMemoryGetState(z.handle, &state)
+	ret := zesMemoryGetState(z.tc, z.handle, &state)
 	return state, ret.ToError()
 }
 
@@ -1050,7 +1050,7 @@ func (z *Memory) GetState() (MemState, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/memory.html#zesmemorygetbandwidth
 func (z *Memory) GetBandwidth() (MemBandwidth, error) {
 	var bandwidth MemBandwidth
-	ret := zesMemoryGetBandwidth(z.handle, &bandwidth)
+	ret := zesMemoryGetBandwidth(z.tc, z.handle, &bandwidth)
 	return bandwidth, ret.ToError()
 }
 
@@ -1058,11 +1058,11 @@ func (z *Memory) GetBandwidth() (MemBandwidth, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/device.html#zesdeviceenumperformancefactordomains
 func (z *Device) EnumPerformanceFactorDomains() ([]*Performance, error) {
 	count := uint32(0)
-	if ret := zesDeviceEnumPerformanceFactorDomains(z.handle, &count, nil); ret != core.RESULT_SUCCESS {
+	if ret := zesDeviceEnumPerformanceFactorDomains(z.tc, z.handle, &count, nil); ret != core.RESULT_SUCCESS {
 		return nil, ret.ToError()
 	}
 	handles := make([]perfHandle, count)
-	ret := zesDeviceEnumPerformanceFactorDomains(z.handle, &count, handles)
+	ret := zesDeviceEnumPerformanceFactorDomains(z.tc, z.handle, &count, handles)
 	handles = internal.TrimToCount(handles, count)
 	return handlesToWrappers[Performance](handles, z), ret.ToError()
 }
@@ -1071,7 +1071,7 @@ func (z *Device) EnumPerformanceFactorDomains() ([]*Performance, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/performance_factor.html#zesperformancefactorgetproperties
 func (z *Performance) GetProperties() (PerfProperties, error) {
 	var props PerfProperties
-	ret := zesPerformanceFactorGetProperties(z.handle, &props)
+	ret := zesPerformanceFactorGetProperties(z.tc, z.handle, &props)
 	return props, ret.ToError()
 }
 
@@ -1079,14 +1079,14 @@ func (z *Performance) GetProperties() (PerfProperties, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/performance_factor.html#zesperformancefactorgetconfig
 func (z *Performance) GetConfig() (float64, error) {
 	var factor float64
-	ret := zesPerformanceFactorGetConfig(z.handle, &factor)
+	ret := zesPerformanceFactorGetConfig(z.tc, z.handle, &factor)
 	return factor, ret.ToError()
 }
 
 // SetConfig wraps the zesPerformanceFactorSetConfig function:
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/performance_factor.html#zesperformancefactorsetconfig
 func (z *Performance) SetConfig(factor float64) error {
-	ret := zesPerformanceFactorSetConfig(z.handle, factor)
+	ret := zesPerformanceFactorSetConfig(z.tc, z.handle, factor)
 	return ret.ToError()
 }
 
@@ -1094,11 +1094,11 @@ func (z *Performance) SetConfig(factor float64) error {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/device.html#zesdeviceenumpowerdomains
 func (z *Device) EnumPowerDomains() ([]*Power, error) {
 	count := uint32(0)
-	if ret := zesDeviceEnumPowerDomains(z.handle, &count, nil); ret != core.RESULT_SUCCESS {
+	if ret := zesDeviceEnumPowerDomains(z.tc, z.handle, &count, nil); ret != core.RESULT_SUCCESS {
 		return nil, ret.ToError()
 	}
 	handles := make([]pwrHandle, count)
-	ret := zesDeviceEnumPowerDomains(z.handle, &count, handles)
+	ret := zesDeviceEnumPowerDomains(z.tc, z.handle, &count, handles)
 	handles = internal.TrimToCount(handles, count)
 	powers := handlesToWrappers[Power](handles, z)
 	return powers, ret.ToError()
@@ -1124,7 +1124,7 @@ func (z *Power) GetProperties() (PowerProperties, error) {
 		props.PowerBaseProperties.pnext = unsafe.Pointer(props.ExtendedProperties)
 	}
 
-	ret := zesPowerGetProperties(z.handle, &props.PowerBaseProperties)
+	ret := zesPowerGetProperties(z.tc, z.handle, &props.PowerBaseProperties)
 
 	return props, ret.ToError()
 }
@@ -1133,7 +1133,7 @@ func (z *Power) GetProperties() (PowerProperties, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/power.html#zespowergetenergycounter
 func (z *Power) GetEnergyCounter() (PowerEnergyCounter, error) {
 	var counter PowerEnergyCounter
-	ret := zesPowerGetEnergyCounter(z.handle, &counter)
+	ret := zesPowerGetEnergyCounter(z.tc, z.handle, &counter)
 	return counter, ret.ToError()
 }
 
@@ -1141,14 +1141,14 @@ func (z *Power) GetEnergyCounter() (PowerEnergyCounter, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/power.html#zespowergetenergythreshold
 func (z *Power) GetEnergyThreshold() (EnergyThreshold, error) {
 	var threshold EnergyThreshold
-	ret := zesPowerGetEnergyThreshold(z.handle, &threshold)
+	ret := zesPowerGetEnergyThreshold(z.tc, z.handle, &threshold)
 	return threshold, ret.ToError()
 }
 
 // SetEnergyThreshold wraps the zesPowerSetEnergyThreshold function:
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/power.html#zespowersetenergythreshold
 func (z *Power) SetEnergyThreshold(threshold float64) error {
-	ret := zesPowerSetEnergyThreshold(z.handle, threshold)
+	ret := zesPowerSetEnergyThreshold(z.tc, z.handle, threshold)
 	return ret.ToError()
 }
 
@@ -1158,7 +1158,7 @@ func (z *Power) SetEnergyThreshold(threshold float64) error {
 // Returns the instantaneous and average power usage in milliwatts for the power domain.
 func (z *Power) GetUsage() (PowerUsage, error) {
 	var instant, average uint32
-	ret := zesPowerGetUsage(z.handle, &instant, &average)
+	ret := zesPowerGetUsage(z.tc, z.handle, &instant, &average)
 	return PowerUsage{InstantPower: instant, AveragePower: average}, ret.ToError()
 }
 
@@ -1172,7 +1172,7 @@ func (z *Power) GetUsage() (PowerUsage, error) {
 // average power usage is not needed.
 func (z *Power) GetUsageInstant() (uint32, error) {
 	var instant uint32
-	ret := zesPowerGetUsage(z.handle, &instant, nil)
+	ret := zesPowerGetUsage(z.tc, z.handle, &instant, nil)
 	return instant, ret.ToError()
 }
 
@@ -1180,11 +1180,11 @@ func (z *Power) GetUsageInstant() (uint32, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/extensions/power.html#zespowergetlimitsext
 func (z *Power) GetLimitsExt() ([]PowerLimitExtDesc, error) {
 	count := uint32(0)
-	if ret := zesPowerGetLimitsExt(z.handle, &count, nil); ret != core.RESULT_SUCCESS {
+	if ret := zesPowerGetLimitsExt(z.tc, z.handle, &count, nil); ret != core.RESULT_SUCCESS {
 		return nil, ret.ToError()
 	}
 	limits := make([]PowerLimitExtDesc, count)
-	ret := zesPowerGetLimitsExt(z.handle, &count, limits)
+	ret := zesPowerGetLimitsExt(z.tc, z.handle, &count, limits)
 	limits = internal.TrimToCount(limits, count)
 	return limits, ret.ToError()
 }
@@ -1193,7 +1193,7 @@ func (z *Power) GetLimitsExt() ([]PowerLimitExtDesc, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/extensions/power.html#zespowersetlimitsext
 func (z *Power) SetLimitsExt(limits []PowerLimitExtDesc) error {
 	count := uint32(len(limits))
-	ret := zesPowerSetLimitsExt(z.handle, &count, limits)
+	ret := zesPowerSetLimitsExt(z.tc, z.handle, &count, limits)
 	return ret.ToError()
 }
 
@@ -1202,7 +1202,7 @@ func (z *Power) SetLimitsExt(limits []PowerLimitExtDesc) error {
 // Returns the power limit in milliwatts for the power domain.
 func (z *Power) GetLimitsExt2() (uint32, error) {
 	var limit uint32
-	ret := zesPowerGetLimitsExt2(z.handle, &limit)
+	ret := zesPowerGetLimitsExt2(z.tc, z.handle, &limit)
 	return limit, ret.ToError()
 }
 
@@ -1210,7 +1210,7 @@ func (z *Power) GetLimitsExt2() (uint32, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/power.html#zespowersetlimitsext2
 // Sets the power limit in milliwatts for the power domain.
 func (z *Power) SetLimitsExt2(limitMw uint32) error {
-	ret := zesPowerSetLimitsExt2(z.handle, limitMw)
+	ret := zesPowerSetLimitsExt2(z.tc, z.handle, limitMw)
 	return ret.ToError()
 }
 
@@ -1218,11 +1218,11 @@ func (z *Power) SetLimitsExt2(limitMw uint32) error {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/device.html#zesdeviceenumpsus
 func (z *Device) EnumPsus() ([]*Psu, error) {
 	count := uint32(0)
-	if ret := zesDeviceEnumPsus(z.handle, &count, nil); ret != core.RESULT_SUCCESS {
+	if ret := zesDeviceEnumPsus(z.tc, z.handle, &count, nil); ret != core.RESULT_SUCCESS {
 		return nil, ret.ToError()
 	}
 	handles := make([]psuHandle, count)
-	ret := zesDeviceEnumPsus(z.handle, &count, handles)
+	ret := zesDeviceEnumPsus(z.tc, z.handle, &count, handles)
 	handles = internal.TrimToCount(handles, count)
 	return handlesToWrappers[Psu](handles, z), ret.ToError()
 }
@@ -1231,7 +1231,7 @@ func (z *Device) EnumPsus() ([]*Psu, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/psu.html#zespsugetproperties
 func (z *Psu) GetProperties() (PsuProperties, error) {
 	var props PsuProperties
-	ret := zesPsuGetProperties(z.handle, &props)
+	ret := zesPsuGetProperties(z.tc, z.handle, &props)
 	return props, ret.ToError()
 }
 
@@ -1239,7 +1239,7 @@ func (z *Psu) GetProperties() (PsuProperties, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/psu.html#zespsugetstate
 func (z *Psu) GetState() (PsuState, error) {
 	var state PsuState
-	ret := zesPsuGetState(z.handle, &state)
+	ret := zesPsuGetState(z.tc, z.handle, &state)
 	return state, ret.ToError()
 }
 
@@ -1247,11 +1247,11 @@ func (z *Psu) GetState() (PsuState, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/device.html#zesdeviceenumraserrorsets
 func (z *Device) EnumRasErrorSets() ([]*Ras, error) {
 	count := uint32(0)
-	if ret := zesDeviceEnumRasErrorSets(z.handle, &count, nil); ret != core.RESULT_SUCCESS {
+	if ret := zesDeviceEnumRasErrorSets(z.tc, z.handle, &count, nil); ret != core.RESULT_SUCCESS {
 		return nil, ret.ToError()
 	}
 	handles := make([]rasHandle, count)
-	ret := zesDeviceEnumRasErrorSets(z.handle, &count, handles)
+	ret := zesDeviceEnumRasErrorSets(z.tc, z.handle, &count, handles)
 	handles = internal.TrimToCount(handles, count)
 	return handlesToWrappers[Ras](handles, z), ret.ToError()
 }
@@ -1260,7 +1260,7 @@ func (z *Device) EnumRasErrorSets() ([]*Ras, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/ras.html#zesrasgetproperties
 func (z *Ras) GetProperties() (RasProperties, error) {
 	var props RasProperties
-	ret := zesRasGetProperties(z.handle, &props)
+	ret := zesRasGetProperties(z.tc, z.handle, &props)
 	return props, ret.ToError()
 }
 
@@ -1268,14 +1268,14 @@ func (z *Ras) GetProperties() (RasProperties, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/ras.html#zesrasgetconfig
 func (z *Ras) GetConfig() (RasConfig, error) {
 	var config RasConfig
-	ret := zesRasGetConfig(z.handle, &config)
+	ret := zesRasGetConfig(z.tc, z.handle, &config)
 	return config, ret.ToError()
 }
 
 // SetConfig wraps the zesRasSetConfig function:
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/ras.html#zesrassetconfig
 func (z *Ras) SetConfig(config *RasConfig) error {
-	ret := zesRasSetConfig(z.handle, config)
+	ret := zesRasSetConfig(z.tc, z.handle, config)
 	return ret.ToError()
 }
 
@@ -1283,7 +1283,7 @@ func (z *Ras) SetConfig(config *RasConfig) error {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/ras.html#zesrasgetstate
 func (z *Ras) GetState(resetCounters bool) (RasState, error) {
 	var state RasState
-	ret := zesRasGetState(z.handle, boolToByte(resetCounters), &state)
+	ret := zesRasGetState(z.tc, z.handle, boolToByte(resetCounters), &state)
 	return state, ret.ToError()
 }
 
@@ -1291,11 +1291,11 @@ func (z *Ras) GetState(resetCounters bool) (RasState, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/device.html#zesdeviceenumschedulers
 func (z *Device) EnumSchedulers() ([]*Scheduler, error) {
 	count := uint32(0)
-	if ret := zesDeviceEnumSchedulers(z.handle, &count, nil); ret != core.RESULT_SUCCESS {
+	if ret := zesDeviceEnumSchedulers(z.tc, z.handle, &count, nil); ret != core.RESULT_SUCCESS {
 		return nil, ret.ToError()
 	}
 	handles := make([]schedHandle, count)
-	ret := zesDeviceEnumSchedulers(z.handle, &count, handles)
+	ret := zesDeviceEnumSchedulers(z.tc, z.handle, &count, handles)
 	handles = internal.TrimToCount(handles, count)
 	return handlesToWrappers[Scheduler](handles, z), ret.ToError()
 }
@@ -1304,7 +1304,7 @@ func (z *Device) EnumSchedulers() ([]*Scheduler, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/scheduler.html#zesschedulergetproperties
 func (z *Scheduler) GetProperties() (SchedProperties, error) {
 	var props SchedProperties
-	ret := zesSchedulerGetProperties(z.handle, &props)
+	ret := zesSchedulerGetProperties(z.tc, z.handle, &props)
 	return props, ret.ToError()
 }
 
@@ -1312,7 +1312,7 @@ func (z *Scheduler) GetProperties() (SchedProperties, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/scheduler.html#zesschedulergetcurrentmode
 func (z *Scheduler) GetCurrentMode() (SchedMode, error) {
 	var mode SchedMode
-	ret := zesSchedulerGetCurrentMode(z.handle, &mode)
+	ret := zesSchedulerGetCurrentMode(z.tc, z.handle, &mode)
 	return mode, ret.ToError()
 }
 
@@ -1320,7 +1320,7 @@ func (z *Scheduler) GetCurrentMode() (SchedMode, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/scheduler.html#zesschedulergettimeoutmodeproperties
 func (z *Scheduler) GetTimeoutModeProperties(getDefaults bool) (SchedTimeoutProperties, error) {
 	var props SchedTimeoutProperties
-	ret := zesSchedulerGetTimeoutModeProperties(z.handle, boolToByte(getDefaults), &props)
+	ret := zesSchedulerGetTimeoutModeProperties(z.tc, z.handle, boolToByte(getDefaults), &props)
 	return props, ret.ToError()
 }
 
@@ -1328,7 +1328,7 @@ func (z *Scheduler) GetTimeoutModeProperties(getDefaults bool) (SchedTimeoutProp
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/scheduler.html#zesschedulergettimeslicemodeproperties
 func (z *Scheduler) GetTimesliceModeProperties(getDefaults bool) (SchedTimesliceProperties, error) {
 	var props SchedTimesliceProperties
-	ret := zesSchedulerGetTimesliceModeProperties(z.handle, boolToByte(getDefaults), &props)
+	ret := zesSchedulerGetTimesliceModeProperties(z.tc, z.handle, boolToByte(getDefaults), &props)
 	return props, ret.ToError()
 }
 
@@ -1336,7 +1336,7 @@ func (z *Scheduler) GetTimesliceModeProperties(getDefaults bool) (SchedTimeslice
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/scheduler.html#zesschedulersettimeoutmode
 func (z *Scheduler) SetTimeoutMode(properties *SchedTimeoutProperties) (bool, error) {
 	var needReload byte
-	ret := zesSchedulerSetTimeoutMode(z.handle, properties, &needReload)
+	ret := zesSchedulerSetTimeoutMode(z.tc, z.handle, properties, &needReload)
 	return needReload != 0, ret.ToError()
 }
 
@@ -1344,7 +1344,7 @@ func (z *Scheduler) SetTimeoutMode(properties *SchedTimeoutProperties) (bool, er
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/scheduler.html#zesschedulersettimeslicemode
 func (z *Scheduler) SetTimesliceMode(properties *SchedTimesliceProperties) (bool, error) {
 	var needReload byte
-	ret := zesSchedulerSetTimesliceMode(z.handle, properties, &needReload)
+	ret := zesSchedulerSetTimesliceMode(z.tc, z.handle, properties, &needReload)
 	return needReload != 0, ret.ToError()
 }
 
@@ -1352,7 +1352,7 @@ func (z *Scheduler) SetTimesliceMode(properties *SchedTimesliceProperties) (bool
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/scheduler.html#zesschedulersetexclusivemode
 func (z *Scheduler) SetExclusiveMode() (bool, error) {
 	var needReload byte
-	ret := zesSchedulerSetExclusiveMode(z.handle, &needReload)
+	ret := zesSchedulerSetExclusiveMode(z.tc, z.handle, &needReload)
 	return needReload != 0, ret.ToError()
 }
 
@@ -1360,11 +1360,11 @@ func (z *Scheduler) SetExclusiveMode() (bool, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/device.html#zesdeviceenumstandbydomains
 func (z *Device) EnumStandbyDomains() ([]*Standby, error) {
 	count := uint32(0)
-	if ret := zesDeviceEnumStandbyDomains(z.handle, &count, nil); ret != core.RESULT_SUCCESS {
+	if ret := zesDeviceEnumStandbyDomains(z.tc, z.handle, &count, nil); ret != core.RESULT_SUCCESS {
 		return nil, ret.ToError()
 	}
 	handles := make([]standbyHandle, count)
-	ret := zesDeviceEnumStandbyDomains(z.handle, &count, handles)
+	ret := zesDeviceEnumStandbyDomains(z.tc, z.handle, &count, handles)
 	handles = internal.TrimToCount(handles, count)
 	return handlesToWrappers[Standby](handles, z), ret.ToError()
 }
@@ -1373,7 +1373,7 @@ func (z *Device) EnumStandbyDomains() ([]*Standby, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/standby.html#zesstandbygetproperties
 func (z *Standby) GetProperties() (StandbyProperties, error) {
 	var props StandbyProperties
-	ret := zesStandbyGetProperties(z.handle, &props)
+	ret := zesStandbyGetProperties(z.tc, z.handle, &props)
 	return props, ret.ToError()
 }
 
@@ -1381,14 +1381,14 @@ func (z *Standby) GetProperties() (StandbyProperties, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/standby.html#zesstandbygetmode
 func (z *Standby) GetMode() (StandbyPromoMode, error) {
 	var mode StandbyPromoMode
-	ret := zesStandbyGetMode(z.handle, &mode)
+	ret := zesStandbyGetMode(z.tc, z.handle, &mode)
 	return mode, ret.ToError()
 }
 
 // SetMode wraps the zesStandbySetMode function:
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/standby.html#zesstandbysetmode
 func (z *Standby) SetMode(mode StandbyPromoMode) error {
-	ret := zesStandbySetMode(z.handle, mode)
+	ret := zesStandbySetMode(z.tc, z.handle, mode)
 	return ret.ToError()
 }
 
@@ -1396,11 +1396,11 @@ func (z *Standby) SetMode(mode StandbyPromoMode) error {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/device.html#zesdeviceenumtemperaturesensors
 func (z *Device) EnumTemperatureSensors() ([]*Temperature, error) {
 	count := uint32(0)
-	if ret := zesDeviceEnumTemperatureSensors(z.handle, &count, nil); ret != core.RESULT_SUCCESS {
+	if ret := zesDeviceEnumTemperatureSensors(z.tc, z.handle, &count, nil); ret != core.RESULT_SUCCESS {
 		return nil, ret.ToError()
 	}
 	handles := make([]tempHandle, count)
-	ret := zesDeviceEnumTemperatureSensors(z.handle, &count, handles)
+	ret := zesDeviceEnumTemperatureSensors(z.tc, z.handle, &count, handles)
 	handles = internal.TrimToCount(handles, count)
 	return handlesToWrappers[Temperature](handles, z), ret.ToError()
 }
@@ -1409,7 +1409,7 @@ func (z *Device) EnumTemperatureSensors() ([]*Temperature, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/temperature.html#zestemperaturegetproperties
 func (z *Temperature) GetProperties() (TempProperties, error) {
 	var props TempProperties
-	ret := zesTemperatureGetProperties(z.handle, &props)
+	ret := zesTemperatureGetProperties(z.tc, z.handle, &props)
 	return props, ret.ToError()
 }
 
@@ -1417,14 +1417,14 @@ func (z *Temperature) GetProperties() (TempProperties, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/temperature.html#zestemperaturegetconfig
 func (z *Temperature) GetConfig() (TempConfig, error) {
 	var config TempConfig
-	ret := zesTemperatureGetConfig(z.handle, &config)
+	ret := zesTemperatureGetConfig(z.tc, z.handle, &config)
 	return config, ret.ToError()
 }
 
 // SetConfig wraps the zesTemperatureSetConfig function:
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/temperature.html#zestemperaturesetconfig
 func (z *Temperature) SetConfig(config *TempConfig) error {
-	ret := zesTemperatureSetConfig(z.handle, config)
+	ret := zesTemperatureSetConfig(z.tc, z.handle, config)
 	return ret.ToError()
 }
 
@@ -1432,7 +1432,7 @@ func (z *Temperature) SetConfig(config *TempConfig) error {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/apis/temperature.html#zestemperaturegetstate
 func (z *Temperature) GetState() (float64, error) {
 	var state float64
-	ret := zesTemperatureGetState(z.handle, &state)
+	ret := zesTemperatureGetState(z.tc, z.handle, &state)
 	return state, ret.ToError()
 }
 
@@ -1447,11 +1447,11 @@ func (z *Driver) EnumInfoLogs() ([]*InfoLog, error) {
 	}
 
 	count := uint32(0)
-	if ret := zesDriverEnumInfoLogsExt(z.handle, &count, nil); ret != core.RESULT_SUCCESS {
+	if ret := zesDriverEnumInfoLogsExt(z.tc, z.handle, &count, nil); ret != core.RESULT_SUCCESS {
 		return nil, ret.ToError()
 	}
 	handles := make([]infoLogHandle, count)
-	ret := zesDriverEnumInfoLogsExt(z.handle, &count, handles)
+	ret := zesDriverEnumInfoLogsExt(z.tc, z.handle, &count, handles)
 	handles = internal.TrimToCount(handles, count)
 
 	infoLogs := make([]*InfoLog, len(handles))
@@ -1467,7 +1467,7 @@ func (z *Driver) EnumInfoLogs() ([]*InfoLog, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/extensions/info_log.html#zesinfologgetpropertiesext
 func (z *InfoLog) GetProperties() (InfoLogExtProperties, error) {
 	props := InfoLogExtProperties{stype: _STRUCTURE_TYPE_INFO_LOG_EXT_PROPERTIES}
-	ret := zesInfoLogGetPropertiesExt(z.handle, &props)
+	ret := zesInfoLogGetPropertiesExt(z.tc, z.handle, &props)
 	return props, ret.ToError()
 }
 
@@ -1500,7 +1500,7 @@ func (z *InfoLog) CreateInstance(instanceName string, bufferSizeInKb uint32) (*I
 	defer pinner.Unpin()
 
 	var handle infoLogInstanceHandle
-	if ret := zesInfoLogCreateInstanceExt(z.handle, instanceName, &desc, &handle); ret != core.RESULT_SUCCESS {
+	if ret := zesInfoLogCreateInstanceExt(z.tc, z.handle, instanceName, &desc, &handle); ret != core.RESULT_SUCCESS {
 		return nil, ret.ToError()
 	}
 	instance := &InfoLogInstance{BufferSizeInKb: bufferSizeInKb}
@@ -1508,7 +1508,7 @@ func (z *InfoLog) CreateInstance(instanceName string, bufferSizeInKb uint32) (*I
 	return instance, nil
 }
 
-type infoLogCollectFunc func(infoLogInstanceHandle, uint64, *uint32, []byte, *uint32, []InfoLogMetadataExt,
+type infoLogCollectFunc func(traceCtx, infoLogInstanceHandle, uint64, *uint32, []byte, *uint32, []InfoLogMetadataExt,
 	*InfoLogReadStatusExt) core.Result
 
 // collect asks the collection instance what it holds and then reads (or peeks) that.
@@ -1535,7 +1535,7 @@ func (z *InfoLogInstance) collect(timeout time.Duration,
 	var size, count uint32
 	// NOTE: the spec explicitly requires that the application must set stype
 	status := InfoLogReadStatusExt{stype: _STRUCTURE_TYPE_INFO_LOG_READ_STATUS_EXT}
-	queryRet := collect(z.handle, ms, &size, nil, &count, nil, &status)
+	queryRet := collect(z.tc, z.handle, ms, &size, nil, &count, nil, &status)
 	status.DroppedRecordCount = droppedRecordCount(queryRet, status)
 	if queryRet != core.RESULT_SUCCESS && queryRet != core.RESULT_WARNING_DROPPED_DATA {
 		return nil, status, queryRet.ToError()
@@ -1558,7 +1558,7 @@ func (z *InfoLogInstance) collect(timeout time.Duration,
 	}
 
 	status = InfoLogReadStatusExt{stype: _STRUCTURE_TYPE_INFO_LOG_READ_STATUS_EXT}
-	ret := collect(z.handle, ms, &size, buf, &count, metadata, &status)
+	ret := collect(z.tc, z.handle, ms, &size, buf, &count, metadata, &status)
 	readDropped := droppedRecordCount(ret, status)
 
 	// Each call reports the drops since the previous one, so the counts add up.
@@ -1644,6 +1644,6 @@ func (z *InfoLogInstance) PeekWithMetadata(timeout time.Duration) ([]InfoLogReco
 // not handed out are lost. No other call may be in progress on the instance,
 // and it must not be used anymore after this, not even to delete it again.
 func (z *InfoLogInstance) Delete() error {
-	ret := zesInfoLogInstanceDeleteExt(z.handle)
+	ret := zesInfoLogInstanceDeleteExt(z.tc, z.handle)
 	return ret.ToError()
 }

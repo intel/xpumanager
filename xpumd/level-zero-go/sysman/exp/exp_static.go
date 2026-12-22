@@ -21,9 +21,9 @@ func (z *Ras) GetStateExp() ([]RasStateExp, error) {
 	// zesRasGetStateExp was introduced in v1.0
 	if z.Device().HasExtension(RAS_GET_STATE_EXP_NAME, uint32(RAS_STATE_EXP_VERSION_1_0)) {
 		count := uint32(0)
-		if ret = zesRasGetStateExp(z.handle, &count, nil); ret == core.RESULT_SUCCESS {
+		if ret = zesRasGetStateExp(z.TraceContext(), z.handle, &count, nil); ret == core.RESULT_SUCCESS {
 			states := make([]RasStateExp, count)
-			if ret = zesRasGetStateExp(z.handle, &count, states); ret == core.RESULT_SUCCESS {
+			if ret = zesRasGetStateExp(z.TraceContext(), z.handle, &count, states); ret == core.RESULT_SUCCESS {
 				return internal.TrimToCount(states, count), ret.ToError()
 			}
 		}
@@ -58,7 +58,7 @@ func (z *Ras) ClearStateExp(cat RasErrorCategoryExp) error {
 	ret := core.RESULT_ERROR_UNSUPPORTED_FEATURE
 	// zesRasClearStateExp was introduced in v1.0
 	if z.Device().HasExtension(RAS_GET_STATE_EXP_NAME, uint32(RAS_STATE_EXP_VERSION_1_0)) {
-		ret = zesRasClearStateExp(z.handle, cat)
+		ret = zesRasClearStateExp(z.TraceContext(), z.handle, cat)
 	}
 	return ret.ToError()
 }
@@ -71,11 +71,11 @@ func (z *Device) EnumEnabledVFExp() ([]*VirtualFunction, error) {
 		return nil, ret.ToError()
 	}
 	count := uint32(0)
-	if ret := zesDeviceEnumEnabledVFExp(z.handle, &count, nil); ret != core.RESULT_SUCCESS {
+	if ret := zesDeviceEnumEnabledVFExp(z.TraceContext(), z.handle, &count, nil); ret != core.RESULT_SUCCESS {
 		return nil, ret.ToError()
 	}
 	handles := make([]vfHandle, count)
-	ret := zesDeviceEnumEnabledVFExp(z.handle, &count, handles)
+	ret := zesDeviceEnumEnabledVFExp(z.TraceContext(), z.handle, &count, handles)
 	handles = internal.TrimToCount(handles, count)
 	vfs := make([]*VirtualFunction, len(handles))
 	for i, h := range handles {
@@ -88,7 +88,7 @@ func (z *Device) EnumEnabledVFExp() ([]*VirtualFunction, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/experimental/vf_management.html#zesvfmanagementgetvfcapabilitiesexp2
 func (z *VirtualFunction) GetCapabilitiesExp() (VfExp2Capabilities, error) {
 	caps := VfExp2Capabilities{stype: _STRUCTURE_TYPE_VF_EXP2_CAPABILITIES}
-	ret := zesVFManagementGetVFCapabilitiesExp2(z.handle, &caps)
+	ret := zesVFManagementGetVFCapabilitiesExp2(z.tc, z.handle, &caps)
 	return caps, ret.ToError()
 }
 
@@ -96,14 +96,14 @@ func (z *VirtualFunction) GetCapabilitiesExp() (VfExp2Capabilities, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/experimental/vf_management.html#zesvfmanagementgetvfmemoryutilizationexp2
 func (z *VirtualFunction) GetMemoryUtilizationExp() ([]VfUtilMemExp2, error) {
 	count := uint32(0)
-	if ret := zesVFManagementGetVFMemoryUtilizationExp2(z.handle, &count, nil); ret != core.RESULT_SUCCESS {
+	if ret := zesVFManagementGetVFMemoryUtilizationExp2(z.tc, z.handle, &count, nil); ret != core.RESULT_SUCCESS {
 		return nil, ret.ToError()
 	}
 	util := make([]VfUtilMemExp2, count)
 	for i := range util {
 		util[i].stype = _STRUCTURE_TYPE_VF_UTIL_MEM_EXP2
 	}
-	ret := zesVFManagementGetVFMemoryUtilizationExp2(z.handle, &count, util)
+	ret := zesVFManagementGetVFMemoryUtilizationExp2(z.tc, z.handle, &count, util)
 	return internal.TrimToCount(util, count), ret.ToError()
 }
 
@@ -111,13 +111,13 @@ func (z *VirtualFunction) GetMemoryUtilizationExp() ([]VfUtilMemExp2, error) {
 // https://oneapi-src.github.io/level-zero-spec/level-zero/latest/sysman/api/experimental/vf_management.html#zesvfmanagementgetvfengineutilizationexp2
 func (z *VirtualFunction) GetEngineUtilizationExp() ([]VfUtilEngineExp2, error) {
 	count := uint32(0)
-	if ret := zesVFManagementGetVFEngineUtilizationExp2(z.handle, &count, nil); ret != core.RESULT_SUCCESS {
+	if ret := zesVFManagementGetVFEngineUtilizationExp2(z.tc, z.handle, &count, nil); ret != core.RESULT_SUCCESS {
 		return nil, ret.ToError()
 	}
 	util := make([]VfUtilEngineExp2, count)
 	for i := range util {
 		util[i].stype = _STRUCTURE_TYPE_VF_UTIL_ENGINE_EXP2
 	}
-	ret := zesVFManagementGetVFEngineUtilizationExp2(z.handle, &count, util)
+	ret := zesVFManagementGetVFEngineUtilizationExp2(z.tc, z.handle, &count, util)
 	return internal.TrimToCount(util, count), ret.ToError()
 }

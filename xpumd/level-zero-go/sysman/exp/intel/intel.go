@@ -26,19 +26,23 @@ import (
 )
 
 // driverRescanResolveFunctions function as declared in intel/shim.h:19
-func driverRescanResolveFunctions(HDriver driverHandle) core.Result {
+func driverRescanResolveFunctions(tc traceCtx, HDriver driverHandle) core.Result {
 	cHDriver, _ := *(*C.zes_driver_handle_t)(unsafe.Pointer(&HDriver)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "driverRescanResolveFunctions")
 	__ret := C.ze_go_driverRescanResolveFunctions(cHDriver)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
 
 // zesIntelDriverRescanDevicesExp function as declared in intel/shim.h:22
-func zesIntelDriverRescanDevicesExp(HDriver driverHandle, PCount *uint32, PhDevices []deviceHandle) core.Result {
+func zesIntelDriverRescanDevicesExp(tc traceCtx, HDriver driverHandle, PCount *uint32, PhDevices []deviceHandle) core.Result {
 	cHDriver, _ := *(*C.zes_driver_handle_t)(unsafe.Pointer(&HDriver)), cgoAllocsUnknown
 	cPCount, _ := (*C.uint32_t)(unsafe.Pointer(PCount)), cgoAllocsUnknown
 	cPhDevices, _ := (*C.zes_device_handle_t)(unsafe.Pointer((*sliceHeader)(unsafe.Pointer(&PhDevices)).Data)), cgoAllocsUnknown
+	__t := core.TraceBegin(tc, "zesIntelDriverRescanDevicesExp")
 	__ret := C.ze_go_zesIntelDriverRescanDevicesExp(cHDriver, cPCount, cPhDevices)
 	__v := (core.Result)(__ret)
+	core.TraceEnd(__t, __v)
 	return __v
 }
