@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/intel/level-zero-go/examples/common"
 	"github.com/intel/level-zero-go/sysman"
 )
 
@@ -46,6 +47,7 @@ const (
 
 func main() {
 	flag.Parse()
+	common.SetupTracing()
 
 	if ret := sysman.Init(0); ret != nil {
 		log.Fatalf("Failed to initialize sysman: %v", ret)
@@ -67,7 +69,8 @@ func main() {
 	listeners := make([]*eventListener, len(drivers))
 	var wg sync.WaitGroup
 	for i, driver := range drivers {
-		listeners[i] = newEventListener(i, driver)
+		ctx := common.TraceScope(ctx, "driver %d", i)
+		listeners[i] = newEventListener(ctx, i, driver)
 		wg.Go(func() {
 			pollDriver(ctx, listeners[i])
 		})
@@ -111,6 +114,7 @@ func pollDriver(ctx context.Context, listener *eventListener) {
 	var deviceIdentifiers []string
 
 	for i, device := range sysDevices {
+		device = sysman.WithContext(common.TraceScope(ctx, "device %d", i), device)
 		eventsMask, err := device.EventRegister(allEventFlags)
 		if err != nil {
 			log.Printf("Error: driver %d device %d: EventRegister: %v", idx, i, err)

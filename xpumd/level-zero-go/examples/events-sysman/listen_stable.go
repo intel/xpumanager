@@ -5,6 +5,7 @@
 package main
 
 import (
+	"context"
 	"encoding/hex"
 	"errors"
 	"flag"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/intel/level-zero-go/core"
+	"github.com/intel/level-zero-go/examples/common"
 	"github.com/intel/level-zero-go/sysman"
 )
 
@@ -52,10 +54,10 @@ type eventListener struct {
 
 // newEventListener registers the driver scoped events of the driver. A failure
 // is only logged (the device scoped events are listened for in any case).
-func newEventListener(idx int, driver *sysman.Driver) *eventListener {
-	l := &eventListener{idx: idx, driver: driver}
+func newEventListener(ctx context.Context, idx int, driver *sysman.Driver) *eventListener {
+	l := &eventListener{idx: idx, driver: sysman.WithContext(ctx, driver)}
 
-	if err := driver.EventRegisterExt(allDriverEventFlags); err != nil {
+	if err := l.driver.EventRegisterExt(allDriverEventFlags); err != nil {
 		log.Printf("Error: driver %d: driver scoped EventRegisterExt: %v", idx, err)
 		return l
 	}
@@ -65,14 +67,14 @@ func newEventListener(idx int, driver *sysman.Driver) *eventListener {
 	// The collection of the info log records has to be started for the
 	// INFO_LOG_CPER_DATA_AVAILABLE_EXT event to be reported at all, not just for
 	// reading the records: the event is the availability of the records.
-	l.createInfoLogInstances()
+	l.createInfoLogInstances(ctx)
 
 	return l
 }
 
 // createInfoLogInstances starts the collection of the records of all info logs of
 // the driver. A failure is only logged.
-func (l *eventListener) createInfoLogInstances() {
+func (l *eventListener) createInfoLogInstances(ctx context.Context) {
 	infoLogs, err := l.driver.EnumInfoLogs()
 	if err != nil {
 		log.Printf("Error: driver %d: EnumInfoLogs: %v", l.idx, err)
@@ -81,12 +83,15 @@ func (l *eventListener) createInfoLogInstances() {
 
 	l.infoLogs = make([]*sysman.InfoLogInstance, len(infoLogs))
 	for i, infoLog := range infoLogs {
+		ctx := common.TraceScope(ctx, "info log %d", i)
+		infoLog = sysman.WithContext(ctx, infoLog)
 		// The same instance name across different InfoLogs is expected to be fine
 		instance, err := infoLog.CreateInstance(l.infoLogInstanceFor(i, infoLog), 0)
 		if err != nil {
 			log.Printf("Error: driver %d info log %d: CreateInstance: %v", l.idx, i, err)
 			continue
 		}
+		instance = sysman.WithContext(ctx, instance)
 		log.Printf("Collecting the records of driver %d info log %d, buffer size %d kB",
 			l.idx, i, instance.BufferSizeInKb)
 		l.infoLogs[i] = instance

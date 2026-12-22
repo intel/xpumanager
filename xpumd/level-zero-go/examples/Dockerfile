@@ -85,10 +85,11 @@ RUN mkdir /src && \
     DESTDIR=/igsc-install ninja -C build install
 
 # Build all Sysman Go bindings examples
+ARG TRACE=""
 RUN --mount=type=cache,target=/go/pkg/mod/ \
     --mount=src=.,target=.,ro \
     cd examples && \
-    make build BIN_DIR=/out/usr/local/bin
+    make build BIN_DIR=/out/usr/local/bin TRACE="$TRACE"
 
 
 # The backend from the released DEB package (BACKEND=deb)

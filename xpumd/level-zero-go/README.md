@@ -167,6 +167,9 @@ props, err := sysman.WithContext(ctx, dev).GetProperties()
 Run the tests with tracing with:
 `PKG_CONFIG_PATH=$PWD/level-zero-stub go test -tags test,l0trace ./...`
 
+The [examples](./examples) can demonstrate the tracing support. Build with
+`make TRACE=1` and run with `-trace` to log the Sysman call traces to `stderr`.
+
 ## FAQ
 
 **Is Windows supported?**

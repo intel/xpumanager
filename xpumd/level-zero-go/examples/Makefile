@@ -15,6 +15,12 @@ BIN_DIR ?= bin
 # PIE + full RELRO, drop all symbols
 GO_FLAGS := -buildmode=pie --ldflags="-bindnow -s -w"
 
+# TRACE=1 builds with the call tracing (the l0trace build tag)
+GO_TAGS :=
+ifeq ($(TRACE),1)
+GO_TAGS := l0trace
+endif
+
 # Use a dedicated GOCACHE for stub builds.
 # Go build cache does not distinguish between PKG_CONFIG_PATH values (set from env) so this
 # would otherwise "pollute" the cache for the real driver build.
@@ -35,21 +41,21 @@ build: $(BUILD_TARGETS)
 
 .PHONY: build-list-sysman
 build-list-sysman:
-	$(Q)go build $(GO_FLAGS) -o $(BIN_DIR)/list-sysman ./list-sysman/.
+	$(Q)go build $(GO_FLAGS) -tags "$(GO_TAGS)" -o $(BIN_DIR)/list-sysman ./list-sysman/.
 
 .PHONY: build-list-sysman-exp
 build-list-sysman-exp:
-	$(Q)go build $(GO_FLAGS) -tags exp -o $(BIN_DIR)/list-sysman-exp ./list-sysman/.
+	$(Q)go build $(GO_FLAGS) -tags "exp,$(GO_TAGS)" -o $(BIN_DIR)/list-sysman-exp ./list-sysman/.
 
 .PHONY: build-events-sysman
 build-events-sysman:
-	$(Q)go build $(GO_FLAGS) -o $(BIN_DIR)/events-sysman ./events-sysman/.
+	$(Q)go build $(GO_FLAGS) -tags "$(GO_TAGS)" -o $(BIN_DIR)/events-sysman ./events-sysman/.
 
 .PHONY: build-stub
 build-stub:
-	$(Q)$(BUILD_STUB_ENV) go build $(GO_FLAGS) -o bin/list-sysman-stub ./list-sysman/.
-	$(Q)$(BUILD_STUB_ENV) go build $(GO_FLAGS) -tags exp -o bin/list-sysman-exp-stub ./list-sysman/.
-	$(Q)$(BUILD_STUB_ENV) go build $(GO_FLAGS) -o bin/events-sysman-stub ./events-sysman/.
+	$(Q)$(BUILD_STUB_ENV) go build $(GO_FLAGS) -tags "$(GO_TAGS)" -o bin/list-sysman-stub ./list-sysman/.
+	$(Q)$(BUILD_STUB_ENV) go build $(GO_FLAGS) -tags "exp,$(GO_TAGS)" -o bin/list-sysman-exp-stub ./list-sysman/.
+	$(Q)$(BUILD_STUB_ENV) go build $(GO_FLAGS) -tags "$(GO_TAGS)" -o bin/events-sysman-stub ./events-sysman/.
 	@echo "Give stub driver config with SYSMAN_STUB_CONFIG, for example:"
 	@echo "  SYSMAN_STUB_CONFIG=../level-zero-stub/example-config.yaml ./bin/list-sysman-stub"
 	@echo ""
@@ -60,7 +66,7 @@ DOCKER_SEC_OPT=$(shell docker --version 2>/dev/null | awk '/^podman/{print "--se
 .PHONY: docker-build
 docker-build:
 	$(Q)docker build -t $(IMAGE_REPOSITORY):$(IMAGE_TAG) \
-	                 --build-arg BACKEND=$(BACKEND) \
+	                 --build-arg BACKEND=$(BACKEND) --build-arg TRACE=$(TRACE) \
 	                 --progress=plain $(DOCKER_SEC_OPT) \
 	                 -f Dockerfile ..
 

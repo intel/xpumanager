@@ -11,8 +11,12 @@
 
 package main
 
-import "github.com/intel/level-zero-go/sysman"
+import (
+	"context"
+
+	"github.com/intel/level-zero-go/sysman"
+)
 
 func (d *DeviceInfo) collectRasInfoExp(ras *sysman.Ras, info *RasInfo) {}
 
-func (d *DeviceInfo) collectVFInfoExp(device *sysman.Device) {}
+func (d *DeviceInfo) collectVFInfoExp(ctx context.Context, device *sysman.Device) {}

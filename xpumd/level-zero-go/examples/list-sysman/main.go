@@ -6,6 +6,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"log"
@@ -19,12 +20,13 @@ import (
 func main() {
 	format := flag.String("format", "yaml", "Output format: json, yaml, json-raw, or yaml-raw")
 	flag.Parse()
+	common.SetupTracing()
 
 	if ret := sysman.Init(0); ret != nil {
 		log.Fatalf("Failed to initialize System Resource Management (sysman): %v", ret)
 	}
 
-	sysInfo, err := collectSystemInfo()
+	sysInfo, err := collectSystemInfo(context.Background())
 	if err != nil {
 		log.Fatalf("Failed to collect system information: %v", err)
 	}

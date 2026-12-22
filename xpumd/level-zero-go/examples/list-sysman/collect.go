@@ -6,6 +6,7 @@
 package main
 
 import (
+	"context"
 	"encoding/hex"
 	"errors"
 	"flag"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/intel/level-zero-go/core"
+	"github.com/intel/level-zero-go/examples/common"
 	"github.com/intel/level-zero-go/sysman"
 )
 
@@ -50,7 +52,7 @@ func (b *BaseInfo) recordError(context string, err error) {
 	}
 }
 
-func collectSystemInfo() (*SystemInfo, error) {
+func collectSystemInfo(ctx context.Context) (*SystemInfo, error) {
 	drivers, err := sysman.DriverGet()
 	if err != nil {
 		return nil, err
@@ -58,8 +60,8 @@ func collectSystemInfo() (*SystemInfo, error) {
 
 	sysInfo := &SystemInfo{}
 
-	for _, driver := range drivers {
-		if driverInfo := collectDriverInfo(driver); driverInfo != nil {
+	for i, driver := range drivers {
+		if driverInfo := collectDriverInfo(common.TraceScope(ctx, "driver %d", i), driver); driverInfo != nil {
 			sysInfo.Drivers = append(sysInfo.Drivers, *driverInfo)
 		}
 	}
@@ -67,8 +69,9 @@ func collectSystemInfo() (*SystemInfo, error) {
 	return sysInfo, nil
 }
 
-func collectDriverInfo(driver *sysman.Driver) *DriverInfo {
+func collectDriverInfo(ctx context.Context, driver *sysman.Driver) *DriverInfo {
 	driverInfo := &DriverInfo{}
+	driver = sysman.WithContext(ctx, driver)
 
 	if props, err := driver.GetProperties(); err != nil {
 		driverInfo.recordError("Driver.GetProperties", err)
@@ -83,7 +86,7 @@ func collectDriverInfo(driver *sysman.Driver) *DriverInfo {
 		driverInfo.ExtensionProperties = extProps
 	}
 
-	driverInfo.collectInfoLogsExt(driver)
+	driverInfo.collectInfoLogsExt(ctx, driver)
 
 	devices, err := driver.DeviceGet()
 	if err != nil {
@@ -91,9 +94,9 @@ func collectDriverInfo(driver *sysman.Driver) *DriverInfo {
 		return driverInfo
 	}
 
-	for _, device := range devices {
+	for i, device := range devices {
 		deviceInfo := &DeviceInfo{}
-		deviceInfo.collect(device)
+		deviceInfo.collect(common.TraceScope(ctx, "device %d", i), device)
 		driverInfo.Devices = append(driverInfo.Devices, *deviceInfo)
 	}
 
@@ -103,7 +106,7 @@ func collectDriverInfo(driver *sysman.Driver) *DriverInfo {
 // collectInfoLogsExt lists the info logs of the driver.
 // NOTE: The log records themselves are only collected when asked for with
 // -infolog-dump, as collecting them may consume them.
-func (d *DriverInfo) collectInfoLogsExt(driver *sysman.Driver) {
+func (d *DriverInfo) collectInfoLogsExt(ctx context.Context, driver *sysman.Driver) {
 	infoLogs, err := driver.EnumInfoLogs()
 	if err != nil {
 		d.recordError("InfoLogs", err)
@@ -112,13 +115,15 @@ func (d *DriverInfo) collectInfoLogsExt(driver *sysman.Driver) {
 
 	result := make([]InfoLogExtInfo, len(infoLogs))
 	for i, infoLog := range infoLogs {
+		ctx := common.TraceScope(ctx, "info log %d", i)
+		infoLog = sysman.WithContext(ctx, infoLog)
 		if props, err := infoLog.GetProperties(); err != nil {
 			d.recordError("InfoLog.GetProperties", err)
 		} else {
 			result[i].Properties = &props
 		}
 		if infoLogDump {
-			d.readInfoLogExt(infoLog, &result[i])
+			d.readInfoLogExt(ctx, infoLog, &result[i])
 		}
 	}
 
@@ -129,7 +134,7 @@ func (d *DriverInfo) collectInfoLogsExt(driver *sysman.Driver) {
 //
 // NOTE: the records are peeked at, i.e. left in place for the other consumers of
 // the log, whenever the log supports peeking. Otherwise, the records are read and thus consumed.
-func (d *DriverInfo) readInfoLogExt(infoLog *sysman.InfoLog, info *InfoLogExtInfo) {
+func (d *DriverInfo) readInfoLogExt(ctx context.Context, infoLog *sysman.InfoLog, info *InfoLogExtInfo) {
 	props := info.Properties
 	name := infoLogInstance
 	if props != nil && !props.IsNamedInstanceSupported.IsTrue() {
@@ -140,6 +145,7 @@ func (d *DriverInfo) readInfoLogExt(infoLog *sysman.InfoLog, info *InfoLogExtInf
 		d.recordError("InfoLog.CreateInstance", err)
 		return
 	}
+	instance = sysman.WithContext(ctx, instance)
 	defer func() {
 		if err := instance.Delete(); err != nil {
 			d.recordError("InfoLogInstance.Delete", err)
@@ -169,7 +175,8 @@ func (d *DriverInfo) readInfoLogExt(infoLog *sysman.InfoLog, info *InfoLogExtInf
 	}
 }
 
-func (d *DeviceInfo) collect(device *sysman.Device) {
+func (d *DeviceInfo) collect(ctx context.Context, device *sysman.Device) {
+	device = sysman.WithContext(ctx, device)
 	if props, err := device.GetProperties(); err != nil {
 		d.recordError("Device.GetProperties", err)
 	} else {
@@ -194,28 +201,28 @@ func (d *DeviceInfo) collect(device *sysman.Device) {
 		d.Processes = procs
 	}
 
-	d.collectPCIInfo(device)
-	d.collectOverclockInfo(device)
-	d.collectDiagnosticsInfo(device)
-	d.collectECCInfo(device)
-	d.collectEngineInfo(device)
-	d.collectFabricPortInfo(device)
-	d.collectFanInfo(device)
-	d.collectFirmwareInfo(device)
-	d.collectFrequencyInfo(device)
-	d.collectLedInfo(device)
-	d.collectMemoryInfo(device)
-	d.collectPerformanceInfo(device)
-	d.collectPowerInfo(device)
-	d.collectPsuInfo(device)
-	d.collectRasInfo(device)
-	d.collectSchedulerInfo(device)
-	d.collectStandbyInfo(device)
-	d.collectTemperatureInfo(device)
-	d.collectVFInfoExp(device)
+	d.collectPCIInfo(ctx, device)
+	d.collectOverclockInfo(ctx, device)
+	d.collectDiagnosticsInfo(ctx, device)
+	d.collectECCInfo(ctx, device)
+	d.collectEngineInfo(ctx, device)
+	d.collectFabricPortInfo(ctx, device)
+	d.collectFanInfo(ctx, device)
+	d.collectFirmwareInfo(ctx, device)
+	d.collectFrequencyInfo(ctx, device)
+	d.collectLedInfo(ctx, device)
+	d.collectMemoryInfo(ctx, device)
+	d.collectPerformanceInfo(ctx, device)
+	d.collectPowerInfo(ctx, device)
+	d.collectPsuInfo(ctx, device)
+	d.collectRasInfo(ctx, device)
+	d.collectSchedulerInfo(ctx, device)
+	d.collectStandbyInfo(ctx, device)
+	d.collectTemperatureInfo(ctx, device)
+	d.collectVFInfoExp(ctx, device)
 }
 
-func (d *DeviceInfo) collectPCIInfo(device *sysman.Device) {
+func (d *DeviceInfo) collectPCIInfo(ctx context.Context, device *sysman.Device) {
 	if props, err := device.PciGetProperties(); err != nil {
 		d.recordError("PCI.GetProperties", err)
 	} else {
@@ -241,7 +248,7 @@ func (d *DeviceInfo) collectPCIInfo(device *sysman.Device) {
 	}
 }
 
-func (d *DeviceInfo) collectOverclockInfo(device *sysman.Device) {
+func (d *DeviceInfo) collectOverclockInfo(ctx context.Context, device *sysman.Device) {
 	ocInfo := &OverclockInfo{}
 
 	domainTypes, err := device.GetOverclockDomains()
@@ -275,6 +282,7 @@ func (d *DeviceInfo) collectOverclockInfo(device *sysman.Device) {
 	} else {
 		ocInfo.Domains = make([]OverclockDomainInfo, len(domains))
 		for i, domain := range domains {
+			domain = sysman.WithContext(common.TraceScope(ctx, "overclock %d", i), domain)
 			var domainProps *sysman.OverclockProperties
 			if props, err := domain.GetDomainProperties(); err != nil {
 				d.recordError("OverclockDomain.GetProperties", err)
@@ -321,7 +329,7 @@ func (d *DeviceInfo) collectOverclockInfo(device *sysman.Device) {
 	d.Overclock = ocInfo
 }
 
-func (d *DeviceInfo) collectDiagnosticsInfo(device *sysman.Device) {
+func (d *DeviceInfo) collectDiagnosticsInfo(ctx context.Context, device *sysman.Device) {
 	diags, err := device.EnumDiagnosticTestSuites()
 	if err != nil {
 		d.recordError("DiagnosticsTestSuites", err)
@@ -330,6 +338,7 @@ func (d *DeviceInfo) collectDiagnosticsInfo(device *sysman.Device) {
 
 	result := make([]DiagnosticsInfo, len(diags))
 	for i, diag := range diags {
+		diag = sysman.WithContext(common.TraceScope(ctx, "diagnostics %d", i), diag)
 		if props, err := diag.GetProperties(); err != nil {
 			d.recordError("Diagnostic.GetProperties", err)
 		} else {
@@ -345,7 +354,7 @@ func (d *DeviceInfo) collectDiagnosticsInfo(device *sysman.Device) {
 	d.Diagnostics = result
 }
 
-func (d *DeviceInfo) collectECCInfo(device *sysman.Device) {
+func (d *DeviceInfo) collectECCInfo(ctx context.Context, device *sysman.Device) {
 	eccInfo := &ECCInfo{}
 
 	available, err := device.EccAvailable()
@@ -372,7 +381,7 @@ func (d *DeviceInfo) collectECCInfo(device *sysman.Device) {
 	d.ECC = eccInfo
 }
 
-func (d *DeviceInfo) collectEngineInfo(device *sysman.Device) {
+func (d *DeviceInfo) collectEngineInfo(ctx context.Context, device *sysman.Device) {
 	engines, err := device.EnumEngineGroups()
 	if err != nil {
 		d.recordError("EngineGroups", err)
@@ -381,6 +390,7 @@ func (d *DeviceInfo) collectEngineInfo(device *sysman.Device) {
 
 	result := make([]EngineGroupInfo, len(engines))
 	for i, engine := range engines {
+		engine = sysman.WithContext(common.TraceScope(ctx, "engine %d", i), engine)
 		if props, err := engine.GetProperties(); err != nil {
 			d.recordError("EngineGroup.GetProperties", err)
 		} else {
@@ -401,7 +411,7 @@ func (d *DeviceInfo) collectEngineInfo(device *sysman.Device) {
 	d.EngineGroups = result
 }
 
-func (d *DeviceInfo) collectFabricPortInfo(device *sysman.Device) {
+func (d *DeviceInfo) collectFabricPortInfo(ctx context.Context, device *sysman.Device) {
 	ports, err := device.EnumFabricPorts()
 	if err != nil {
 		d.recordError("FabricPorts", err)
@@ -410,6 +420,7 @@ func (d *DeviceInfo) collectFabricPortInfo(device *sysman.Device) {
 
 	result := make([]FabricPortInfo, len(ports))
 	for i, port := range ports {
+		port = sysman.WithContext(common.TraceScope(ctx, "fabric port %d", i), port)
 		if props, err := port.GetProperties(); err != nil {
 			d.recordError("FabricPort.GetProperties", err)
 		} else {
@@ -445,7 +456,7 @@ func (d *DeviceInfo) collectFabricPortInfo(device *sysman.Device) {
 	d.FabricPorts = result
 }
 
-func (d *DeviceInfo) collectFanInfo(device *sysman.Device) {
+func (d *DeviceInfo) collectFanInfo(ctx context.Context, device *sysman.Device) {
 	fans, err := device.EnumFans()
 	if err != nil {
 		d.recordError("Fans", err)
@@ -454,6 +465,7 @@ func (d *DeviceInfo) collectFanInfo(device *sysman.Device) {
 
 	result := make([]FanInfo, len(fans))
 	for i, fan := range fans {
+		fan = sysman.WithContext(common.TraceScope(ctx, "fan %d", i), fan)
 		if props, err := fan.GetProperties(); err != nil {
 			d.recordError("Fan.GetProperties", err)
 		} else {
@@ -480,7 +492,7 @@ func (d *DeviceInfo) collectFanInfo(device *sysman.Device) {
 	d.Fans = result
 }
 
-func (d *DeviceInfo) collectFirmwareInfo(device *sysman.Device) {
+func (d *DeviceInfo) collectFirmwareInfo(ctx context.Context, device *sysman.Device) {
 	firmwares, err := device.EnumFirmwares()
 	if err != nil {
 		d.recordError("Firmwares", err)
@@ -489,6 +501,7 @@ func (d *DeviceInfo) collectFirmwareInfo(device *sysman.Device) {
 
 	result := make([]FirmwareInfo, len(firmwares))
 	for i, firmware := range firmwares {
+		firmware = sysman.WithContext(common.TraceScope(ctx, "firmware %d", i), firmware)
 		if props, err := firmware.GetProperties(); err != nil {
 			d.recordError("Firmware.GetProperties", err)
 		} else {
@@ -499,7 +512,7 @@ func (d *DeviceInfo) collectFirmwareInfo(device *sysman.Device) {
 	d.Firmwares = result
 }
 
-func (d *DeviceInfo) collectFrequencyInfo(device *sysman.Device) {
+func (d *DeviceInfo) collectFrequencyInfo(ctx context.Context, device *sysman.Device) {
 	domains, err := device.EnumFrequencyDomains()
 	if err != nil {
 		d.recordError("FrequencyDomains", err)
@@ -508,6 +521,7 @@ func (d *DeviceInfo) collectFrequencyInfo(device *sysman.Device) {
 
 	result := make([]FrequencyDomainInfo, len(domains))
 	for i, domain := range domains {
+		domain = sysman.WithContext(common.TraceScope(ctx, "frequency %d", i), domain)
 		if props, err := domain.GetProperties(); err != nil {
 			d.recordError("FrequencyDomain.GetProperties", err)
 		} else {
@@ -538,7 +552,7 @@ func (d *DeviceInfo) collectFrequencyInfo(device *sysman.Device) {
 	d.FrequencyDomains = result
 }
 
-func (d *DeviceInfo) collectLedInfo(device *sysman.Device) {
+func (d *DeviceInfo) collectLedInfo(ctx context.Context, device *sysman.Device) {
 	leds, err := device.EnumLeds()
 	if err != nil {
 		d.recordError("Leds", err)
@@ -547,6 +561,7 @@ func (d *DeviceInfo) collectLedInfo(device *sysman.Device) {
 
 	result := make([]LedInfo, len(leds))
 	for i, led := range leds {
+		led = sysman.WithContext(common.TraceScope(ctx, "led %d", i), led)
 		if props, err := led.GetProperties(); err != nil {
 			d.recordError("Led.GetProperties", err)
 		} else {
@@ -562,7 +577,7 @@ func (d *DeviceInfo) collectLedInfo(device *sysman.Device) {
 	d.Leds = result
 }
 
-func (d *DeviceInfo) collectMemoryInfo(device *sysman.Device) {
+func (d *DeviceInfo) collectMemoryInfo(ctx context.Context, device *sysman.Device) {
 	modules, err := device.EnumMemoryModules()
 	if err != nil {
 		d.recordError("MemoryModules", err)
@@ -571,6 +586,7 @@ func (d *DeviceInfo) collectMemoryInfo(device *sysman.Device) {
 
 	result := make([]MemoryModuleInfo, len(modules))
 	for i, module := range modules {
+		module = sysman.WithContext(common.TraceScope(ctx, "memory %d", i), module)
 		if props, err := module.GetProperties(); err != nil {
 			d.recordError("MemoryModule.GetProperties", err)
 		} else {
@@ -591,7 +607,7 @@ func (d *DeviceInfo) collectMemoryInfo(device *sysman.Device) {
 	d.MemoryModules = result
 }
 
-func (d *DeviceInfo) collectPerformanceInfo(device *sysman.Device) {
+func (d *DeviceInfo) collectPerformanceInfo(ctx context.Context, device *sysman.Device) {
 	domains, err := device.EnumPerformanceFactorDomains()
 	if err != nil {
 		d.recordError("PerformanceDomains", err)
@@ -600,6 +616,7 @@ func (d *DeviceInfo) collectPerformanceInfo(device *sysman.Device) {
 
 	result := make([]PerformanceDomainInfo, len(domains))
 	for i, domain := range domains {
+		domain = sysman.WithContext(common.TraceScope(ctx, "performance %d", i), domain)
 		if props, err := domain.GetProperties(); err != nil {
 			d.recordError("PerformanceDomain.GetProperties", err)
 		} else {
@@ -615,7 +632,7 @@ func (d *DeviceInfo) collectPerformanceInfo(device *sysman.Device) {
 	d.PerformanceDomains = result
 }
 
-func (d *DeviceInfo) collectPowerInfo(device *sysman.Device) {
+func (d *DeviceInfo) collectPowerInfo(ctx context.Context, device *sysman.Device) {
 	domains, err := device.EnumPowerDomains()
 	if err != nil {
 		d.recordError("PowerDomains", err)
@@ -624,6 +641,7 @@ func (d *DeviceInfo) collectPowerInfo(device *sysman.Device) {
 
 	result := make([]PowerDomainInfo, len(domains))
 	for i, domain := range domains {
+		domain = sysman.WithContext(common.TraceScope(ctx, "power %d", i), domain)
 		if props, err := domain.GetProperties(); err != nil {
 			d.recordError("PowerDomain.GetProperties", err)
 		} else {
@@ -659,7 +677,7 @@ func (d *DeviceInfo) collectPowerInfo(device *sysman.Device) {
 	d.PowerDomains = result
 }
 
-func (d *DeviceInfo) collectPsuInfo(device *sysman.Device) {
+func (d *DeviceInfo) collectPsuInfo(ctx context.Context, device *sysman.Device) {
 	psus, err := device.EnumPsus()
 	if err != nil {
 		d.recordError("Psus", err)
@@ -668,6 +686,7 @@ func (d *DeviceInfo) collectPsuInfo(device *sysman.Device) {
 
 	result := make([]PsuInfo, len(psus))
 	for i, psu := range psus {
+		psu = sysman.WithContext(common.TraceScope(ctx, "psu %d", i), psu)
 		if props, err := psu.GetProperties(); err != nil {
 			d.recordError("Psu.GetProperties", err)
 		} else {
@@ -683,7 +702,7 @@ func (d *DeviceInfo) collectPsuInfo(device *sysman.Device) {
 	d.Psus = result
 }
 
-func (d *DeviceInfo) collectRasInfo(device *sysman.Device) {
+func (d *DeviceInfo) collectRasInfo(ctx context.Context, device *sysman.Device) {
 	rasSets, err := device.EnumRasErrorSets()
 	if err != nil {
 		d.recordError("RasErrorSets", err)
@@ -692,6 +711,7 @@ func (d *DeviceInfo) collectRasInfo(device *sysman.Device) {
 
 	result := make([]RasInfo, len(rasSets))
 	for i, ras := range rasSets {
+		ras = sysman.WithContext(common.TraceScope(ctx, "ras %d", i), ras)
 		if props, err := ras.GetProperties(); err != nil {
 			d.recordError("RasErrorSet.GetProperties", err)
 		} else {
@@ -713,7 +733,7 @@ func (d *DeviceInfo) collectRasInfo(device *sysman.Device) {
 	d.RasErrorSets = result
 }
 
-func (d *DeviceInfo) collectSchedulerInfo(device *sysman.Device) {
+func (d *DeviceInfo) collectSchedulerInfo(ctx context.Context, device *sysman.Device) {
 	scheds, err := device.EnumSchedulers()
 	if err != nil {
 		d.recordError("Schedulers", err)
@@ -722,6 +742,7 @@ func (d *DeviceInfo) collectSchedulerInfo(device *sysman.Device) {
 
 	result := make([]SchedulerInfo, len(scheds))
 	for i, sched := range scheds {
+		sched = sysman.WithContext(common.TraceScope(ctx, "scheduler %d", i), sched)
 		if props, err := sched.GetProperties(); err != nil {
 			d.recordError("Scheduler.GetProperties", err)
 		} else {
@@ -747,7 +768,7 @@ func (d *DeviceInfo) collectSchedulerInfo(device *sysman.Device) {
 	d.Schedulers = result
 }
 
-func (d *DeviceInfo) collectStandbyInfo(device *sysman.Device) {
+func (d *DeviceInfo) collectStandbyInfo(ctx context.Context, device *sysman.Device) {
 	domains, err := device.EnumStandbyDomains()
 	if err != nil {
 		d.recordError("StandbyDomains", err)
@@ -756,6 +777,7 @@ func (d *DeviceInfo) collectStandbyInfo(device *sysman.Device) {
 
 	result := make([]StandbyDomainInfo, len(domains))
 	for i, domain := range domains {
+		domain = sysman.WithContext(common.TraceScope(ctx, "standby %d", i), domain)
 		if props, err := domain.GetProperties(); err != nil {
 			d.recordError("StandbyDomain.GetProperties", err)
 		} else {
@@ -771,7 +793,7 @@ func (d *DeviceInfo) collectStandbyInfo(device *sysman.Device) {
 	d.StandbyDomains = result
 }
 
-func (d *DeviceInfo) collectTemperatureInfo(device *sysman.Device) {
+func (d *DeviceInfo) collectTemperatureInfo(ctx context.Context, device *sysman.Device) {
 	sensors, err := device.EnumTemperatureSensors()
 	if err != nil {
 		d.recordError("TemperatureSensors", err)
@@ -780,6 +802,7 @@ func (d *DeviceInfo) collectTemperatureInfo(device *sysman.Device) {
 
 	result := make([]TemperatureSensorInfo, len(sensors))
 	for i, sensor := range sensors {
+		sensor = sysman.WithContext(common.TraceScope(ctx, "temperature %d", i), sensor)
 		if props, err := sensor.GetProperties(); err != nil {
 			d.recordError("TemperatureSensor.GetProperties", err)
 		} else {
