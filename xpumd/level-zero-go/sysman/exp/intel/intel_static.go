@@ -24,14 +24,14 @@ var resolveLock sync.Mutex
 // version that supports the given version. The functions of an extension are
 // resolved only once on the first call.
 func (z *Driver) resolveFunctions(state *extensionState, extension string, version uint32,
-	resolve func(driverHandle) core.Result) core.Result {
+	resolve func() core.Result) core.Result {
 	resolveLock.Lock()
 	defer resolveLock.Unlock()
 
 	if !state.resolved {
 		state.ret = core.RESULT_ERROR_UNSUPPORTED_FEATURE
 		if z.HasExtension(extension, version) {
-			state.ret = resolve(z.handle)
+			state.ret = resolve()
 		}
 		state.resolved = true
 	}
@@ -40,8 +40,10 @@ func (z *Driver) resolveFunctions(state *extensionState, extension string, versi
 
 // resolveDriverRescanFunctions makes the device rescan extension function of the backend driver available to the shim.
 func (z *Driver) resolveDriverRescanFunctions() core.Result {
-	return z.resolveFunctions(&z.driverRescan, DRIVER_RESCAN_DEVICES_EXP_NAME,
-		uint32(DRIVER_RESCAN_DEVICES_EXP_VERSION_CURRENT), driverRescanResolveFunctions)
+	return z.resolveFunctions(&z.ext.driverRescan, DRIVER_RESCAN_DEVICES_EXP_NAME,
+		uint32(DRIVER_RESCAN_DEVICES_EXP_VERSION_CURRENT), func() core.Result {
+			return driverRescanResolveFunctions(z.handle)
+		})
 }
 
 // RescanDevices wraps the (experimental) zesIntelDriverRescanDevicesExp

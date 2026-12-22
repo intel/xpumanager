@@ -10,6 +10,11 @@ import (
 	"github.com/intel/level-zero-go/sysman"
 )
 
+// intelWrapper is the set of the wrapper types, see WithContext. It keeps out types that embed a wrapper.
+type intelWrapper interface {
+	Driver
+}
+
 // Driver provides access to the Intel experimental (Exp) Sysman API
 // functionality. The stable driver API is available through the embedded sysman.Driver.
 type Driver struct {
@@ -17,7 +22,12 @@ type Driver struct {
 	// handle is the Level Zero handle of the embedded sysman.Driver
 	handle driverHandle
 
-	// State of the extensions, tracked separately as the driver may implement only a subset
+	// ext is shared by the copies made by WithContext, so that the functions are resolved only once
+	ext *extensionStates
+}
+
+// extensionStates tracks the extensions separately, as the driver may implement only a subset.
+type extensionStates struct {
 	driverRescan extensionState
 }
 
@@ -33,5 +43,5 @@ func NewDriver(sysDriver *sysman.Driver) *Driver {
 	if sysDriver == nil {
 		return nil
 	}
-	return &Driver{Driver: sysDriver, handle: driverHandle(sysDriver.Handle())}
+	return &Driver{Driver: sysDriver, handle: driverHandle(sysDriver.Handle()), ext: &extensionStates{}}
 }
